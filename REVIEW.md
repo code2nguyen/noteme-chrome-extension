@@ -50,7 +50,8 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
   adds a note) and shows the plans' reminders. The one thing it writes is a note added from the address bar
   (`newNoteRecords`): in `chrome.storage.local` only, in one `set`, with the board's id lists changed under the Web
   Lock the tabs take for them (`id-lists-lock.ts`) and a `SYNC__RETRY__` marker per record for a tab to send. It never
-  writes plans, and never writes chrome.storage.sync. Chrome stops it when idle: it must keep nothing in
+  writes plans, and never writes chrome.storage.sync. It also owns the toolbar button (manifest `action`, no popup):
+  a check badge for a few seconds after a note is added, and a click opens the board. Chrome stops it when idle: it must keep nothing in
   memory that it cannot read again, and register its listeners at start. It opens only this extension's own pages;
   a note's text in an address-bar row is escaped (`escapeXml`), since Chrome reads the row as XML. Its record
   (`DEVICE__SETTINGS`) is this device's and never syncs.

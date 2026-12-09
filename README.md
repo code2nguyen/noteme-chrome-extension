@@ -44,8 +44,9 @@ The board (`main-board`) holds every kind of note as a card, laid out by `c2-mas
 - **From the address bar**: type `nm`, a space, then words, in any tab. The notes that hold them are listed under the
   bar; pick one to open it, or press Enter to open the board's search on the words.
 - **Add a note from the address bar**: type `nm + ` then the note (`nm + call the dentist`) and press Enter, or pick
-  the "Add a note" row under the notes found. The note goes first on the board and you stay on your page; with
-  notifications allowed, one says it was added (click it to see the note). <kbd>Alt</kbd> <kbd>Enter</kbd> opens the
+  the "Add a note" row under the notes found. The note goes first on the board and you stay on your page. A check on
+  Noteme's toolbar button says it was added (seen when Noteme is pinned; click the button to see the note), and so
+  does a notification when notifications are allowed. <kbd>Alt</kbd> <kbd>Enter</kbd> opens the
   board on it, and `nm +` alone opens a new note to write.
 
 ### Plan

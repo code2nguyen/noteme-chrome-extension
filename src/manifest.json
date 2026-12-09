@@ -13,6 +13,13 @@
   "omnibox": {
     "keyword": "nm"
   },
+  "action": {
+    "default_title": "__MSG_appName__",
+    "default_icon": {
+      "16": "assets/icons/noteme-icon-16.png",
+      "32": "assets/icons/noteme-icon-32.png"
+    }
+  },
   "icons": {
     "16": "assets/icons/noteme-icon-16.png",
     "32": "assets/icons/noteme-icon-32.png",

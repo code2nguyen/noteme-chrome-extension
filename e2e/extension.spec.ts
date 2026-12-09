@@ -623,6 +623,39 @@ test('"nm + words" in the address bar adds them as a note, without leaving the p
   await page.reload();
   await expect(card(page, 0)).toContainText('Call the dentist');
   await shot(page, 'extension-omnibox-add');
+
+  // The toolbar button says it was added, notifications allowed or not, and opens the board on it.
+  const button = () =>
+    background.evaluate(async () => ({
+      badge: await chrome.action.getBadgeText({}),
+      title: await chrome.action.getTitle({}),
+    }));
+  expect(await button()).toEqual({ badge: '✓', title: 'Note added to Noteme\nCall the dentist' });
+  const opened = context.waitForEvent('page');
+  await background.evaluate(() => (chrome.action.onClicked as unknown as { dispatch(tab: object): void }).dispatch({}));
+  const shown = await opened;
+  await expect(shown).toHaveURL(/#\/main-board$/);
+  await expect(card(shown, 0)).toContainText('Call the dentist');
+  await expect.poll(button).toEqual({ badge: '', title: 'Noteme' });
+});
+
+test('the badge for a note added from the address bar goes after a few seconds', async ({ context, newTab }) => {
+  const page = await newTab();
+  const background = await worker(context);
+  await background.evaluate(() =>
+    (chrome.omnibox.onInputEntered as unknown as { dispatch(text: string, disposition: string): void }).dispatch(
+      '+ Water the plants',
+      'currentTab',
+    ),
+  );
+  const badge = () => background.evaluate(() => chrome.action.getBadgeText({}));
+  await expect.poll(badge).toBe('✓');
+  await expect.poll(badge, { timeout: 8_000 }).toBe('');
+  // Back to the button as it was: a click opens the board.
+  const opened = context.waitForEvent('page');
+  await background.evaluate(() => (chrome.action.onClicked as unknown as { dispatch(tab: object): void }).dispatch({}));
+  await expect(await opened).toHaveURL(/#\/main-board$/);
+  expect(page.isClosed()).toBe(false);
 });
 
 test('"nm +" alone opens a new note to write, and "nm +33…" still searches', async ({ context, newTab }) => {
