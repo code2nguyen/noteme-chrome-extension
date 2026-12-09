@@ -1,9 +1,8 @@
 /**
  * Noteme's background service worker (manifest `background`), built on its own by scripts/build-worker.ts: no Angular,
  * no DOM. It answers the address bar ("nm words" searches the notes, "nm + words" adds them as a note, which the
-toolbar button's badge confirms) and shows the reminders of the plans. Chrome
- * stops it when idle and starts it again for an event, so it keeps nothing in memory that it cannot read again, and
- * registers every listener right away.
+ * toolbar button's badge confirms) and shows the reminders of the plans. Chrome stops it when idle and starts it again
+ * for an event, so it keeps nothing in memory that it cannot read again, and registers every listener right away.
  */
 import type Fuse from 'fuse.js';
 
@@ -22,6 +21,7 @@ import {
   upcomingReminders,
 } from '../app/plan/reminders';
 import { DEVICE_SETTINGS_KEY, DeviceSettings, parseDeviceSettings } from '../app/services/device-settings';
+import { noteLabel } from '../app/services/search-index';
 import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX, PLAN_KEY } from '../app/services/storage-keys';
 import {
   escapeXml,
@@ -151,54 +151,97 @@ async function addNote(text: string, disposition: Disposition): Promise<void> {
     await open(shown, disposition);
     return;
   }
-  await showAdded(id, text);
-  if (chrome.notifications) {
-    const { language } = await deviceSettings();
-    await chrome.notifications.create(ADDED_PREFIX + id, {
-      type: 'basic',
-      iconUrl: ICON,
-      title: message(resolveLanguage(language), 'omnibox.added'),
-      message: text,
-    });
+  // The note is saved: neither way of saying so may keep the other from saying it.
+  await Promise.all([
+    showAdded(id, text).catch((error: unknown) => console.error('Noteme could not show the badge', error)),
+    notifyAdded(id, text).catch((error: unknown) => console.error('Noteme could not show the notification', error)),
+  ]);
+}
+
+/** A notification, when Noteme may show them: a click shows the note on the board. */
+async function notifyAdded(id: string, text: string): Promise<void> {
+  if (!chrome.notifications) {
+    return;
   }
+  const { language } = await deviceSettings();
+  await chrome.notifications.create(ADDED_PREFIX + id, {
+    type: 'basic',
+    iconUrl: ICON,
+    title: message(resolveLanguage(language), 'omnibox.added'),
+    message: text,
+  });
 }
 
 // --- The toolbar button ---
 
 /** How long the badge says a note was added. */
 const ADDED_BADGE_MS = 5000;
-/** The badge's colour: the app's primary (styles.scss, light theme), white text on it. */
-const BADGE_COLOR = '#2f6f73';
+/**
+ * The badge's colour: a mid teal between the app's primaries (styles.scss), white text on it, so it stands out on a
+ * light toolbar and on a dark one alike.
+ */
+const BADGE_COLOR = '#2a8a8e';
 
-/** The note the badge is about, while it shows: a click on the button opens the board on it. */
-let lastAdded: string | undefined;
+/**
+ * The note the badge is about, and until when it shows: in chrome.storage.session, not in memory, so a worker Chrome
+ * stopped and started again still knows it, and clears a badge whose time is over.
+ */
+const ADDED_KEY = 'addedBadge';
+
+interface AddedBadge {
+  id: string;
+  until: number;
+}
+
+async function addedBadge(): Promise<AddedBadge | undefined> {
+  const stored = (await chrome.storage.session.get(ADDED_KEY))[ADDED_KEY] as Partial<AddedBadge> | undefined;
+  return typeof stored?.id === 'string' && typeof stored.until === 'number' && stored.until > Date.now()
+    ? { id: stored.id, until: stored.until }
+    : undefined;
+}
+
 let badgeTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
- * A check on the toolbar button for a few seconds, its tooltip the note's words: seen when Noteme is pinned to the
- * toolbar, with or without the notifications permission. Chrome keeps the worker for longer than the badge shows.
+ * Started again by Chrome: a badge still to show gets its end back, one whose time is over goes. A note added meanwhile
+ * shows its badge once this is done, so it never clears that one.
  */
-async function showAdded(id: string, text: string): Promise<void> {
-  lastAdded = id;
+const badgeChecked: Promise<void> = addedBadge()
+  .then((badge) => (badge ? clearAddedAt(badge.until) : clearAdded()))
+  .catch((error: unknown) => console.error('Noteme could not clear the badge', error));
+
+function clearAddedAt(until: number): void {
   clearTimeout(badgeTimer);
   badgeTimer = setTimeout(
     () => void clearAdded().catch((error: unknown) => console.error('Noteme could not clear the badge', error)),
-    ADDED_BADGE_MS,
+    Math.max(0, until - Date.now()),
   );
-  const { language } = await deviceSettings();
+}
+
+/**
+ * A check on the toolbar button for a few seconds, its tooltip the note's first line: seen when Noteme is pinned to
+ * the toolbar, with or without the notifications permission.
+ */
+async function showAdded(id: string, text: string): Promise<void> {
+  const [{ language }] = await Promise.all([deviceSettings(), badgeChecked]);
+  // From here on nothing waits before every write is under way, its end set with it: a click on the button meanwhile
+  // cannot leave the badge up with nothing to clear it.
+  const until = Date.now() + ADDED_BADGE_MS;
+  clearAddedAt(until);
   await Promise.all([
+    chrome.storage.session.set({ [ADDED_KEY]: { id, until } satisfies AddedBadge }),
     chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR }),
     chrome.action.setBadgeTextColor({ color: '#ffffff' }),
     chrome.action.setBadgeText({ text: '✓' }),
-    chrome.action.setTitle({ title: `${message(resolveLanguage(language), 'omnibox.added')}\n${text}` }),
+    chrome.action.setTitle({ title: `${message(resolveLanguage(language), 'omnibox.added')}\n${noteLabel(text)}` }),
   ]);
 }
 
 /** Back to the button as the manifest has it: no badge, Noteme's name. */
 async function clearAdded(): Promise<void> {
-  lastAdded = undefined;
   clearTimeout(badgeTimer);
   await Promise.all([
+    chrome.storage.session.remove(ADDED_KEY),
     chrome.action.setBadgeText({ text: '' }),
     chrome.action.setTitle({ title: chrome.i18n.getMessage('appName') }),
   ]);
@@ -206,10 +249,11 @@ async function clearAdded(): Promise<void> {
 
 /** The button opens the board: on the note just added, while the badge says so. */
 chrome.action.onClicked.addListener(() => {
-  const url = lastAdded ? `${BASE}#/main-board?show=${encodeURIComponent(lastAdded)}` : `${BASE}#/main-board`;
-  void Promise.all([chrome.tabs.create({ url }), clearAdded()]).catch((error: unknown) =>
-    console.error('Noteme could not open the board', error),
-  );
+  void (async () => {
+    const badge = await addedBadge();
+    const url = badge ? `${BASE}#/main-board?show=${encodeURIComponent(badge.id)}` : `${BASE}#/main-board`;
+    await Promise.all([chrome.tabs.create({ url }), clearAdded()]);
+  })().catch((error: unknown) => console.error('Noteme could not open the board', error));
 });
 
 chrome.omnibox.onInputEntered.addListener((text, disposition) => {

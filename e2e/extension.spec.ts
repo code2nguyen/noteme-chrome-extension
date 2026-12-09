@@ -608,6 +608,21 @@ test('"nm + words" in the address bar adds them as a note, without leaving the p
   expect(context.pages().length).toBe(tabs);
   await expect(page).toHaveURL(/#\/main-board$/);
 
+  // The toolbar button says it was added, notifications allowed or not (checked before the badge's 5 s are over),
+  // and opens the board on it.
+  const button = () =>
+    background.evaluate(async () => ({
+      badge: await chrome.action.getBadgeText({}),
+      title: await chrome.action.getTitle({}),
+    }));
+  expect(await button()).toEqual({ badge: '✓', title: 'Note added to Noteme\nCall the dentist' });
+  const opened = context.waitForEvent('page');
+  await background.evaluate(() => (chrome.action.onClicked as unknown as { dispatch(tab: object): void }).dispatch({}));
+  const shown = await opened;
+  await expect(shown).toHaveURL(/#\/main-board$/);
+  await expect(card(shown, 0)).toContainText('Call the dentist');
+  await expect.poll(button).toEqual({ badge: '', title: 'Noteme' });
+
   // The open tab sends it through the Chrome profile, with the board list that holds it.
   const ids = (await stored(page, 'local', '_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard')) as string[];
   expect(ids).toHaveLength(2);
@@ -623,20 +638,6 @@ test('"nm + words" in the address bar adds them as a note, without leaving the p
   await page.reload();
   await expect(card(page, 0)).toContainText('Call the dentist');
   await shot(page, 'extension-omnibox-add');
-
-  // The toolbar button says it was added, notifications allowed or not, and opens the board on it.
-  const button = () =>
-    background.evaluate(async () => ({
-      badge: await chrome.action.getBadgeText({}),
-      title: await chrome.action.getTitle({}),
-    }));
-  expect(await button()).toEqual({ badge: '✓', title: 'Note added to Noteme\nCall the dentist' });
-  const opened = context.waitForEvent('page');
-  await background.evaluate(() => (chrome.action.onClicked as unknown as { dispatch(tab: object): void }).dispatch({}));
-  const shown = await opened;
-  await expect(shown).toHaveURL(/#\/main-board$/);
-  await expect(card(shown, 0)).toContainText('Call the dentist');
-  await expect.poll(button).toEqual({ badge: '', title: 'Noteme' });
 });
 
 test('the badge for a note added from the address bar goes after a few seconds', async ({ context, newTab }) => {
