@@ -79,19 +79,11 @@
         }
       </c2-select>
     </div>
-    <div class="settings__row">
-      <span class="settings__label">
-        <span id="settings-quote">{{ t('settings.quote') }}</span>
-        <c2-toggletip class="settings__help" [attr.label]="t('settings.about', t('settings.quote'))">
-          {{ t('settings.quote.description') }}
-        </c2-toggletip>
-      </span>
-      <c2-switch
-        [attr.aria-label]="t('settings.quote')"
-        [checked]="settings().quote"
-        (change)="toggle('quote', $event)"
-      ></c2-switch>
-    </div>
+    <c2-list-item class="settings__switch">
+      {{ t('settings.quote') }}
+      <span slot="description">{{ t('settings.quote.description') }}</span>
+      <c2-switch slot="control" [checked]="settings().quote" (change)="toggle('quote', $event)"></c2-switch>
+    </c2-list-item>
     <div class="settings__row">
       <span id="settings-home-notes">{{ t('settings.homeNotes') }}</span>
       <c2-button-group
@@ -109,37 +101,21 @@
       </c2-button-group>
     </div>
     @if (shortcutsSupported) {
-      <div class="settings__row">
-        <span class="settings__label">
-          <span id="settings-shortcuts">{{ t('settings.shortcuts') }}</span>
-          <c2-toggletip class="settings__help" [attr.label]="t('settings.about', t('settings.shortcuts'))">
-            {{ t('settings.shortcuts.description') }}
-          </c2-toggletip>
-        </span>
-        <c2-switch
-          [attr.aria-label]="t('settings.shortcuts')"
-          [checked]="settings().shortcuts"
-          (change)="toggleShortcuts($event)"
-        ></c2-switch>
-      </div>
+      <c2-list-item class="settings__switch">
+        {{ t('settings.shortcuts') }}
+        <span slot="description">{{ t('settings.shortcuts.description') }}</span>
+        <c2-switch slot="control" [checked]="settings().shortcuts" (change)="toggleShortcuts($event)"></c2-switch>
+      </c2-list-item>
     }
   </section>
 
   <section class="settings__group" aria-labelledby="settings-background">
     <h2 id="settings-background" class="settings__heading">{{ t('settings.background') }}</h2>
-    <div class="settings__row">
-      <span class="settings__label">
-        <span id="settings-photos">{{ t('settings.photos') }}</span>
-        <c2-toggletip class="settings__help" [attr.label]="t('settings.about', t('settings.photos'))">
-          {{ t('settings.photos.description') }}
-        </c2-toggletip>
-      </span>
-      <c2-switch
-        [attr.aria-label]="t('settings.photos')"
-        [checked]="settings().photos"
-        (change)="toggle('photos', $event)"
-      ></c2-switch>
-    </div>
+    <c2-list-item class="settings__switch">
+      {{ t('settings.photos') }}
+      <span slot="description">{{ t('settings.photos.description') }}</span>
+      <c2-switch slot="control" [checked]="settings().photos" (change)="toggle('photos', $event)"></c2-switch>
+    </c2-list-item>
     @if (settings().photos) {
       <div class="settings__row">
         <span id="settings-themes">{{ t('settings.photoThemes') }}</span>
@@ -227,19 +203,11 @@
         </c2-button-group>
       </div>
       @if (remindersSupported) {
-        <div class="settings__row">
-          <span class="settings__label">
-            <span id="settings-reminders">{{ t('settings.reminders') }}</span>
-            <c2-toggletip class="settings__help" [attr.label]="t('settings.about', t('settings.reminders'))">
-              {{ t('settings.reminders.description') }}
-            </c2-toggletip>
-          </span>
-          <c2-switch
-            [attr.aria-label]="t('settings.reminders')"
-            [checked]="reminders()"
-            (change)="toggleReminders($event)"
-          ></c2-switch>
-        </div>
+        <c2-list-item class="settings__switch">
+          {{ t('settings.reminders') }}
+          <span slot="description">{{ t('settings.reminders.description') }}</span>
+          <c2-switch slot="control" [checked]="reminders()" (change)="toggleReminders($event)"></c2-switch>
+        </c2-list-item>
         @if (reminders()) {
           <div class="settings__row">
             <span id="settings-reminder-lead">{{ t('settings.reminderLead') }}</span>
@@ -270,22 +238,14 @@
         {{ t('settings.sync.text') }}
       </c2-toggletip>
     </div>
-    <div class="settings__row">
-      <span class="settings__label">
-        <span id="settings-sync-switch">{{ t('settings.sync.switch') }}</span>
-        <c2-toggletip class="settings__help" [attr.label]="t('settings.about', t('settings.sync.switch'))">
-          {{ t('settings.sync.description') }}
-        </c2-toggletip>
-      </span>
-      <c2-switch
-        [attr.aria-label]="t('settings.sync.switch')"
-        [checked]="settings().sync"
-        (change)="toggle('sync', $event)"
-      ></c2-switch>
-    </div>
+    <c2-list-item class="settings__switch">
+      {{ t('settings.sync.switch') }}
+      <span slot="description">{{ t('settings.sync.description') }}</span>
+      <c2-switch slot="control" [checked]="settings().sync" (change)="toggle('sync', $event)"></c2-switch>
+    </c2-list-item>
     @if (settings().sync && syncSupported) {
       <div class="settings__row settings__sync-status">
-        <span role="status">{{ syncText() }}</span>
+        <span>{{ syncText() }}</span>
         @if (syncing()) {
           <c2-spinner class="settings__syncing" [attr.label]="t('settings.sync.status.syncing')"></c2-spinner>
         } @else {
@@ -342,4 +302,7 @@
       }
     </section>
   }
+
+  <!-- What Settings says to a screen reader: in the sheet, a modal dialog, outside of which a live region is inert. -->
+  <div #announcer class="settings__announcer"></div>
 </c2-sheet>

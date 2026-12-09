@@ -60,11 +60,23 @@
   }
 }
 
-// A setting's name with the (i) that explains it.
-.settings__label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+// A setting switched on or off: a c2 settings row, whose text names the switch and whose second line describes it. A
+// click anywhere on it flips the switch. It lines up with the other rows: no inset, no fill under the pointer.
+.settings__switch {
+  --c2-list-item--min-height: 52px;
+  --c2-list-item--gap: 12px;
+  --c2-list-item--padding-left: 0;
+  --c2-list-item--padding-right: 0;
+  --c2-list-item--font-size: calc(15px * var(--ntm-text-scale));
+  --c2-list-item--background: transparent;
+  --c2-list-item__hover--background: transparent;
+  --c2-list-item__description--font-size: calc(13px * var(--ntm-text-scale));
+  --c2-list-item__description--line-height: 1.4;
+}
+
+// Holds the live region the announcer makes, which hides itself: no box of its own in the sheet's layout.
+.settings__announcer {
+  display: contents;
 }
 
 .settings__text {

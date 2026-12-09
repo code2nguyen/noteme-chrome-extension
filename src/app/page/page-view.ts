@@ -12,9 +12,10 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { MenuSelectEventDetail } from '@c2n/components/menu';
+import { announce } from '@c2n/core/live-region.js';
 // The c2 elements of a page, loaded with its route: the editor (ProseMirror, shiki on demand) never loads on Home.
 import '@c2n/components/menu';
 import '@c2n/components/menu/menu-item';
@@ -95,6 +96,9 @@ export class PageView {
   /** Deleted or archived from its menu: leaving it must not remove it. */
   private deleted = false;
   private savingTimer?: ReturnType<typeof setTimeout>;
+  /** An edit has been made that "Saved" has not been said for yet, and whether its write has gone through. */
+  private unsaid = false;
+  private written = false;
 
   /** Loading, saving or saved; once saved, the template adds when it was last edited, which keeps itself current. */
   readonly status = computed(() => {
@@ -141,6 +145,17 @@ export class PageView {
             afterNextRender(() => void this.focusTitle(), { injector: this.injector });
           }
         }
+      });
+
+    // "Saved" is said once the write has gone through and the pause in typing is over, whichever comes last.
+    toObservable(this.id)
+      .pipe(
+        switchMap((id) => (id ? this.dataService.written(id) : EMPTY)),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => {
+        this.written = true;
+        this.sayIfSaved();
       });
 
     effect((onCleanup) => {
@@ -220,8 +235,24 @@ export class PageView {
   private save(changes: { data?: string; properties?: { title: string } }): void {
     this.dataService.updateDataItem({ id: this.id(), dataType: DataType.PAGE, ...changes });
     this.saving.set(true);
+    this.unsaid = true;
+    this.written = false;
     clearTimeout(this.savingTimer);
-    this.savingTimer = setTimeout(() => this.saving.set(false), SAVING_DELAY);
+    this.savingTimer = setTimeout(() => {
+      this.saving.set(false);
+      this.sayIfSaved();
+    }, SAVING_DELAY);
+  }
+
+  /**
+   * Said once a save ends, not at every word: the status line is not a live region, for its "edited 5 minutes ago"
+   * keeps itself current and would be read again each minute. A write that fails is never said to be saved.
+   */
+  private sayIfSaved(): void {
+    if (this.unsaid && this.written && !this.saving()) {
+      this.unsaid = false;
+      announce(this.t('page.saved'));
+    }
   }
 
   /** A new page opens with its title field open and focused, ready to type in. */
@@ -246,6 +277,8 @@ export class PageView {
     // Nothing of the last one carries over: its "Saving…" (its save goes on regardless) or its being archived.
     clearTimeout(this.savingTimer);
     this.saving.set(false);
+    this.unsaid = false;
+    this.written = false;
     this.archived.set(false);
     this.found.set(null);
   }

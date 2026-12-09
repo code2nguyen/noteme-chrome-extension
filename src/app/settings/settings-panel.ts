@@ -3,16 +3,21 @@ import {
   Component,
   computed,
   CUSTOM_ELEMENTS_SCHEMA,
+  DestroyRef,
   effect,
+  ElementRef,
   inject,
   input,
   output,
   signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
 import './settings-elements';
 import type { Select } from '@c2n/components/select';
 import { formatRelativeTime } from '@c2n/components/relative-time';
 import type { Switch } from '@c2n/components/switch';
+import { LiveAnnouncer } from '@c2n/core/live-region.js';
 import { PHOTO_THEMES, PhotoTheme } from '../home/background';
 import { I18n } from '../i18n/i18n.service';
 import { LANGUAGE_NAMES, LANGUAGES } from '../i18n/language';
@@ -21,6 +26,7 @@ import type { ShownPhoto } from '../home/background.service';
 import { TopSitesService } from '../home/top-sites.service';
 import { REMINDER_LEADS, ReminderLead } from '../services/device-settings';
 import { DeviceSettingsService } from '../services/device-settings.service';
+import { SeenSync, syncNews } from '../services/sync-status';
 import { SyncStatusService } from '../services/sync-status.service';
 import { Feature, FEATURES, formatDate, hasFeature, Settings } from './settings';
 import { SettingsService } from './settings.service';
@@ -97,6 +103,19 @@ export class SettingsPanel {
         );
   });
   private readonly syncedAt = computed(() => this.syncStatus.status().at);
+  /**
+   * Says a sync that went through to a screen reader, once: the status line is not a live region, for its "5 minutes
+   * ago" is counted again every half minute. A failure is said by its banner. The region is in the sheet, a modal
+   * dialog, outside of which it would be inert.
+   */
+  private readonly announcerRoot = viewChild.required<ElementRef<HTMLElement>>('announcer');
+  private announcer?: LiveAnnouncer;
+  /** The sync time last seen; `null` before the first look, so the time stored at startup is not news. */
+  private seenSyncedAt: SeenSync = null;
+  /** "Sync now" is running: its end is said when it ends, even when no note went either way. */
+  private askedSync = false;
+  /** "Sync now" has ended and has not been said yet. */
+  private readonly syncNowEnded = signal(false);
   readonly syncError = computed(() => {
     const error = this.syncStatus.status().error;
     if (!error) {
@@ -145,6 +164,27 @@ export class SettingsPanel {
   });
 
   constructor() {
+    effect(() => {
+      const { seen, news } = syncNews(this.seenSyncedAt, {
+        loaded: this.syncStatus.loaded(),
+        at: this.syncedAt(),
+        syncing: this.syncing(),
+      });
+      this.seenSyncedAt = seen;
+      // "Sync now" is said when it ends, moved time or not; once the stored status is read and nothing is being sent.
+      if (this.syncNowEnded() && this.syncStatus.loaded() && !this.syncing()) {
+        untracked(() => {
+          this.syncNowEnded.set(false);
+          this.sayDone();
+        });
+        return;
+      }
+      // A sync that went through while the sheet was shut is not said when it opens.
+      if (news && !this.askedSync) {
+        untracked(() => this.sayDone());
+      }
+    });
+    inject(DestroyRef).onDestroy(() => this.announcer?.destroy());
     effect((onCleanup) => {
       // Counted again when the sheet opens, when the status changes, and every half minute while it is open.
       this.syncStatus.status();
@@ -220,7 +260,29 @@ export class SettingsPanel {
   }
 
   syncNow(): void {
-    void this.syncStatus.syncNow().then(() => this.now.set(Date.now()));
+    this.askedSync = true;
+    void this.syncStatus.syncNow().then(() => {
+      this.askedSync = false;
+      this.now.set(Date.now());
+      this.syncNowEnded.set(true);
+    });
+  }
+
+  /** Says the sync that ended, unless the sheet is shut or a failure says it in its banner. */
+  private sayDone(): void {
+    if (!this.open() || this.syncError()) {
+      return;
+    }
+    const at = this.syncedAt();
+    this.announcer ??= new LiveAnnouncer({ root: this.announcerRoot().nativeElement });
+    this.announcer.announce(
+      at === undefined
+        ? this.t('settings.sync.status.never')
+        : this.t(
+            'settings.sync.status.synced',
+            formatRelativeTime(new Date(at), new Date(Math.max(Date.now(), at)), { locale: this.i18n.locale() }),
+          ),
+    );
   }
 
   chooseReminderLead(event: Event): void {
