@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSyncStatus, syncError, syncErrorKind } from './sync-status';
+import { parseSyncStatus, syncError, syncErrorKind, syncNews } from './sync-status';
 
 describe('syncErrorKind', () => {
   it('tells a full storage from one taking no more writes for now', () => {
@@ -37,6 +37,34 @@ describe('parseSyncStatus', () => {
     expect(parseSyncStatus(JSON.stringify({ at: 'yesterday', error: 'bad' }))).toEqual({});
     expect(parseSyncStatus(JSON.stringify({ error: { kind: 'odd', detail: 'x' } }))).toEqual({
       error: { kind: 'other', detail: 'x', at: 0 },
+    });
+  });
+});
+
+describe('syncNews', () => {
+  it('takes its first look once the stored status is read, so the stored time is not news', () => {
+    // Settings opened before the storage answered: the empty status is no look yet.
+    let state = syncNews(null, { loaded: false, at: undefined, syncing: false });
+    expect(state).toEqual({ seen: null, news: false });
+    // The stored time, read days later, is the first look.
+    state = syncNews(state.seen, { loaded: true, at: 1_000, syncing: false });
+    expect(state).toEqual({ seen: 1_000, news: false });
+    expect(syncNews(state.seen, { loaded: true, at: 1_000, syncing: false }).news).toBe(false);
+  });
+
+  it('says a new time once the notes have all gone, not while they are going', () => {
+    let state = syncNews(1_000, { loaded: true, at: 2_000, syncing: true });
+    expect(state).toEqual({ seen: 1_000, news: false });
+    state = syncNews(state.seen, { loaded: true, at: 2_000, syncing: false });
+    expect(state).toEqual({ seen: 2_000, news: true });
+    // Once only.
+    expect(syncNews(state.seen, { loaded: true, at: 2_000, syncing: false }).news).toBe(false);
+  });
+
+  it('says nothing of a status with no time', () => {
+    expect(syncNews(undefined, { loaded: true, at: undefined, syncing: false })).toEqual({
+      seen: undefined,
+      news: false,
     });
   });
 });

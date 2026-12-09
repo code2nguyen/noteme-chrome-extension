@@ -65,3 +65,26 @@ export function parseSyncStatus(raw: unknown): SyncStatus {
   }
   return status;
 }
+
+/** What Settings knows of the sync time it last saw: `null` before its first look, which waits for the stored status. */
+export type SeenSync = number | undefined | null;
+
+/**
+ * Whether a sync time is news to say, and the time seen next. The status stored before the first look is not news,
+ * nor one that has not been read yet; a time written while notes are still going is news once they have all gone.
+ */
+export function syncNews(
+  seen: SeenSync,
+  { loaded, at, syncing }: { loaded: boolean; at: number | undefined; syncing: boolean },
+): { seen: SeenSync; news: boolean } {
+  if (!loaded) {
+    return { seen, news: false };
+  }
+  if (seen === null) {
+    return { seen: at, news: false };
+  }
+  if (syncing || at === undefined || at === seen) {
+    return { seen, news: false };
+  }
+  return { seen: at, news: true };
+}

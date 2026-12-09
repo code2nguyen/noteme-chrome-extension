@@ -244,6 +244,11 @@ test('a new profile syncs without being asked, and Settings says how the sync is
   const status = panel.locator('.settings__sync-status');
   await expect(status).toContainText(/^Synced /);
   await expect(panel.locator('c2-banner')).toHaveCount(0);
+  // The sync time stored before Settings opened is not news: only a sync that ends while it is open is said (the
+  // reload's own sync may), never the stored "Synced 10 seconds ago".
+  const announced = panel.locator('.settings__announcer [aria-live="polite"]');
+  await page.waitForTimeout(1000);
+  expect((await announced.locator('div').allTextContents()).filter((text) => text !== 'Synced now')).toEqual([]);
 
   // "Sync now" takes in what the profile holds: a note another computer wrote.
   await seed(page, 'sync', {
@@ -263,6 +268,8 @@ test('a new profile syncs without being asked, and Settings says how the sync is
     .poll(async () => (await stored(page, 'local', 'ITEM_DATA__remote'))?.data)
     .toBe('From the other computer');
   await expect(status).toContainText(/^Synced /);
+  // A sync that went through is said once it is over: "Synced", never "Syncing".
+  await expect(announced).toContainText(/^Synced /);
 
   // What chrome.storage.sync refuses is said here, in words, until it goes through.
   await seed(page, 'local', {

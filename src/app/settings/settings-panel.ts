@@ -26,6 +26,7 @@ import type { ShownPhoto } from '../home/background.service';
 import { TopSitesService } from '../home/top-sites.service';
 import { REMINDER_LEADS, ReminderLead } from '../services/device-settings';
 import { DeviceSettingsService } from '../services/device-settings.service';
+import { SeenSync, syncNews } from '../services/sync-status';
 import { SyncStatusService } from '../services/sync-status.service';
 import { Feature, FEATURES, formatDate, hasFeature, Settings } from './settings';
 import { SettingsService } from './settings.service';
@@ -110,7 +111,7 @@ export class SettingsPanel {
   private readonly announcerRoot = viewChild.required<ElementRef<HTMLElement>>('announcer');
   private announcer?: LiveAnnouncer;
   /** The sync time last seen; `null` before the first look, so the time stored at startup is not news. */
-  private seenSyncedAt: number | undefined | null = null;
+  private seenSyncedAt: SeenSync = null;
   readonly syncError = computed(() => {
     const error = this.syncStatus.status().error;
     if (!error) {
@@ -160,16 +161,26 @@ export class SettingsPanel {
 
   constructor() {
     effect(() => {
-      const at = this.syncedAt();
-      const seen = this.seenSyncedAt;
-      this.seenSyncedAt = at;
-      if (seen === null || at === undefined || at === seen || !this.open()) {
+      const { seen, news } = syncNews(this.seenSyncedAt, {
+        loaded: this.syncStatus.loaded(),
+        at: this.syncedAt(),
+        syncing: this.syncing(),
+      });
+      this.seenSyncedAt = seen;
+      // A sync that went through while the sheet was shut is not said when it opens.
+      if (!news || seen === null || seen === undefined || !this.open()) {
         return;
       }
+      const at = seen;
       untracked(() => {
         if (!this.syncError()) {
           this.announcer ??= new LiveAnnouncer({ root: this.announcerRoot().nativeElement });
-          this.announcer.announce(this.syncText());
+          this.announcer.announce(
+            this.t(
+              'settings.sync.status.synced',
+              formatRelativeTime(new Date(at), new Date(Math.max(Date.now(), at)), { locale: this.i18n.locale() }),
+            ),
+          );
         }
       });
     });
