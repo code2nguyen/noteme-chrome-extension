@@ -8,6 +8,7 @@ import type Fuse from 'fuse.js';
 
 import { localeTag, resolveLanguage } from '../app/i18n/language';
 import { message } from '../app/i18n/messages';
+import { withIdListsLock } from '../app/services/id-lists-lock';
 // A worker cannot wait for a language to load: every one comes with it.
 import '../app/i18n/messages/all';
 import { parsePlans, PlanItem } from '../app/plan/plan';
@@ -139,8 +140,9 @@ let adding: Promise<void> = Promise.resolve();
  */
 async function addNote(text: string, disposition: Disposition): Promise<void> {
   const id = crypto.randomUUID();
-  await chrome.storage.local.set(
-    newNoteRecords(await chrome.storage.local.get(null), text, id, new Date().toISOString()),
+  // The board's id lists are read and written back whole, under the lock the tabs take to change them.
+  await withIdListsLock(async () =>
+    chrome.storage.local.set(newNoteRecords(await chrome.storage.local.get(null), text, id, new Date().toISOString())),
   );
   const shown = `${BASE}#/main-board?show=${encodeURIComponent(id)}`;
   if (disposition !== 'currentTab') {

@@ -145,13 +145,16 @@ describe('omniboxTarget', () => {
 describe('noteToAdd', () => {
   it('reads the words after "+" as a note to add', () => {
     expect(noteToAdd('+ buy milk ')).toBe('buy milk');
-    expect(noteToAdd('  +call Ana')).toBe('call Ana');
+    expect(noteToAdd('  +\tcall Ana')).toBe('call Ana');
     expect(noteToAdd('+')).toBe('');
+    expect(noteToAdd(' + ')).toBe('');
   });
 
-  it('leaves words to search for, a "+" inside them included', () => {
+  it('leaves words to search for: a "+" inside them, or one a word starts with', () => {
     expect(noteToAdd('buy milk')).toBeUndefined();
     expect(noteToAdd('c++')).toBeUndefined();
+    expect(noteToAdd('+33 6 12 34 56')).toBeUndefined();
+    expect(noteToAdd('+call')).toBeUndefined();
   });
 });
 

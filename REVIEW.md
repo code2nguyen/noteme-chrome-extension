@@ -46,8 +46,11 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
   `topSites`, `favicon` and `notifications` (asked for when reminders are switched on). A new permission, host
   permission or `content_security_policy` change affects every user's install prompt and the store review. Flag it,
   and check it is requested only when the feature needs it.
-- **The background worker** (`src/worker`, `background.js`) answers the address bar ("nm words") and shows the plans'
-  reminders. It only reads storage, never writes notes or plans. Chrome stops it when idle: it must keep nothing in
+- **The background worker** (`src/worker`, `background.js`) answers the address bar ("nm words" searches, "nm + words"
+  adds a note) and shows the plans' reminders. The one thing it writes is a note added from the address bar
+  (`newNoteRecords`): in `chrome.storage.local` only, in one `set`, with the board's id lists changed under the Web
+  Lock the tabs take for them (`id-lists-lock.ts`) and a `SYNC__RETRY__` marker per record for a tab to send. It never
+  writes plans, and never writes chrome.storage.sync. Chrome stops it when idle: it must keep nothing in
   memory that it cannot read again, and register its listeners at start. It opens only this extension's own pages;
   a note's text in an address-bar row is escaped (`escapeXml`), since Chrome reads the row as XML. Its record
   (`DEVICE__SETTINGS`) is this device's and never syncs.

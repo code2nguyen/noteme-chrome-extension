@@ -12,10 +12,9 @@ import { getTime } from './utils';
 type StoredRecord = Record<string, unknown> & { sourceId?: string; trust?: string; modifiedDate?: string };
 
 /**
- * `SYNC__RETRY__<key>` in chrome.storage.local, so a restart still retries it. One marker per key, set or removed
- * whole, so tabs open at once never overwrite each other's (a shared list read and written back by two tabs would lose
- * one). Only the key: a retry sends the record as it is then, so a note deleted or replaced meanwhile is never sent
- * stale.
+ * Marks a key still to send (storage-keys.ts): one marker per key, set or removed whole, so tabs open at once never
+ * overwrite each other's (a shared list read and written back by two tabs would lose one). Only the key: a retry sends
+ * the record as it is then, so a note deleted or replaced meanwhile is never sent stale.
  */
 export { SYNC_RETRY_PREFIX };
 
@@ -119,7 +118,7 @@ export class ChromeStorageApi implements StorageApi {
     const before = this.remoteDataQueue.length;
     for (const [key, valueStr] of Object.entries(stored)) {
       if (!key.startsWith(SYNC_RETRY_PREFIX) && this.sendable(key, valueStr)) {
-        this.remoteDataQueue.push({ key, value: valueStr as string, action: 'set' });
+        this.remoteDataQueue.push({ key, value: this.sentAsThisTab(valueStr as string), action: 'set' });
       }
     }
     if (this.remoteDataQueue.length > before) {
@@ -361,12 +360,24 @@ export class ChromeStorageApi implements StorageApi {
     for (const key of keys) {
       const valueStr = stored[key];
       if (this.sendable(key, valueStr)) {
-        this.remoteDataQueue.push({ key, value: valueStr as string, action: 'set' });
+        this.remoteDataQueue.push({ key, value: this.sentAsThisTab(valueStr as string), action: 'set' });
       }
     }
     if (this.remoteDataQueue.length > before) {
       this.syncToRemote();
     }
+  }
+
+  /**
+   * A record the worker wrote (a note added from the address bar) goes to chrome.storage.sync as this tab's: its echo
+   * coming back is then this tab's own write, not an edit from elsewhere putting back the words it was added with over
+   * what was typed in it since.
+   */
+  private sentAsThisTab(valueStr: string): string {
+    const record = this.jsonParse(valueStr) as StoredRecord | unknown[] | null;
+    return record && !Array.isArray(record) && record.sourceId === WORKER_SOURCE_ID
+      ? JSON.stringify({ ...record, sourceId: this.id })
+      : valueStr;
   }
 
   /** A record this device wrote, that syncs, fits one item and is not queued already. */

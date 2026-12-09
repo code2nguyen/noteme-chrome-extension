@@ -182,6 +182,21 @@ describe('ChromeStorageApi', () => {
       expect(Object.keys(setup.local.records).filter((key) => key.startsWith(SYNC_RETRY_PREFIX))).toEqual([]);
     });
 
+    it("goes to chrome.storage.sync as the tab's own: its echo is not taken for an edit made elsewhere", async () => {
+      const setup = setUp();
+      const storeSync = vi.fn();
+      (setup.api as unknown as { storeSync: { sync: unknown } }).storeSync.sync = storeSync;
+      await added(setup);
+      await vi.waitFor(() => expect(setup.api.remoteDataQueue.length).toBe(4));
+      const sent = setup.api.remoteDataQueue.find(({ key }) => key === 'ITEM_DATA__new')?.value as string;
+      expect(JSON.parse(sent)).toMatchObject({ sourceId: 'tab', data: 'buy milk' });
+      // The device keeps the worker's copy.
+      expect(JSON.parse(setup.local.records['ITEM_DATA__new'])).toMatchObject({ sourceId: 'worker' });
+      storeSync.mockClear();
+      setup.listeners.forEach((listener) => listener({ ITEM_DATA__new: { newValue: sent } }, 'sync'));
+      expect(storeSync).not.toHaveBeenCalled();
+    });
+
     it('stays marked while sync is off', async () => {
       const setup = setUp({}, { syncEnabled: false });
       const records = newNoteRecords({}, 'buy milk', 'new', '2026-12-09T08:00:00.000Z');

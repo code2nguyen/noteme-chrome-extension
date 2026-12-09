@@ -28,7 +28,7 @@ import { DataType } from '../app/store/models/data-type';
 /** Chrome shows a handful of rows under the address bar: the notes found, then the one adding the words as a note. */
 export const MAX_SUGGESTIONS = 6;
 
-/** What starts the words to add as a note: "nm + buy milk". The same in every language. */
+/** What starts the words to add as a note, a space after it: "nm + buy milk". The same in every language. */
 export const ADD_PREFIX = '+';
 
 export interface OmniboxNote extends SearchDocument {
@@ -149,13 +149,15 @@ export function omniboxTarget(text: string, base: string): string {
   return query ? `${base}#/main-board?search=1&q=${encodeURIComponent(query)}` : `${base}#/main-board?search=1`;
 }
 
+/** "+" on its own, then a space or nothing: "+33 6 12" stays words to search for (a phone number). */
+const ADD = /^\s*\+(?:\s|$)/;
+
 /**
- * The words to add as a note, when what is typed starts with "+" (empty for "+" alone: a note to write on the board);
+ * The words to add as a note, when what is typed starts with "+ " (empty for "+" alone: a note to write on the board);
  * undefined when it is words to search for.
  */
 export function noteToAdd(text: string): string | undefined {
-  const typed = text.trimStart();
-  return typed.startsWith(ADD_PREFIX) ? typed.slice(ADD_PREFIX.length).trim() : undefined;
+  return ADD.test(text) ? text.trimStart().slice(ADD_PREFIX.length).trim() : undefined;
 }
 
 /** The row adding the words typed as a note: picked, Chrome enters its content, "+ words". */

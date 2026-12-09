@@ -624,3 +624,25 @@ test('"nm + words" in the address bar adds them as a note, without leaving the p
   await expect(card(page, 0)).toContainText('Call the dentist');
   await shot(page, 'extension-omnibox-add');
 });
+
+test('"nm +" alone opens a new note to write, and "nm +33…" still searches', async ({ context, newTab }) => {
+  const page = await newTab();
+  await page.goto(page.url().split('#')[0] + '#/main-board');
+  await page.bringToFront();
+  const background = await worker(context);
+  // "+" with a word straight after it is words to search for: the board's search, on them.
+  await background.evaluate(() => {
+    const event = chrome.omnibox.onInputEntered as unknown as { dispatch(text: string, disposition: string): void };
+    event.dispatch('+33612', 'currentTab');
+  });
+  await expect(page.locator('ntm-board .navbar__search-field')).toHaveJSProperty('value', '+33612');
+  expect(await stored(page, 'local', '_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard')).toBeUndefined();
+
+  // "+" alone: a new note on the board, ready to write in.
+  await background.evaluate(() => {
+    const event = chrome.omnibox.onInputEntered as unknown as { dispatch(text: string, disposition: string): void };
+    event.dispatch('+', 'currentTab');
+  });
+  await expect(page.locator('ntm-note-card')).toHaveCount(1);
+  await expect(page).toHaveURL(/#\/main-board$/);
+});
