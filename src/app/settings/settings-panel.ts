@@ -114,6 +114,8 @@ export class SettingsPanel {
   private seenSyncedAt: SeenSync = null;
   /** "Sync now" is running: its end is said when it ends, even when no note went either way. */
   private askedSync = false;
+  /** "Sync now" has ended and has not been said yet. */
+  private readonly syncNowEnded = signal(false);
   readonly syncError = computed(() => {
     const error = this.syncStatus.status().error;
     if (!error) {
@@ -169,8 +171,15 @@ export class SettingsPanel {
         syncing: this.syncing(),
       });
       this.seenSyncedAt = seen;
-      // A sync that went through while the sheet was shut is not said when it opens; one of "Sync now" is said when
-      // it ends, moved time or not.
+      // "Sync now" is said when it ends, moved time or not; once the stored status is read and nothing is being sent.
+      if (this.syncNowEnded() && this.syncStatus.loaded() && !this.syncing()) {
+        untracked(() => {
+          this.syncNowEnded.set(false);
+          this.sayDone();
+        });
+        return;
+      }
+      // A sync that went through while the sheet was shut is not said when it opens.
       if (news && !this.askedSync) {
         untracked(() => this.sayDone());
       }
@@ -255,12 +264,7 @@ export class SettingsPanel {
     void this.syncStatus.syncNow().then(() => {
       this.askedSync = false;
       this.now.set(Date.now());
-      // Still sending what this tab wrote: said by the effect, once the time moves.
-      if (this.syncing() || !this.syncStatus.loaded()) {
-        return;
-      }
-      this.seenSyncedAt = this.syncedAt();
-      this.sayDone();
+      this.syncNowEnded.set(true);
     });
   }
 
