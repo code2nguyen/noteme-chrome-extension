@@ -16,11 +16,14 @@ import {
   selectIsAllLoadedArtBoardItems,
   selectItemDataById,
 } from '../store/reducers';
+import { INSTANCE_ID } from './instance-id';
 import { isNotNullOrUndefined } from './utils';
 
 @Injectable({ providedIn: 'root' })
 export class DataService {
   private readonly store = inject(Store);
+  private readonly actions = inject(Actions);
+  private readonly instanceId = inject(INSTANCE_ID);
   /**
    * Notes with an edit not saved yet: edits reach the store after a pause (item-data.effects.ts), and until then a new
    * note still reads as empty there. Once one is saved, the store has the note as written.
@@ -28,9 +31,17 @@ export class DataService {
   private readonly unsaved = new Set<string>();
 
   constructor() {
-    inject(Actions)
+    this.actions
       .pipe(ofType(ItemDataApiActions.updateItemDataSuccess))
       .subscribe(({ itemData }) => this.unsaved.delete(itemData.id));
+  }
+
+  /** A write of this tab's edits to a note went through: a failed write never says so, nor an edit of another tab. */
+  written(itemDataId: string): Observable<unknown> {
+    return this.actions.pipe(
+      ofType(ItemDataApiActions.updateItemDataSuccess),
+      filter(({ itemData }) => itemData.id === itemDataId && itemData.sourceId === this.instanceId),
+    );
   }
 
   getItemData(itemDataId: string): Observable<ItemData> {

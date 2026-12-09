@@ -112,6 +112,8 @@ export class SettingsPanel {
   private announcer?: LiveAnnouncer;
   /** The sync time last seen; `null` before the first look, so the time stored at startup is not news. */
   private seenSyncedAt: SeenSync = null;
+  /** "Sync now" is running: its end is said when it ends, even when no note went either way. */
+  private askedSync = false;
   readonly syncError = computed(() => {
     const error = this.syncStatus.status().error;
     if (!error) {
@@ -167,22 +169,11 @@ export class SettingsPanel {
         syncing: this.syncing(),
       });
       this.seenSyncedAt = seen;
-      // A sync that went through while the sheet was shut is not said when it opens.
-      if (!news || seen === null || seen === undefined || !this.open()) {
-        return;
+      // A sync that went through while the sheet was shut is not said when it opens; one of "Sync now" is said when
+      // it ends, moved time or not.
+      if (news && !this.askedSync) {
+        untracked(() => this.sayDone());
       }
-      const at = seen;
-      untracked(() => {
-        if (!this.syncError()) {
-          this.announcer ??= new LiveAnnouncer({ root: this.announcerRoot().nativeElement });
-          this.announcer.announce(
-            this.t(
-              'settings.sync.status.synced',
-              formatRelativeTime(new Date(at), new Date(Math.max(Date.now(), at)), { locale: this.i18n.locale() }),
-            ),
-          );
-        }
-      });
     });
     inject(DestroyRef).onDestroy(() => this.announcer?.destroy());
     effect((onCleanup) => {
@@ -260,7 +251,34 @@ export class SettingsPanel {
   }
 
   syncNow(): void {
-    void this.syncStatus.syncNow().then(() => this.now.set(Date.now()));
+    this.askedSync = true;
+    void this.syncStatus.syncNow().then(() => {
+      this.askedSync = false;
+      this.now.set(Date.now());
+      // Still sending what this tab wrote: said by the effect, once the time moves.
+      if (this.syncing() || !this.syncStatus.loaded()) {
+        return;
+      }
+      this.seenSyncedAt = this.syncedAt();
+      this.sayDone();
+    });
+  }
+
+  /** Says the sync that ended, unless the sheet is shut or a failure says it in its banner. */
+  private sayDone(): void {
+    if (!this.open() || this.syncError()) {
+      return;
+    }
+    const at = this.syncedAt();
+    this.announcer ??= new LiveAnnouncer({ root: this.announcerRoot().nativeElement });
+    this.announcer.announce(
+      at === undefined
+        ? this.t('settings.sync.status.never')
+        : this.t(
+            'settings.sync.status.synced',
+            formatRelativeTime(new Date(at), new Date(Math.max(Date.now(), at)), { locale: this.i18n.locale() }),
+          ),
+    );
   }
 
   chooseReminderLead(event: Event): void {
