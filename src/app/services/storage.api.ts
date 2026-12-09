@@ -10,6 +10,8 @@ import { Observable } from 'rxjs';
 import { InjectionToken } from '@angular/core';
 import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX } from './storage-keys';
 
+export { artBoardArtBoardItemIdsKey, artBoardItemIdsKey } from './storage-keys';
+
 export const STORAGE_API = new InjectionToken<StorageApi>('Storage API Service');
 export interface StorageApi {
   set(key: string, value: unknown): Observable<void>;
@@ -26,14 +28,6 @@ export interface StorageApi {
   pushLocalToRemote(): Promise<void>;
   /** "Sync now": take in what the remote has and send again what it refused. Never rejects: a failure is in the sync status. */
   syncNow(): Promise<void>;
-}
-
-export function artBoardArtBoardItemIdsKey(boardId: string): string {
-  return `_ART_BOARD__ART_BOARD_ITEM_IDS__${boardId}`;
-}
-
-export function artBoardItemIdsKey(): string {
-  return `_ART_BOARD_ITEM__IDS`;
 }
 
 export function artBoardItemKey(artBoardItemId: string): string {

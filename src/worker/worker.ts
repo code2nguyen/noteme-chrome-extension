@@ -1,6 +1,6 @@
 /**
  * Noteme's background service worker (manifest `background`), built on its own by scripts/build-worker.ts: no Angular,
- * no DOM. It answers the address bar ("nm words" searches the notes) and shows the reminders of the plans. Chrome
+ * no DOM. It answers the address bar ("nm words" searches the notes, "nm + words" adds them as a note) and shows the reminders of the plans. Chrome
  * stops it when idle and starts it again for an event, so it keeps nothing in memory that it cannot read again, and
  * registers every listener right away.
  */
@@ -21,7 +21,17 @@ import {
 } from '../app/plan/reminders';
 import { DEVICE_SETTINGS_KEY, DeviceSettings, parseDeviceSettings } from '../app/services/device-settings';
 import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX, PLAN_KEY } from '../app/services/storage-keys';
-import { escapeXml, omniboxIndex, OmniboxNote, omniboxNotes, omniboxSuggestions, omniboxTarget } from './omnibox';
+import {
+  escapeXml,
+  newNoteRecords,
+  noteToAdd,
+  omniboxAddRow,
+  omniboxIndex,
+  OmniboxNote,
+  omniboxNotes,
+  omniboxSuggestions,
+  omniboxTarget,
+} from './omnibox';
 
 const BASE = chrome.runtime.getURL('index.html');
 const ICON = chrome.runtime.getURL('assets/icons/noteme-icon-128.png');
@@ -85,6 +95,17 @@ chrome.omnibox.onInputChanged.addListener((text, suggest) => {
       return;
     }
     const language = resolveLanguage(setting);
+    const adding = noteToAdd(text);
+    if (adding !== undefined) {
+      // "nm + words": Enter adds them, nothing is searched.
+      void chrome.omnibox.setDefaultSuggestion({
+        description: adding
+          ? message(language, 'omnibox.add', `<match>${escapeXml(adding)}</match>`)
+          : escapeXml(message(language, 'omnibox.addEmpty')),
+      });
+      suggest([]);
+      return;
+    }
     const query = text.trim();
     // Chrome's own row: what Enter searches for, or with nothing typed yet, what "nm" does.
     void chrome.omnibox.setDefaultSuggestion({
@@ -92,16 +113,62 @@ chrome.omnibox.onInputChanged.addListener((text, suggest) => {
         ? message(language, 'omnibox.search', `<match>${escapeXml(query)}</match>`)
         : escapeXml(message(language, 'board.search')),
     });
-    suggest(omniboxSuggestions(notes, text, BASE, language));
+    const add = omniboxAddRow(text, language);
+    suggest([...omniboxSuggestions(notes, text, BASE, language), ...(add ? [add] : [])]);
   })().catch((error: unknown) => console.error('Noteme could not search the notes', error));
 });
 
+/** Where Enter opens what was typed: this tab, or a new one (Alt+Enter, a middle click on a row). */
+type Disposition = Parameters<Parameters<typeof chrome.omnibox.onInputEntered.addListener>[0]>[1];
+
+function open(url: string, disposition: Disposition): Promise<unknown> {
+  return disposition === 'currentTab'
+    ? chrome.tabs.update({ url })
+    : chrome.tabs.create({ url, active: disposition === 'newForegroundTab' });
+}
+
+/** Notifications saying a note was added are named after it: `added:<id>`. */
+const ADDED_PREFIX = 'added:';
+
+/** One note added at a time: each reads the id lists the one before it wrote. */
+let adding: Promise<void> = Promise.resolve();
+
+/**
+ * Adds the words as a note, first on the board, without leaving the page: Enter keeps the tab as it is, and a
+ * notification (when Noteme may show them) says the note is there. Alt+Enter opens the board on it as well.
+ */
+async function addNote(text: string, disposition: Disposition): Promise<void> {
+  const id = crypto.randomUUID();
+  await chrome.storage.local.set(
+    newNoteRecords(await chrome.storage.local.get(null), text, id, new Date().toISOString()),
+  );
+  const shown = `${BASE}#/main-board?show=${encodeURIComponent(id)}`;
+  if (disposition !== 'currentTab') {
+    await open(shown, disposition);
+    return;
+  }
+  if (chrome.notifications) {
+    const { language } = await deviceSettings();
+    await chrome.notifications.create(ADDED_PREFIX + id, {
+      type: 'basic',
+      iconUrl: ICON,
+      title: message(resolveLanguage(language), 'omnibox.added'),
+      message: text,
+    });
+  }
+}
+
 chrome.omnibox.onInputEntered.addListener((text, disposition) => {
-  const url = omniboxTarget(text, BASE);
-  if (disposition === 'currentTab') {
-    void chrome.tabs.update({ url });
+  const note = noteToAdd(text);
+  if (note === undefined) {
+    void open(omniboxTarget(text, BASE), disposition);
+  } else if (!note) {
+    // "nm +" alone: a new note to write, on the board.
+    void open(`${BASE}#/main-board?new=note`, disposition);
   } else {
-    void chrome.tabs.create({ url, active: disposition === 'newForegroundTab' });
+    adding = adding
+      .then(() => addNote(note, disposition))
+      .catch((error: unknown) => console.error('Noteme could not add the note', error));
   }
 });
 
@@ -190,7 +257,10 @@ async function openPlan(name: string): Promise<void> {
 
 let listeningToNotifications = false;
 
-/** chrome.notifications is only there once its permission is granted (Settings › Plan › Reminders). */
+/**
+ * chrome.notifications is only there once its permission is granted (Settings › Plan › Reminders): reminders, and the
+ * notes added from the address bar.
+ */
 function listenToNotifications(): void {
   if (listeningToNotifications || !chrome.notifications) {
     return;
@@ -199,6 +269,13 @@ function listenToNotifications(): void {
   chrome.notifications.onClicked.addListener((name) => {
     if (name.startsWith(REMINDER_PREFIX)) {
       void openPlan(name).catch((error: unknown) => console.error('Noteme could not open the plan', error));
+    } else if (name.startsWith(ADDED_PREFIX)) {
+      // A note added from the address bar: shown on the board.
+      const id = encodeURIComponent(name.slice(ADDED_PREFIX.length));
+      void Promise.all([
+        chrome.tabs.create({ url: `${BASE}#/main-board?show=${id}` }),
+        chrome.notifications.clear(name),
+      ]).catch((error: unknown) => console.error('Noteme could not show the note', error));
     }
   });
 }

@@ -1,22 +1,35 @@
 /**
- * The address bar: "nm", a space, then words searches the notes (manifest `omnibox`). Pure functions, run by the
- * worker: the notes as chrome.storage.local holds them, read the way the app reads them, and each match as a row.
+ * The address bar (manifest `omnibox`): "nm", a space, then words searches the notes; "nm + words" adds them as a note.
+ * Pure functions, run by the worker: the notes as chrome.storage.local holds them, read the way the app reads them,
+ * each match as a row, and the records a note added from there is written as.
  */
 import Fuse from 'fuse.js';
 
 import { kindOf, shortKindKey } from '../app/board/older-notes';
-import { FULL_SCREEN } from '../app/extension-id';
+import { ExtensionId, FULL_SCREEN } from '../app/extension-id';
 import { untitledKey } from '../app/i18n/kinds';
 import type { Language } from '../app/i18n/language';
 import { message } from '../app/i18n/messages';
+import { latestNotePaper, noteDefaultProperties } from '../app/note-config';
 import { isSupportedNote, normalizeArtBoardItem, normalizeItemData } from '../app/services/migration';
 import { noteLabel, SEARCH_OPTIONS, SearchDocument, toSearchDocument } from '../app/services/search-index';
-import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX } from '../app/services/storage-keys';
+import {
+  ART_BOARD_ITEM_PREFIX,
+  artBoardArtBoardItemIdsKey,
+  artBoardItemIdsKey,
+  ITEM_DATA_PREFIX,
+  SYNC_RETRY_PREFIX,
+  WORKER_SOURCE_ID,
+} from '../app/services/storage-keys';
 import { IndexableItemTypes } from '../app/services/utils';
-import type { ArtBoardItem, ItemData } from '../app/store/models';
+import { type ArtBoardItem, DEFAULT_BOARD_ID, type ItemData } from '../app/store/models';
+import { DataType } from '../app/store/models/data-type';
 
-/** Chrome shows a handful of rows under the address bar. */
+/** Chrome shows a handful of rows under the address bar: the notes found, then the one adding the words as a note. */
 export const MAX_SUGGESTIONS = 6;
+
+/** What starts the words to add as a note: "nm + buy milk". The same in every language. */
+export const ADD_PREFIX = '+';
 
 export interface OmniboxNote extends SearchDocument {
   kind: ReturnType<typeof kindOf>;
@@ -113,7 +126,7 @@ export function omniboxSuggestions(
   if (!text) {
     return [];
   }
-  return index.search(text, { limit: MAX_SUGGESTIONS }).map(({ item }) => {
+  return index.search(text, { limit: MAX_SUGGESTIONS - 1 }).map(({ item }) => {
     const label = item.label || message(language, untitledKey(item.kind));
     const kind = message(language, shortKindKey(item.kind));
     const where = item.archived ? ` · ${message(language, 'common.archive')}` : '';
@@ -134,4 +147,96 @@ export function omniboxTarget(text: string, base: string): string {
   }
   const query = text.trim();
   return query ? `${base}#/main-board?search=1&q=${encodeURIComponent(query)}` : `${base}#/main-board?search=1`;
+}
+
+/**
+ * The words to add as a note, when what is typed starts with "+" (empty for "+" alone: a note to write on the board);
+ * undefined when it is words to search for.
+ */
+export function noteToAdd(text: string): string | undefined {
+  const typed = text.trimStart();
+  return typed.startsWith(ADD_PREFIX) ? typed.slice(ADD_PREFIX.length).trim() : undefined;
+}
+
+/** The row adding the words typed as a note: picked, Chrome enters its content, "+ words". */
+export function omniboxAddRow(query: string, language: Language): { content: string; description: string } | undefined {
+  const text = query.trim();
+  if (!text) {
+    return undefined;
+  }
+  return {
+    content: `${ADD_PREFIX} ${text}`,
+    description: message(language, 'omnibox.add', `<match>${escapeXml(text)}</match>`),
+  };
+}
+
+function parseIds(value: unknown): string[] {
+  const ids = parse(value);
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}
+
+/**
+ * The records of a note added from the address bar, to write in chrome.storage.local in one go, as the board writes a
+ * note it creates (Board.create, ArtBoardItemEffects.createArtBoardItem$): first on the board, on the paper last picked
+ * for a note, its text as notepad markdown. Each record is also marked to reach chrome.storage.sync: the worker never
+ * syncs, a Noteme tab sends what is marked (ChromeStorageApi.retryRefusedWrites), at once when one is open.
+ */
+export function newNoteRecords(
+  stored: Record<string, unknown>,
+  text: string,
+  id: string,
+  now: string,
+): Record<string, string> {
+  const cards: ArtBoardItem[] = [];
+  for (const [key, value] of Object.entries(stored)) {
+    const card = key.startsWith(ART_BOARD_ITEM_PREFIX) ? (parse(value) as ArtBoardItem | null) : null;
+    if (card && typeof card.id === 'string') {
+      cards.push(normalizeArtBoardItem(card));
+    }
+  }
+  const onBoard = cards.filter((card) => card.boardId === DEFAULT_BOARD_ID);
+  const first = onBoard.length > 0 ? Math.min(...onBoard.map((card) => card.gridPosition?.order ?? 0)) : 0;
+  const defaults = structuredClone(noteDefaultProperties[ExtensionId.TextNote]);
+  const paper = latestNotePaper(cards);
+  if (paper) {
+    defaults.colorIndex = paper.colorIndex;
+    for (const key of ['pad', 'paper'] as const) {
+      if (paper.properties[key] !== undefined) {
+        defaults.properties[key] = paper.properties[key];
+      }
+    }
+  }
+  const source = { sourceId: WORKER_SOURCE_ID, trust: 'local' };
+  const card: ArtBoardItem & typeof source = {
+    ...defaults,
+    id,
+    modifiedDate: now,
+    boardId: DEFAULT_BOARD_ID,
+    gridPosition: { ...defaults.gridPosition, order: first - 1 },
+    silent: false,
+    ...source,
+  };
+  const data: ItemData & typeof source = {
+    id,
+    data: text,
+    dataType: DataType.MARKDOWN,
+    empty: false,
+    createdDate: now,
+    modifiedDate: now,
+    ...source,
+  };
+  const boardIdsKey = artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID);
+  const records: Record<string, string> = {
+    [ITEM_DATA_PREFIX + id]: JSON.stringify(data),
+    [ART_BOARD_ITEM_PREFIX + id]: JSON.stringify(card),
+    [boardIdsKey]: JSON.stringify([...parseIds(stored[boardIdsKey]).filter((other) => other !== id), id]),
+    [artBoardItemIdsKey()]: JSON.stringify([
+      ...parseIds(stored[artBoardItemIdsKey()]).filter((other) => other !== id),
+      id,
+    ]),
+  };
+  for (const key of Object.keys(records)) {
+    records[SYNC_RETRY_PREFIX + key] = '1';
+  }
+  return records;
 }

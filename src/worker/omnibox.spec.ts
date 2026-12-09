@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import '../app/i18n/messages/all';
-import { escapeXml, omniboxIndex, omniboxNotes, omniboxSuggestions, omniboxTarget } from './omnibox';
+import {
+  escapeXml,
+  MAX_SUGGESTIONS,
+  newNoteRecords,
+  noteToAdd,
+  omniboxAddRow,
+  omniboxIndex,
+  omniboxNotes,
+  omniboxSuggestions,
+  omniboxTarget,
+} from './omnibox';
 
 const BASE = 'chrome-extension://abc/index.html';
 const dates = { createdDate: '2026-03-01T10:00:00.000Z', modifiedDate: '2026-03-01T10:00:00.000Z' };
@@ -129,5 +139,120 @@ describe('omniboxTarget', () => {
       `${BASE}#/main-board?search=1&q=https%3A%2F%2Fexample.com%2F%23%2F`,
     );
     expect(omniboxTarget('javascript:alert(1)', BASE)).toContain(`${BASE}#/main-board?search=1&q=`);
+  });
+});
+
+describe('noteToAdd', () => {
+  it('reads the words after "+" as a note to add', () => {
+    expect(noteToAdd('+ buy milk ')).toBe('buy milk');
+    expect(noteToAdd('  +call Ana')).toBe('call Ana');
+    expect(noteToAdd('+')).toBe('');
+  });
+
+  it('leaves words to search for, a "+" inside them included', () => {
+    expect(noteToAdd('buy milk')).toBeUndefined();
+    expect(noteToAdd('c++')).toBeUndefined();
+  });
+});
+
+describe('omniboxAddRow', () => {
+  it('adds the words typed, entering them as "+ words"', () => {
+    expect(omniboxAddRow(' oat & eggs ', 'en')).toEqual({
+      content: '+ oat & eggs',
+      description: 'Add a note: <match>oat &amp; eggs</match>',
+    });
+    expect(omniboxAddRow('lait', 'fr')?.description).toBe('Ajouter une note\u202f: <match>lait</match>');
+  });
+
+  it('has no row for no words', () => {
+    expect(omniboxAddRow('  ', 'en')).toBeUndefined();
+  });
+
+  it('leaves it room under the notes found', () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => [
+        [`ART_BOARD_ITEM__n${i}`, card(`n${i}`, 'ntm-text-note-element')],
+        [`ITEM_DATA__n${i}`, record({ id: `n${i}`, dataType: 'markdown', empty: false, data: `milk ${i}`, ...dates })],
+      ]).flat(),
+    );
+    const found = omniboxSuggestions(omniboxIndex(omniboxNotes(many)), 'milk', BASE, 'en');
+    expect(found.length).toBe(MAX_SUGGESTIONS - 1);
+  });
+});
+
+describe('newNoteRecords', () => {
+  const NOW = '2026-12-09T08:00:00.000Z';
+  const board = (id: string, order: number, properties: Record<string, unknown> = {}, colorIndex = 0) =>
+    record({
+      id,
+      extensionId: 'ntm-text-note-element',
+      boardId: 'defaultArtBoard',
+      gridPosition: { order, rows: 10, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
+      colorIndex,
+      properties,
+      ...dates,
+    });
+  const existing: Record<string, unknown> = {
+    ART_BOARD_ITEM__a: board('a', -3),
+    ART_BOARD_ITEM__b: board('b', 2, { pad: 'notebook', paper: 'grid', paperModifiedDate: '2026-11-01' }, 2),
+    ART_BOARD_ITEM__gone: record({ id: 'gone', extensionId: 'ntm-text-note-element', properties: {}, ...dates }),
+    _ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard: record(['a', 'b']),
+    _ART_BOARD_ITEM__IDS: record(['a', 'b', 'gone']),
+  };
+  const records = newNoteRecords(existing, 'buy **milk**', 'new', NOW);
+  const parsed = (key: string) => JSON.parse(records[key]) as Record<string, unknown>;
+
+  it('puts the note first on the board, on the paper last picked', () => {
+    expect(parsed('ART_BOARD_ITEM__new')).toMatchObject({
+      id: 'new',
+      extensionId: 'ntm-text-note-element',
+      boardId: 'defaultArtBoard',
+      gridPosition: { order: -4, rows: 10 },
+      colorIndex: 2,
+      properties: { pad: 'notebook', paper: 'grid' },
+      modifiedDate: NOW,
+    });
+  });
+
+  it('writes the words as notepad markdown', () => {
+    expect(parsed('ITEM_DATA__new')).toMatchObject({
+      id: 'new',
+      data: 'buy **milk**',
+      dataType: 'markdown',
+      empty: false,
+      createdDate: NOW,
+      modifiedDate: NOW,
+    });
+  });
+
+  it('adds it to the board and to every note', () => {
+    expect(parsed('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard')).toEqual(['a', 'b', 'new']);
+    expect(parsed('_ART_BOARD_ITEM__IDS')).toEqual(['a', 'b', 'gone', 'new']);
+  });
+
+  it('writes as this device, not as a tab, and marks each record for a tab to sync', () => {
+    for (const key of ['ART_BOARD_ITEM__new', 'ITEM_DATA__new']) {
+      expect(parsed(key)).toMatchObject({ sourceId: 'worker', trust: 'local' });
+    }
+    expect(
+      Object.keys(records)
+        .filter((key) => key.startsWith('SYNC__RETRY__'))
+        .sort(),
+    ).toEqual([
+      'SYNC__RETRY__ART_BOARD_ITEM__new',
+      'SYNC__RETRY__ITEM_DATA__new',
+      'SYNC__RETRY___ART_BOARD_ITEM__IDS',
+      'SYNC__RETRY___ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard',
+    ]);
+  });
+
+  it('starts a sticky note first in an empty Noteme', () => {
+    const fresh = newNoteRecords({}, 'hello', 'one', NOW);
+    expect(JSON.parse(fresh['ART_BOARD_ITEM__one'])).toMatchObject({
+      gridPosition: { order: -1 },
+      colorIndex: 0,
+      properties: { pad: 'sticky' },
+    });
+    expect(JSON.parse(fresh['_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard'])).toEqual(['one']);
   });
 });

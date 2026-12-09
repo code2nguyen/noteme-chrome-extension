@@ -5,19 +5,19 @@ import { StorageApi } from './storage.api';
 import { StoreSyncService } from './store-sync.service';
 import { INSTANCE_ID } from './instance-id';
 import { fitsChromeSyncItem, SYNC_ENABLED, syncsWithChromeProfile } from './sync-policy';
-import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX } from './storage-keys';
+import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX, SYNC_RETRY_PREFIX, WORKER_SOURCE_ID } from './storage-keys';
 import { parseSyncStatus, SYNC_STATUS_KEY, syncError, SyncStatus } from './sync-status';
 import { getTime } from './utils';
 
 type StoredRecord = Record<string, unknown> & { sourceId?: string; trust?: string; modifiedDate?: string };
 
 /**
- * Marks a key whose last write chrome.storage.sync refused: `SYNC__RETRY__<key>` in chrome.storage.local, so a restart
- * still retries it. One marker per key, set or removed whole, so tabs open at once never overwrite each other's (a
- * shared list read and written back by two tabs would lose one). Only the key: a retry sends the record as it is then,
- * so a note deleted or replaced meanwhile is never sent stale.
+ * `SYNC__RETRY__<key>` in chrome.storage.local, so a restart still retries it. One marker per key, set or removed
+ * whole, so tabs open at once never overwrite each other's (a shared list read and written back by two tabs would lose
+ * one). Only the key: a retry sends the record as it is then, so a note deleted or replaced meanwhile is never sent
+ * stale.
  */
-export const SYNC_RETRY_PREFIX = 'SYNC__RETRY__';
+export { SYNC_RETRY_PREFIX };
 
 /** A note's card or its text: what "last synced" counts, not the settings or the board's lists. */
 const isNote = (key: string) => key.startsWith(ITEM_DATA_PREFIX) || key.startsWith(ART_BOARD_ITEM_PREFIX);
@@ -53,6 +53,15 @@ export class ChromeStorageApi implements StorageApi {
       }
       // Room freed in chrome.storage.sync, by another device too: send what it refused again.
       if (areaName === 'sync' && Object.values(changes).some((change) => change.newValue === undefined)) {
+        void this.retryRefusedWrites();
+      }
+      // A note added from the address bar: the worker never syncs, it marks what to send (newNoteRecords).
+      if (
+        areaName === 'local' &&
+        Object.entries(changes).some(
+          ([key, change]) => isNote(key) && this.jsonParse(change.newValue)?.sourceId === WORKER_SOURCE_ID,
+        )
+      ) {
         void this.retryRefusedWrites();
       }
       let received = false;

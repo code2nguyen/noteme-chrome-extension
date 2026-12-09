@@ -12,6 +12,12 @@ export const commonEn = {
   'common.undo': 'Undo',
   /** The address bar's own row, after the keyword "nm": what Enter searches for. */
   'omnibox.search': (query: string) => `Search Noteme for ${query}`,
+  /** The address bar's row adding what is typed after "nm" (or "nm +") as a note. */
+  'omnibox.add': (note: string) => `Add a note: ${note}`,
+  /** The address bar's own row for "nm +" with nothing after it: Enter opens a new note on the board. */
+  'omnibox.addEmpty': 'Write a new note',
+  /** The notification once a note is added from the address bar; a click shows it on the board. */
+  'omnibox.added': 'Note added to Noteme',
   'common.delete': 'Delete',
   'common.loading': 'Loading…',
   'common.untitled.note': 'Empty note',
