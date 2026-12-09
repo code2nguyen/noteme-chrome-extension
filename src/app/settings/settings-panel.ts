@@ -3,16 +3,21 @@ import {
   Component,
   computed,
   CUSTOM_ELEMENTS_SCHEMA,
+  DestroyRef,
   effect,
+  ElementRef,
   inject,
   input,
   output,
   signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
 import './settings-elements';
 import type { Select } from '@c2n/components/select';
 import { formatRelativeTime } from '@c2n/components/relative-time';
 import type { Switch } from '@c2n/components/switch';
+import { LiveAnnouncer } from '@c2n/core/live-region.js';
 import { PHOTO_THEMES, PhotoTheme } from '../home/background';
 import { I18n } from '../i18n/i18n.service';
 import { LANGUAGE_NAMES, LANGUAGES } from '../i18n/language';
@@ -97,6 +102,15 @@ export class SettingsPanel {
         );
   });
   private readonly syncedAt = computed(() => this.syncStatus.status().at);
+  /**
+   * Says a sync that went through to a screen reader, once: the status line is not a live region, for its "5 minutes
+   * ago" is counted again every half minute. A failure is said by its banner. The region is in the sheet, a modal
+   * dialog, outside of which it would be inert.
+   */
+  private readonly announcerRoot = viewChild.required<ElementRef<HTMLElement>>('announcer');
+  private announcer?: LiveAnnouncer;
+  /** The sync time last seen; `null` before the first look, so the time stored at startup is not news. */
+  private seenSyncedAt: number | undefined | null = null;
   readonly syncError = computed(() => {
     const error = this.syncStatus.status().error;
     if (!error) {
@@ -145,6 +159,21 @@ export class SettingsPanel {
   });
 
   constructor() {
+    effect(() => {
+      const at = this.syncedAt();
+      const seen = this.seenSyncedAt;
+      this.seenSyncedAt = at;
+      if (seen === null || at === undefined || at === seen || !this.open()) {
+        return;
+      }
+      untracked(() => {
+        if (!this.syncError()) {
+          this.announcer ??= new LiveAnnouncer({ root: this.announcerRoot().nativeElement });
+          this.announcer.announce(this.syncText());
+        }
+      });
+    });
+    inject(DestroyRef).onDestroy(() => this.announcer?.destroy());
     effect((onCleanup) => {
       // Counted again when the sheet opens, when the status changes, and every half minute while it is open.
       this.syncStatus.status();

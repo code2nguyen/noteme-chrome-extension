@@ -57,9 +57,7 @@ async function stored(page: Page, area: 'local' | 'sync', key: string) {
 /** Sync is on unless switched off in Settings: put the switch where the test wants it. */
 async function setSync(page: Page, on: boolean): Promise<void> {
   await page.goto(page.url().split('#')[0] + '#/?settings=1');
-  const control = page
-    .locator('ntm-settings-panel .settings__row', { hasText: 'Sync with your Chrome profile' })
-    .locator('c2-switch');
+  const control = page.locator('ntm-settings-panel').getByRole('switch', { name: 'Sync with your Chrome profile' });
   await expect(control).toBeVisible();
   if ((await control.evaluate((element) => (element as HTMLInputElement).checked)) !== on) {
     await control.click();
@@ -277,7 +275,7 @@ test('a new profile syncs without being asked, and Settings says how the sync is
   await panel.locator('.settings__sync-status').scrollIntoViewIfNeeded();
   await shot(page, 'extension-settings-sync-status');
   // Switched off, there is no status to give.
-  await panel.locator('.settings__row', { hasText: 'Sync with your Chrome profile' }).locator('c2-switch').click();
+  await panel.getByRole('switch', { name: 'Sync with your Chrome profile' }).click();
   await expect(status).toHaveCount(0);
   await expect(panel.locator('c2-banner')).toHaveCount(0);
 });
@@ -426,10 +424,7 @@ test('Settings says how much room the notes take, and Chrome sync while it is on
   await expect(help).toHaveAttribute('open');
   await expect(help).toContainText('kept on this computer only');
   // Chrome sync is not read, and not shown, while sync is off.
-  await page
-    .locator('ntm-settings-panel .settings__row', { hasText: 'Sync with your Chrome profile' })
-    .locator('c2-switch')
-    .click();
+  await page.locator('ntm-settings-panel').getByRole('switch', { name: 'Sync with your Chrome profile' }).click();
   await expect(storage.locator('c2-meter')).toHaveCount(0);
 });
 
@@ -450,9 +445,7 @@ test('a plan has a reminder alarm while reminders are on', async ({ context, new
   await page.locator('ntm-settings-panel .settings__features').click();
   await page.locator('ntm-settings-panel .settings__features c2-list-item', { hasText: 'Plan' }).click();
   await page.keyboard.press('Escape');
-  await expect(
-    page.locator('ntm-settings-panel .settings__row', { hasText: 'Reminders' }).locator('c2-switch'),
-  ).toBeVisible();
+  await expect(page.locator('ntm-settings-panel').getByRole('switch', { name: 'Reminders' })).toBeVisible();
   await shot(page, 'extension-settings-reminders');
 
   const tomorrow = new Date();

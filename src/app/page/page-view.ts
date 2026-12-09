@@ -15,6 +15,7 @@ import {
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { MenuSelectEventDetail } from '@c2n/components/menu';
+import { announce } from '@c2n/core/live-region.js';
 // The c2 elements of a page, loaded with its route: the editor (ProseMirror, shiki on demand) never loads on Home.
 import '@c2n/components/menu';
 import '@c2n/components/menu/menu-item';
@@ -221,7 +222,12 @@ export class PageView {
     this.dataService.updateDataItem({ id: this.id(), dataType: DataType.PAGE, ...changes });
     this.saving.set(true);
     clearTimeout(this.savingTimer);
-    this.savingTimer = setTimeout(() => this.saving.set(false), SAVING_DELAY);
+    this.savingTimer = setTimeout(() => {
+      this.saving.set(false);
+      // Said once a save ends, not at every word: the status line is not a live region, for its "edited 5 minutes ago"
+      // keeps itself current and would be read again each minute.
+      announce(this.t('page.saved'));
+    }, SAVING_DELAY);
   }
 
   /** A new page opens with its title field open and focused, ready to type in. */

@@ -3,7 +3,7 @@
     <c2-feather-arrow-left aria-hidden="true"></c2-feather-arrow-left>
     {{ inArchive() ? t('common.archive') : t('common.notes') }}
   </a>
-  <span class="page-bar__status" role="status"
+  <span class="page-bar__status"
     >{{ status() }}
     @if (saved() && modified(); as modified) {
       · {{ t('page.edited') }}

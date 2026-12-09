@@ -188,6 +188,8 @@ test('a page is written full screen, with markdown and code, and shows as a card
   await expect(surface.locator('h2')).toHaveText('Install');
   await expect(surface.locator('pre')).toContainText('brew install node git');
   await expect(page.locator('.page-bar__status')).toHaveText(/^Saved/);
+  // Said to a screen reader once the save ends, through the page's one live region.
+  await expect(page.locator('[data-c2-live-region] [aria-live="polite"]')).toContainText('Saved');
   await shot(page, '04-page');
 
   const stored = await page.evaluate(() =>
@@ -1297,7 +1299,12 @@ test.describe('home', () => {
     await sheet.locator('c2-button', { hasText: 'Light' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
-    await sheet.locator('.settings__row', { hasText: 'Quote of the day' }).locator('c2-switch').click();
+    // A switch is named and described by its row, and a click anywhere on the row flips it.
+    const quote = sheet.getByRole('switch', { name: 'Quote of the day' });
+    await expect(quote).toHaveAccessibleDescription('A short quote under the clock, a new one each day');
+    await expect(quote).toBeChecked();
+    await sheet.locator('c2-list-item > [slot="description"]', { hasText: 'A short quote' }).click();
+    await expect(quote).not.toBeChecked();
     await expect(page.locator('.home__quote')).toHaveCount(0);
     await shot(page, '04-settings-light');
 
