@@ -1909,7 +1909,7 @@ test('Older notes fits a narrow window in French: its kinds scroll in their row,
   const body = page.locator('c2-sheet.older .c2-sheet__body');
   await expect(page.locator('c2-sheet.older .older__note').first()).toBeVisible();
   await page
-    .locator('c2-sheet.older [part="panel"]')
+    .locator('c2-sheet.older dialog[part="panel"]')
     .evaluate((panel) =>
       Promise.all(panel.getAnimations().map((animation) => animation.finished.catch(() => undefined))),
     );
