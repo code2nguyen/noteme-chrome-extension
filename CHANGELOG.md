@@ -2,6 +2,17 @@
 
 Generated from the commit history by `npm run changelog`; do not edit by hand.
 
+## 3.0.8
+
+### New
+
+- Extension: Noteme is named "Noteme – Notes & Productivity New Tab" in Chrome and the store, in English, French and Vietnamese
+- Extension: Noteme's description says what each new tab gives: notes, pages, to-dos, tables, diagrams and reminders
+
+### Fixes
+
+- Extension: the Vietnamese name reads "Noteme – Ghi chú & quản lý công việc trên tab mới"
+
 ## 3.0.6
 
 ### New
