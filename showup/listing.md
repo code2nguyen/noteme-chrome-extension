@@ -8,8 +8,8 @@ inside of each block as it is.
 
 Keep the facts in step with the app (README, Features): sync is on by default and covers quick notes and to-do lists
 only; Plan and reminders are off until switched on. Name the kinds of notes as the app does in each language
-(`src/app/i18n/messages/common.<lang>.ts`): in French a page is a *feuille*, a sheet a *feuille de calcul*, a to-do
-list *à faire* and a flow a *flux*; in Vietnamese a page is *giấy*.
+(`src/app/i18n/messages/common.<lang>.ts`): in French a page is a _feuille_, a sheet a _feuille de calcul_, a to-do
+list _à faire_ and a flow a _flux_; in Vietnamese a page is _giấy_.
 
 ## English
 
@@ -259,3 +259,40 @@ Dùng Noteme bằng tiếng Việt, tiếng Anh hoặc tiếng Pháp.
 
 Hãy để mỗi tab mới đều hữu ích với Noteme, không gian ghi chú và năng suất của riêng bạn.
 ```
+
+## Permission justifications
+
+Privacy practices → one field per permission, in English. Keep the text the dashboard already has if it was approved;
+update these when the manifest's permissions change.
+
+```
+alarms: Schedules the reminders of the user's plans. One alarm is set for each upcoming plan, only while the user has switched Reminders on in Settings.
+```
+
+```
+notifications (optional): Shows a reminder before a plan starts. Requested only when the user switches Reminders on in Settings; Noteme works without it.
+```
+
+```
+storage: Keeps the user's notes, plans and settings on the device, and, unless the user switches Sync off, quick notes, to-do lists and settings in chrome.storage.sync.
+```
+
+```
+unlimitedStorage: Notes, pages and sheets can exceed the default storage quota.
+```
+
+```
+topSites (optional): Shows the user's most visited sites on the new tab page. Requested only when the user chooses to show them.
+```
+
+```
+favicon (optional): Shows the icons of those sites.
+```
+
+The background service worker and the `nm` address-bar keyword need no permission. If the review asks about them: the
+worker only answers the address bar and shows the reminders; it reads the user's notes from the device's storage and
+sends nothing anywhere.
+
+## What's new
+
+Not written here: the publish workflow (`.github/workflows/publish.yml`) prints it in its summary, from the changelog.
