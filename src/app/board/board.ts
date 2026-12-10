@@ -253,14 +253,31 @@ export class Board {
     this.inNotesView() ? this.dataLoaded() || this.dataFailed() : this.archivedItems() !== null,
   );
 
+  /** The notes shown under the tags picked (`key`), kept on the board while those tags stay picked. */
+  private keptUnderTags: { key: string; ids: Set<string> } = { key: '', ids: new Set() };
+
   readonly items = computed(() => {
     if (!this.inNotesView()) {
       return this.archivedItems() ?? [];
     }
-    // Tags picked: every note on the board that has one of them, older ones included.
-    const tags = this.activeTags();
+    // Tags picked: every note on the board that has one of them, older ones included. Only tags still in use count,
+    // as the Tags button shows them: a tag no note has any more leaves the board whole rather than empty.
+    const tags = this.pickedTags();
     if (tags.length > 0) {
-      return this.boardItems().filter((item) => tags.some((tag) => hasTag(this.tagsOf(item), tag)));
+      // A note shown under these tags stays while they are picked, even once its own change: one being written in,
+      // or one just made, is never taken from under the user's hands.
+      const key = tags.join('\n').toLowerCase();
+      if (this.keptUnderTags.key !== key) {
+        this.keptUnderTags = { key, ids: new Set() };
+      }
+      const kept = this.keptUnderTags.ids;
+      return this.boardItems().filter((item) => {
+        if (kept.has(item.id) || tags.some((tag) => hasTag(this.tagsOf(item), tag))) {
+          kept.add(item.id);
+          return true;
+        }
+        return false;
+      });
     }
     if (this.dataLoaded()) {
       return this.split().shown;
@@ -735,6 +752,8 @@ export class Board {
       boardId: DEFAULT_BOARD_ID,
       gridPosition: { ...defaults.gridPosition, order: this.minOrder() - 1 },
     };
+    // Made while tags are picked, it has none yet: it is shown all the same, to be written in.
+    this.keptUnderTags.ids.add(item.id);
     this.dataService.addArtBoardItem(item);
     const route = FULL_SCREEN[kind];
     if (route) {

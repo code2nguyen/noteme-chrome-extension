@@ -22,9 +22,11 @@ import { formatTags, parseTags, tagTone } from './tags';
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
+    <!-- c2n-workaround: the docs say select-on-edit="false", but it is a Lit Boolean attribute, so any value reads as
+         true and every tag would be selected (and replaced by the first key typed): the property is bound instead. -->
     <c2-inline-edit
       class="tags-field"
-      select-on-edit="false"
+      [selectOnEdit]="false"
       [attr.label]="t('board.tags')"
       [attr.placeholder]="'# ' + t('board.tags.add')"
       [value]="text()"
