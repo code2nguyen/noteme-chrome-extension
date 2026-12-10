@@ -53,6 +53,9 @@ Thumbs.db
 /playwright-report
 
 # Local files
+# showup: the demo's browser profile and what a run produces
+/showup/.profile
+/showup/result
 /.codex/hooks.json
 /art/*.webm
 *.code-workspace
