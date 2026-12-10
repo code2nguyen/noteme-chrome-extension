@@ -179,7 +179,19 @@ describe('ChromeStorageApi', () => {
           '_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard',
         ]),
       );
-      expect(Object.keys(setup.local.records).filter((key) => key.startsWith(SYNC_RETRY_PREFIX))).toEqual([]);
+      // Queued, not sent yet: a tab closed now leaves the markers for the next tab to send.
+      expect(Object.keys(setup.local.records).filter((key) => key.startsWith(SYNC_RETRY_PREFIX))).toHaveLength(4);
+    });
+
+    it('keeps its markers until chrome.storage.sync took each record', async () => {
+      vi.useFakeTimers();
+      const setup = setUp({}, { drain: true });
+      await added(setup);
+      const markers = () => Object.keys(setup.local.records).filter((key) => key.startsWith(SYNC_RETRY_PREFIX));
+      await vi.waitFor(() => expect(setup.api.remoteDataQueue.length + markers().length).toBeGreaterThan(0));
+      await vi.advanceTimersByTimeAsync(700 * 6);
+      expect(JSON.parse(setup.sync.records['ITEM_DATA__new'])).toMatchObject({ data: 'buy milk' });
+      expect(markers()).toEqual([]);
     });
 
     it("goes to chrome.storage.sync as the tab's own: its echo is not taken for an edit made elsewhere", async () => {

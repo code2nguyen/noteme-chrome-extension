@@ -6,8 +6,19 @@
  */
 export const ID_LISTS_LOCK = 'noteme:id-lists';
 
-/** Runs `change` once no other tab, nor the worker, is changing the id lists; at once where Web Locks are missing. */
+/** Where Web Locks are missing, the changes of this context still run one at a time, in their order. */
+let unlocked: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `change` once no other tab, nor the worker, is changing the id lists. Where Web Locks are missing, once no other
+ * change of this context is running.
+ */
 export function withIdListsLock<T>(change: () => Promise<T>): Promise<T> {
   const locks = (globalThis as { navigator?: Navigator }).navigator?.locks;
-  return locks ? locks.request(ID_LISTS_LOCK, change) : change();
+  if (locks) {
+    return locks.request(ID_LISTS_LOCK, change);
+  }
+  const run = unlocked.then(change);
+  unlocked = run.catch(() => undefined);
+  return run;
 }

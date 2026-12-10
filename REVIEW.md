@@ -47,7 +47,8 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
   permission or `content_security_policy` change affects every user's install prompt and the store review. Flag it,
   and check it is requested only when the feature needs it.
 - **The background worker** (`src/worker`, `background.js`) answers the address bar ("nm words" searches, "nm + words"
-  adds a note) and shows the plans' reminders. The one thing it writes is a note added from the address bar
+  adds a note) and shows the plans' reminders. Apart from its own state in `chrome.storage.session` (the reminders
+  already shown, the badge's note), the one thing it writes is a note added from the address bar
   (`newNoteRecords`): in `chrome.storage.local` only, in one `set`, with the board's id lists changed under the Web
   Lock the tabs take for them (`id-lists-lock.ts`) and a `SYNC__RETRY__` marker per record for a tab to send. It never
   writes plans, and never writes chrome.storage.sync. It also owns the toolbar button (manifest `action`, no popup):

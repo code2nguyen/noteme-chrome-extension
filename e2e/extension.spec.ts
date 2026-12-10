@@ -615,7 +615,7 @@ test('"nm + words" in the address bar adds them as a note, without leaving the p
       badge: await chrome.action.getBadgeText({}),
       title: await chrome.action.getTitle({}),
     }));
-  expect(await button()).toEqual({ badge: '✓', title: 'Note added to Noteme\nCall the dentist' });
+  await expect.poll(button).toEqual({ badge: '✓', title: 'Note added to Noteme\nCall the dentist' });
   const opened = context.waitForEvent('page');
   await background.evaluate(() => (chrome.action.onClicked as unknown as { dispatch(tab: object): void }).dispatch({}));
   const shown = await opened;

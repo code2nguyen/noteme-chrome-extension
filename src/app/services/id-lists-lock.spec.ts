@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { withIdListsLock } from './id-lists-lock';
 
@@ -15,6 +15,20 @@ describe('withIdListsLock', () => {
       });
     expect(await Promise.all([add('tab'), add('worker')])).toEqual(['tab', 'worker']);
     expect(list).toEqual(['a', 'tab', 'worker']);
+  });
+
+  it('runs them one at a time where Web Locks are missing too', async () => {
+    vi.stubGlobal('navigator', {});
+    let list: string[] = ['a'];
+    const add = (id: string) =>
+      withIdListsLock(async () => {
+        const read = [...list];
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        list = [...read, id];
+      });
+    await Promise.all([add('tab'), add('worker'), add('sync')]);
+    expect(list).toEqual(['a', 'tab', 'worker', 'sync']);
+    vi.unstubAllGlobals();
   });
 
   it('frees the lock when a change fails', async () => {

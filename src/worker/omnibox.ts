@@ -201,7 +201,8 @@ export function newNoteRecords(
   const onBoard = cards.filter((card) => card.boardId === DEFAULT_BOARD_ID);
   const first = onBoard.length > 0 ? Math.min(...onBoard.map((card) => card.gridPosition?.order ?? 0)) : 0;
   const defaults = structuredClone(noteDefaultProperties[ExtensionId.TextNote]);
-  const paper = latestNotePaper(cards);
+  // The paper last picked among the notes on the board, as a note made there takes it: never an archived one's.
+  const paper = latestNotePaper(onBoard);
   if (paper) {
     defaults.colorIndex = paper.colorIndex;
     for (const key of ['pad', 'paper'] as const) {
