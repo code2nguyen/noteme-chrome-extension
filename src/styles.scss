@@ -148,6 +148,55 @@ html {
   --c2-button__container__active--background-color: var(--ntm-action-active);
 }
 
+// A note's tag: a small soft pill in one of six tones, picked from its name (tags.ts, tagTone), the same on the cards
+// and in the board's tag filter. Selected (the filter on it), it is filled with its tone.
+.ntm-tag {
+  --c2-chip__container--height: 24px;
+  --c2-chip__container--padding-left: 9px;
+  --c2-chip__container--padding-right: 9px;
+  --c2-chip__container--font-size: calc(12px * var(--ntm-text-scale));
+  --c2-chip__container--border: 1px solid transparent;
+  --c2-chip__container__hover--border: 1px solid transparent;
+  --c2-chip__container__selected--border: 1px solid transparent;
+  --c2-chip__selected-icon--display: none;
+  --c2-chip__container--background-color: var(--ntm-tag-soft);
+  --c2-chip__container--color: var(--ntm-tag-ink);
+  --c2-chip__container__hover--background-color: color-mix(in srgb, var(--ntm-tag-soft) 80%, var(--ntm-tag-ink));
+  --c2-chip__container__selected--background-color: var(--ntm-tag-strong);
+  --c2-chip__container__selected--color: light-dark(#ffffff, #111214);
+  --c2-chip__remove-button--color: var(--ntm-tag-ink);
+}
+.ntm-tag--0 {
+  --ntm-tag-soft: light-dark(#d9efee, #1d3837);
+  --ntm-tag-ink: light-dark(#1f5c5f, #8fd3d0);
+  --ntm-tag-strong: light-dark(#2f6f73, #7cc4c2);
+}
+.ntm-tag--1 {
+  --ntm-tag-soft: light-dark(#fbeccb, #3a2d10);
+  --ntm-tag-ink: light-dark(#7c4a06, #f1c46b);
+  --ntm-tag-strong: light-dark(#b26a08, #f1c46b);
+}
+.ntm-tag--2 {
+  --ntm-tag-soft: light-dark(#fbe0dc, #3d1f1b);
+  --ntm-tag-ink: light-dark(#8f2f22, #ff9d8f);
+  --ntm-tag-strong: light-dark(#b8432f, #ff8a7a);
+}
+.ntm-tag--3 {
+  --ntm-tag-soft: light-dark(#e8e2f7, #2b2540);
+  --ntm-tag-ink: light-dark(#4f3c8f, #c3b4f5);
+  --ntm-tag-strong: light-dark(#6650b5, #b3a1f0);
+}
+.ntm-tag--4 {
+  --ntm-tag-soft: light-dark(#dff0dc, #1e331c);
+  --ntm-tag-ink: light-dark(#2f5f27, #9bd78f);
+  --ntm-tag-strong: light-dark(#3f7a35, #8fcf82);
+}
+.ntm-tag--5 {
+  --ntm-tag-soft: light-dark(#dde7f3, #1c2a3b);
+  --ntm-tag-ink: light-dark(#28507e, #9cc2ee);
+  --ntm-tag-strong: light-dark(#356aa6, #8fb8e8);
+}
+
 body {
   margin: 0;
   // Chrome gives extension pages `body { font-size: 75% }`; without this every inherited size is 12px.

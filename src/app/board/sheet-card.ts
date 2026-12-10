@@ -26,6 +26,7 @@ import { cellText, parseSheet, serializeSheet, SheetDoc, sheetToMarkdown } from 
 import { ArtBoardItem } from '../store/models';
 import { DataType } from '../store/models/data-type';
 import { bringIntoView } from './bring-into-view';
+import { TagRow } from '../tags/tag-row';
 
 /** The sheet loads with the first sheet on the board: a board without one has no use for the spreadsheet. */
 let elements: Promise<unknown> | undefined;
@@ -59,6 +60,7 @@ const columnsOf = (sheet: Spreadsheet): SpreadsheetColumn[] =>
   selector: 'ntm-sheet-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  imports: [TagRow],
   templateUrl: './sheet-card.html',
   styleUrl: './sheet-card.scss',
   host: {
@@ -86,6 +88,8 @@ export class SheetCard {
   readonly remove = output<void>();
   readonly pin = output<void>();
   readonly unpin = output<void>();
+  /** Its hashtags, read from its words by the board. */
+  readonly tags = input<string[]>([]);
   /** Copied as a table: the board says where to paste it. */
   /** Copied as a table, or not (the clipboard refused it). */
   readonly copied = output<boolean>();

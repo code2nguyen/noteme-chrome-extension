@@ -37,6 +37,8 @@ import { ImageStore } from '../services/image-store';
 import { DataService } from '../services/data.service';
 import { INSTANCE_ID } from '../services/instance-id';
 import { pageMarkdownToText } from '../services/utils';
+import { TagsField } from '../tags/tags-field';
+import { cleanTags } from '../tags/tags';
 import { ArtBoardItem, ItemData } from '../store/models';
 import { DataType } from '../store/models/data-type';
 
@@ -51,7 +53,7 @@ const SAVING_DELAY = 700;
   selector: 'ntm-page-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [RouterLink],
+  imports: [RouterLink, TagsField],
   templateUrl: './page-view.html',
   styleUrl: './page-view.scss',
 })
@@ -72,6 +74,8 @@ export class PageView {
   readonly title = signal('');
   readonly value = signal('');
   readonly saving = signal(false);
+  /** Its tags, written in the bar. */
+  readonly tags = signal<string[]>([]);
   readonly found = signal<boolean | null>(null);
   /** Archived: off the board, in the Archive view. */
   readonly archived = signal(false);
@@ -139,6 +143,7 @@ export class PageView {
           const first = !this.bound;
           this.bound = true;
           this.title.set(data.properties?.title ?? '');
+          this.tags.set(cleanTags(data.properties?.tags));
           this.value.set(data.data ?? '');
           // The title field renders with the page, once it is found.
           if (first && item && this.isNew) {
@@ -171,6 +176,12 @@ export class PageView {
       clearTimeout(this.savingTimer);
       this.leave();
     });
+  }
+
+  /** Tags written in the bar, committed. */
+  onTagsChange(tags: string[]): void {
+    this.tags.set(tags);
+    this.save({ properties: { tags } });
   }
 
   /** The title was committed (Enter, or leaving the field). */
@@ -232,7 +243,7 @@ export class PageView {
     this.router.navigate(['/main-board']);
   }
 
-  private save(changes: { data?: string; properties?: { title: string } }): void {
+  private save(changes: { data?: string; properties?: { title?: string; tags?: string[] } }): void {
     this.dataService.updateDataItem({ id: this.id(), dataType: DataType.PAGE, ...changes });
     this.saving.set(true);
     this.unsaid = true;

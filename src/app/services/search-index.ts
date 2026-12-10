@@ -1,4 +1,8 @@
+import type Fuse from 'fuse.js';
 import type { IFuseOptions } from 'fuse.js';
+
+import { cleanTags, formatTags, hashtags, searchTerms, tagKey } from '../tags/tags';
+import { DataType } from '../store/models/data-type';
 
 import type { ItemData } from '../store/models';
 import { getText, plainLine } from './utils';
@@ -7,6 +11,8 @@ import { getText, plainLine } from './utils';
 export interface SearchDocument {
   id: string;
   text: string;
+  /** Its hashtags, as keys (lowercase). */
+  tags: string[];
 }
 
 /** The same search in the app (SearchService) and from the address bar (the worker's omnibox). */
@@ -19,10 +25,44 @@ export const SEARCH_OPTIONS: IFuseOptions<SearchDocument> = {
   threshold: 0.3,
 };
 
-export const toSearchDocument = (item: ItemData): SearchDocument => ({
-  id: item.id,
-  text: getText(item.data, item.dataType, item.properties),
-});
+/** Kinds whose tags are written in their bar, not taken from the hashtags in their words. */
+const TAGGED_IN_BAR: readonly string[] = [DataType.PAGE, DataType.FLOW];
+
+/** A note's tags: a page's or a flow's as written in its bar, the hashtags in the words of the others. */
+export function itemTags(item: Pick<ItemData, 'data' | 'dataType' | 'properties'>): string[] {
+  return TAGGED_IN_BAR.includes(item.dataType)
+    ? cleanTags(item.properties?.tags)
+    : hashtags(getText(item.data, item.dataType, item.properties));
+}
+
+export function toSearchDocument(item: ItemData): SearchDocument {
+  const tags = itemTags(item);
+  const text = getText(item.data, item.dataType, item.properties);
+  return {
+    id: item.id,
+    // A page's or flow's tags are not in its words: written after them, the search finds them as it finds hashtags.
+    text: TAGGED_IN_BAR.includes(item.dataType) && tags.length > 0 ? `${text}\n${formatTags(tags)}` : text,
+    tags: tags.map(tagKey),
+  };
+}
+
+/**
+ * The notes a search finds, the best first. Its hashtags narrow it to the notes with every one of them, its other
+ * words are searched among those: "#work bilan report" finds "bilan report" in the notes tagged work, "#work" alone
+ * every note tagged work.
+ */
+export function searchNotes<T extends SearchDocument>(index: Fuse<T>, query: string, limit = Infinity): T[] {
+  const { tags, words } = searchTerms(query);
+  if (tags.length === 0) {
+    return index.search(words, { limit }).map(({ item }) => item);
+  }
+  // Tags alone: the notes holding each "#tag" (Fuse's include-match), then only those that have exactly it.
+  const found = index.search(words || tags.map((tag) => `'#${tag}`).join(' '));
+  return found
+    .map(({ item }) => item)
+    .filter((item) => tags.every((tag) => item.tags.includes(tag)))
+    .slice(0, limit);
+}
 
 const LABEL_LENGTH = 80;
 

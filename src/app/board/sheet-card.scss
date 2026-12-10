@@ -156,3 +156,8 @@ c2-icon-button.sheet__action[id^='move-']::part(button) {
     box-shadow: inset 0 0 0 2px transparent;
   }
 }
+
+// The sheet's tags, under its header: one row, the rest under "+N".
+.sheet__tags {
+  flex: none;
+}

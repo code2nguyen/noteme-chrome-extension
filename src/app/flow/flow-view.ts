@@ -76,6 +76,8 @@ import {
   serializeFlow,
   styleBox,
 } from './flow-doc';
+import { TagsField } from '../tags/tags-field';
+import { cleanTags } from '../tags/tags';
 import { FlowIcons, flowNodes } from './flow-nodes';
 
 /**
@@ -87,7 +89,7 @@ import { FlowIcons, flowNodes } from './flow-nodes';
   selector: 'ntm-flow-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [RouterLink, FieldsSheet],
+  imports: [RouterLink, FieldsSheet, TagsField],
   templateUrl: './flow-view.html',
   styleUrl: './flow-view.scss',
 })
@@ -104,6 +106,8 @@ export class FlowView {
   readonly id = toSignal(this.route.paramMap.pipe(map((params) => params.get('id') ?? '')), { initialValue: '' });
   readonly title = signal('');
   readonly doc = signal<FlowDoc>(EMPTY_FLOW);
+  /** Its tags, written in the bar. */
+  readonly tags = signal<string[]>([]);
   readonly found = signal<boolean | null>(null);
   /** Archived: off the board, in the Archive view. */
   readonly archived = signal(false);
@@ -174,6 +178,7 @@ export class FlowView {
           const first = !this.bound;
           this.bound = true;
           this.title.set(data.properties?.title ?? '');
+          this.tags.set(cleanTags(data.properties?.tags));
           this.doc.set(parseFlow(data.data));
           // The title field renders with the flow, once it is found.
           if (first && item && this.isNew) {
@@ -200,6 +205,12 @@ export class FlowView {
     });
 
     inject(DestroyRef).onDestroy(() => this.leave());
+  }
+
+  /** Tags written in the bar, committed. */
+  onTagsChange(tags: string[]): void {
+    this.tags.set(tags);
+    this.save({ properties: { tags } });
   }
 
   /** The title was committed (Enter, or leaving the field). */
@@ -374,7 +385,7 @@ export class FlowView {
     this.save({ data: serializeFlow(doc) });
   }
 
-  private save(changes: { data?: string; properties?: { title: string } }): void {
+  private save(changes: { data?: string; properties?: { title?: string; tags?: string[] } }): void {
     this.dataService.updateDataItem({ id: this.id(), dataType: DataType.FLOW, ...changes });
   }
 

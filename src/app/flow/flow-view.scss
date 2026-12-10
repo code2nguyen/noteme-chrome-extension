@@ -170,3 +170,9 @@
     padding-right: 12px;
   }
 }
+
+// The note's hashtags, after its status or name: they give way first when the bar is narrow.
+.flow-bar__tags {
+  flex: 0 1 auto;
+  margin-left: 12px;
+}

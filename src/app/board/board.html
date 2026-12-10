@@ -46,7 +46,7 @@
       description-field="description"
       selection-behavior="preserve"
       [value]="query()"
-      [suggestions]="suggestions()"
+      [suggestions]="searchRows()"
       [matcher]="matchAll"
       (query-change)="search($event)"
       (suggestion-select)="selectSearchResult($event)"
@@ -61,6 +61,66 @@
       <c2-kbd class="navbar__search-key" aria-hidden="true">{{ searchKey }}</c2-kbd>
     }
   </div>
+
+  @if (inNotesView() && tagUses().length > 0) {
+    <!-- The tags: a pill in the bar showing those picked, which opens a sheet of every tag to tap on and off. -->
+    <c2-button
+      class="navbar__tags"
+      [class.navbar__tags--picked]="pickedTags().length > 0"
+      commandfor="tags-picker"
+      command="toggle-popover"
+      aria-haspopup="dialog"
+      [attr.aria-expanded]="tagsOpen()"
+      [attr.aria-label]="t('board.tags.filter')"
+    >
+      <c2-feather-hash slot="prefix-icon"></c2-feather-hash>
+      @if (pickedTags().length === 0) {
+        {{ t('board.tags') }}
+      } @else {
+        <span class="navbar__tags-picked">
+          @for (tag of pickedTags().slice(0, 2); track tag) {
+            <span [class]="'navbar__tags-sticker ntm-tag--' + tagTone(tag)">{{ tag }}</span>
+          }
+          @if (pickedTags().length > 2) {
+            <span class="navbar__tags-more">+{{ pickedTags().length - 2 }}</span>
+          }
+        </span>
+      }
+      <c2-feather-chevron-down slot="suffix-icon"></c2-feather-chevron-down>
+    </c2-button>
+    <c2-overlay
+      id="tags-picker"
+      placement="bottom-start"
+      free-width
+      (toggle)="tagsOpen.set($any($event).newState === 'open')"
+    >
+      <section class="tags-picker" role="dialog" [attr.aria-label]="t('board.tags.filter')">
+        <h2 class="tags-picker__title">{{ t('board.tags.title') }}</h2>
+        <p class="tags-picker__hint">{{ t('board.tags.hint') }}</p>
+        <div class="tags-picker__stickers">
+          @for (use of tagUses(); track use.tag) {
+            <c2-chip
+              [class]="'ntm-tag tags-picker__sticker ntm-tag--' + tagTone(use.tag)"
+              selectable
+              [selected]="isPicked(use.tag)"
+              (change)="toggleTag(use.tag)"
+              ><span class="tags-picker__hash">#</span>{{ use.tag }}
+              <span class="tags-picker__count">{{ use.count }}</span></c2-chip
+            >
+          }
+        </div>
+        @if (pickedTags().length > 0) {
+          <footer class="tags-picker__footer">
+            <span class="tags-picker__shown">{{ t('board.tags.shown', items().length) }}</span>
+            <c2-button class="tags-picker__clear" (click)="showTags([])">
+              <c2-feather-x slot="prefix-icon"></c2-feather-x>
+              {{ t('board.tags.clear') }}
+            </c2-button>
+          </footer>
+        }
+      </section>
+    </c2-overlay>
+  }
 
   <span class="navbar__spacer"></span>
 
@@ -190,9 +250,9 @@
           }
           @if (item.extensionId === ExtensionId.Page || item.extensionId === ExtensionId.Flow) {
             @if (item.extensionId === ExtensionId.Page) {
-              <ntm-page-card [item]="item" />
+              <ntm-page-card [item]="item" [tags]="tagsOf(item)" />
             } @else {
-              <ntm-flow-card [item]="item" />
+              <ntm-flow-card [item]="item" [tags]="tagsOf(item)" />
             }
             <!-- The card is one link, so its buttons sit beside it, in the tile's top-right corner. -->
             <c2-icon-button
@@ -245,6 +305,7 @@
           } @else if (item.extensionId === ExtensionId.TodoList) {
             <ntm-todo-card
               [item]="item"
+              [tags]="tagsOf(item)"
               [pinned]="!!item.starred"
               [autofocus]="item.id === focusItemId()"
               (archive)="archive(item)"
@@ -255,6 +316,7 @@
           } @else if (item.extensionId === ExtensionId.Sheet) {
             <ntm-sheet-card
               [item]="item"
+              [tags]="tagsOf(item)"
               [pinned]="!!item.starred"
               [autofocus]="item.id === focusItemId()"
               (archive)="archive(item)"
@@ -266,6 +328,7 @@
           } @else {
             <ntm-note-card
               [item]="item"
+              [tags]="tagsOf(item)"
               [pinned]="!!item.starred"
               [autofocus]="item.id === focusItemId()"
               (archive)="archive(item)"

@@ -30,6 +30,7 @@ import { latestNotePaper, noteDefaultProperties, paperColorFor } from '../note-c
 import { DataService } from '../services/data.service';
 import { DeviceSyncService } from '../services/device-sync.service';
 import { FULL_SCREEN, SearchSuggestion, searchShortcut, searchSuggestions } from '../services/search-results';
+import { itemTags } from '../services/search-index';
 import { getCurrentDate, pageMarkdownToText, uuid } from '../services/utils';
 import { parseSheet, sheetLines } from '../sheet/sheet-doc';
 import { ArtBoardItemApiActions, ItemDataActions } from '../store/actions';
@@ -52,6 +53,7 @@ import { NotePreview } from './note-preview';
 import { SheetCard } from './sheet-card';
 import { TodoCard } from './todo-card';
 import { bringIntoView } from './bring-into-view';
+import { hasTag, matchingTags, tagsInUse, tagTone } from '../tags/tags';
 import {
   countKinds,
   groupByMonth,
@@ -98,6 +100,10 @@ const NEW_KINDS: Record<string, ExtensionId> = {
  * flows show a card and open full screen. Notes, pages, flows and lists put away land in the Archive view (`?view=archive`); the search on the
  * Notes view covers everything, archived or not.
  */
+/** A tag among the search results: its row's id is this, then the tag. */
+const TAG_RESULT = 'tag:';
+const NO_TAGS: string[] = [];
+
 @Component({
   selector: 'ntm-board',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -136,6 +142,8 @@ export class Board {
   private newMenuTimer?: ReturnType<typeof setTimeout>;
   /** The New menu was opened by the mouse resting on it, not by a click. */
   private newMenuHovered = false;
+  /** New was just clicked: its menu does not open until the pointer has left it. */
+  private newClickMuted = false;
   /**
    * Opened from "+ Note" on Home: the pointer rests where New appears, and resting there must not open the menu over the
    * note being written. Hovering New counts again once the pointer has moved off it.
@@ -170,6 +178,10 @@ export class Board {
   /** The archived note the address bar picked (`?view=archive&note=<id>`): the Archive opens on it. */
   readonly archiveNote = toSignal(this.route.queryParamMap.pipe(map((params) => params.get('note'))), {
     initialValue: null,
+  });
+  /** The tags the board shows the notes of (`?tag=<a>&tag=<b>`), picked in the bar's list of tags. */
+  readonly activeTags = toSignal(this.route.queryParamMap.pipe(map((params) => params.getAll('tag'))), {
+    initialValue: NO_TAGS,
   });
   /** Settings open in a sheet over the board, as over Home (`?settings=1`), so closing it comes back here. */
   readonly settingsOpen = toSignal(this.route.queryParamMap.pipe(map((params) => params.has('settings'))), {
@@ -245,12 +257,64 @@ export class Board {
     if (!this.inNotesView()) {
       return this.archivedItems() ?? [];
     }
+    // Tags picked: every note on the board that has one of them, older ones included.
+    const tags = this.activeTags();
+    if (tags.length > 0) {
+      return this.boardItems().filter((item) => tags.some((tag) => hasTag(this.tagsOf(item), tag)));
+    }
     if (this.dataLoaded()) {
       return this.split().shown;
     }
     // Without the notes' dates there is no telling recent from older: every note stays on the board.
     return this.dataFailed() ? this.boardItems() : [];
   });
+
+  /**
+   * Each note's tags: the hashtags written in its words (`#work`), or for a page or a flow those written in its bar.
+   * Read again only when its data changes.
+   */
+  private readonly noteTags = computed(() => {
+    const data = this.itemData();
+    const tags = new Map<string, string[]>();
+    for (const item of this.boardItems()) {
+      const entry = data[item.id];
+      tags.set(item.id, entry ? itemTags(entry) : []);
+    }
+    return tags;
+  });
+
+  tagsOf(item: ArtBoardItem): string[] {
+    return this.noteTags().get(item.id) ?? NO_TAGS;
+  }
+
+  /** The tags of the notes on the board, the most used first: the filter row and the search. */
+  readonly tagUses = computed(() => tagsInUse(this.noteTags().values()));
+  readonly tagTone = tagTone;
+
+  /** The tags picked, as the list names them (the URL's spelling may differ in case). */
+  readonly pickedTags = computed(() =>
+    this.tagUses()
+      .map(({ tag }) => tag)
+      .filter((tag) => hasTag(this.activeTags(), tag)),
+  );
+
+  /** The tags sheet is open: its button says so. */
+  readonly tagsOpen = signal(false);
+
+  isPicked(tag: string): boolean {
+    return hasTag(this.pickedTags(), tag);
+  }
+
+  /** A tag tapped in the sheet: picked, or no longer. */
+  toggleTag(tag: string): void {
+    const picked = this.pickedTags();
+    this.showTags(this.isPicked(tag) ? picked.filter((other) => other !== tag) : [...picked, tag]);
+  }
+
+  /** In the URL, so Back undoes it. */
+  showTags(tags: readonly string[]): void {
+    this.router.navigate([], { queryParams: { tag: tags.length > 0 ? tags : null }, queryParamsHandling: 'merge' });
+  }
 
   readonly olderOpen = signal(false);
   /** The Older notes sheet's filters: a kind (or all of them) and words. */
@@ -353,6 +417,19 @@ export class Board {
 
   /** The store already searched (fuse.js); the autocomplete shows every result it is given. */
   readonly matchAll = () => true;
+
+  /**
+   * The search field's rows: the tags whose name matches first (`tag:<tag>`, picked they show the tag's notes), then
+   * the notes found.
+   */
+  readonly searchRows = computed<SearchSuggestion[]>(() => [
+    ...(this.inNotesView() ? matchingTags(this.tagUses(), this.searchQuery()) : []).map(({ tag, count }) => ({
+      id: TAG_RESULT + tag,
+      label: `# ${tag}`,
+      description: this.t('board.tags.result', count),
+    })),
+    ...this.suggestions(),
+  ]);
   /** The search shortcut as this keyboard writes it; onKey takes both. */
   readonly searchKey = searchShortcut();
 
@@ -374,9 +451,9 @@ export class Board {
       clearTimeout(this.newMenuTimer);
       this.newHoverWatch.abort();
     });
-    // A click on New once the mouse has opened the menu must not leave it shut.
+    // A click on New writes a note; resting on it opens the menu of every kind.
     afterNextRender(() =>
-      this.newMenu()?.nativeElement.addEventListener('click', (event) => this.keepNewMenuOpen(event), true),
+      this.newMenu()?.nativeElement.addEventListener('click', (event) => this.onNewClick(event), true),
     );
   }
 
@@ -451,6 +528,11 @@ export class Board {
   selectSearchResult(event: Event): void {
     const { item } = (event as CustomEvent<AutocompleteSelectEventDetail>).detail;
     const id = (item as SearchSuggestion).id;
+    if (id.startsWith(TAG_RESULT)) {
+      this.query.set('');
+      this.showTags([id.slice(TAG_RESULT.length)]);
+      return;
+    }
     const found = this.findSearchResult(id);
     this.query.set('');
     if (!found) {
@@ -476,7 +558,10 @@ export class Board {
    */
   hoverNewMenu(event: PointerEvent, inside: boolean): void {
     const menu = this.newMenu()?.nativeElement;
-    if (!menu || event.pointerType !== 'mouse' || this.newHoverMuted) {
+    if (!inside) {
+      this.newClickMuted = false;
+    }
+    if (!menu || event.pointerType !== 'mouse' || this.newHoverMuted || (inside && this.newClickMuted)) {
       return;
     }
     clearTimeout(this.newMenuTimer);
@@ -550,19 +635,32 @@ export class Board {
   }
 
   /**
-   * A click on New while the mouse holds the menu open keeps it open: the press already closed it (a click outside a
-   * popover) and the menu's own handling may toggle it, so it is opened again once both are done.
+   * A mouse click on New writes a new note at once: the other kinds are in the menu the mouse opens by resting on New.
+   * A tap or the keyboard (no resting pointer) open the menu, as before. Caught on the way down, before the menu's own
+   * handling toggles it.
+   * c2n-workaround: c2-menu has no split-button or open-on-hover mode, so the click is stopped before the menu sees it
+   * and the hover opening is timed here (hoverNewMenu).
    */
-  private keepNewMenuOpen(event: MouseEvent): void {
-    const menu = this.newMenu()?.nativeElement;
+  private onNewClick(event: MouseEvent): void {
     const onTrigger = (event.target as Element).closest('[slot="trigger"]');
-    if (onTrigger && !this.newMenuHovered) {
-      // A click opens the menu before the pointer has rested on New: no hover is to open it again later.
-      clearTimeout(this.newMenuTimer);
+    if (!onTrigger || (event as PointerEvent).pointerType !== 'mouse') {
+      if (onTrigger && !this.newMenuHovered) {
+        // A tap opens the menu before any hover would: none is to open it again later.
+        clearTimeout(this.newMenuTimer);
+      }
+      return;
     }
-    if (menu && this.newMenuHovered && onTrigger) {
-      setTimeout(() => (menu.open = true));
+    event.stopPropagation();
+    event.preventDefault();
+    clearTimeout(this.newMenuTimer);
+    const menu = this.newMenu()?.nativeElement;
+    if (menu?.open) {
+      menu.open = false;
     }
+    this.newMenuHovered = false;
+    // The pointer stays on New: the menu waits for it to leave and come back, not to open over the new note.
+    this.newClickMuted = true;
+    this.create(ExtensionId.TextNote);
   }
 
   onNewMenu(event: Event): void {

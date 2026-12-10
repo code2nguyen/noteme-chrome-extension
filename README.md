@@ -41,6 +41,12 @@ The board (`main-board`) holds every kind of note as a card, laid out by `c2-mas
   delete them together from the action bar.
 - **Search** (<kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>K</kbd>) finds words anywhere: in notes, pages and their tables,
   flows, lists and the archive.
+- **Tags**: write a hashtag anywhere in a note, a list (its title or a task) or a sheet (its title or a cell):
+  `#work`, `#vinh`. The note has that tag; erase it and the tag goes. A page or a flow has its tags in its bar instead:
+  click there and write them (`#work #travel`, or `work, travel`). Tags sync with the note, and each card shows its
+  own. The **Tags** button in the bar opens every tag: tap some to show their notes (a note with any of them). The
+  search reads hashtags too: `#work bilan report` looks for "bilan report" in the notes tagged work, here and from the
+  address bar.
 - **From the address bar**: type `nm`, a space, then words, in any tab. The notes that hold them are listed under the
   bar; pick one to open it, or press Enter to open the board's search on the words.
 
