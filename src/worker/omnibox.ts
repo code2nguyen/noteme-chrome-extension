@@ -10,7 +10,7 @@ import { untitledKey } from '../app/i18n/kinds';
 import type { Language } from '../app/i18n/language';
 import { message } from '../app/i18n/messages';
 import { isSupportedNote, normalizeArtBoardItem, normalizeItemData } from '../app/services/migration';
-import { noteLabel, SEARCH_OPTIONS, SearchDocument, toSearchDocument } from '../app/services/search-index';
+import { noteLabel, SEARCH_OPTIONS, SearchDocument, searchNotes, toSearchDocument } from '../app/services/search-index';
 import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX } from '../app/services/storage-keys';
 import { IndexableItemTypes } from '../app/services/utils';
 import type { ArtBoardItem, ItemData } from '../app/store/models';
@@ -68,13 +68,14 @@ export function omniboxNotes(stored: Record<string, unknown>): OmniboxNote[] {
     if (!isSupportedNote(note) || !IndexableItemTypes.includes(itemData.dataType)) {
       continue;
     }
-    const { text } = toSearchDocument(itemData);
+    const { text, tags } = toSearchDocument(itemData);
     if (!text.trim()) {
       continue;
     }
     notes.push({
       id: note.id,
       text,
+      tags,
       kind: kindOf(note),
       label: noteLabel(text),
       archived: !note.boardId,
@@ -113,7 +114,7 @@ export function omniboxSuggestions(
   if (!text) {
     return [];
   }
-  return index.search(text, { limit: MAX_SUGGESTIONS }).map(({ item }) => {
+  return searchNotes(index, text, MAX_SUGGESTIONS).map((item) => {
     const label = item.label || message(language, untitledKey(item.kind));
     const kind = message(language, shortKindKey(item.kind));
     const where = item.archived ? ` · ${message(language, 'common.archive')}` : '';

@@ -10,6 +10,7 @@ import { FlowIcons, flowNodes } from '../flow/flow-nodes';
 import { I18n } from '../i18n/i18n.service';
 import { DataService } from '../services/data.service';
 import { ArtBoardItem } from '../store/models';
+import { TagRow } from '../tags/tag-row';
 
 /**
  * A flow on the board: its title over the flow itself, drawn small and still (fitted to the card, its boxes in their
@@ -20,7 +21,7 @@ import { ArtBoardItem } from '../store/models';
   selector: 'ntm-flow-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [RouterLink],
+  imports: [RouterLink, TagRow],
   template: `
     <a class="flow-card" [routerLink]="['/flow', item().id]" [queryParams]="item().boardId ? {} : { from: 'archive' }">
       <span class="flow-card__kind">
@@ -30,6 +31,9 @@ import { ArtBoardItem } from '../store/models';
       <span class="flow-card__title" [class.flow-card__title--untitled]="!title()">{{
         title() || t('common.untitled.flow')
       }}</span>
+      @if (tags().length > 0) {
+        <ntm-tag-row class="flow-card__tags" [tags]="tags()" />
+      }
       @if (nodes().length > 0) {
         <c2-flow
           class="flow-card__flow"
@@ -51,6 +55,8 @@ export class FlowCard {
   private readonly dataService = inject(DataService);
 
   readonly item = input.required<ArtBoardItem>();
+  /** Its hashtags, read from its words by the board. */
+  readonly tags = input<string[]>([]);
 
   private readonly data = toSignal(
     toObservable(computed(() => this.item().id)).pipe(switchMap((id) => this.dataService.getItemData(id))),

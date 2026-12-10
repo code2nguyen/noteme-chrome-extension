@@ -15,6 +15,9 @@
       (change)="onTitleChange($event)"
     ></c2-inline-edit>
   }
+  @if (found()) {
+    <ntm-tags-field class="flow-bar__tags" [tags]="tags()" (tagsChange)="onTagsChange($event)" />
+  }
   <span class="flow-bar__spacer"></span>
   <c2-menu placement="bottom-end" [attr.aria-label]="t('flow.actions')" (menu-select)="onMenu($event)">
     <c2-icon-button slot="trigger" [attr.aria-label]="t('flow.actions')" [attr.tooltip]="t('flow.more')">

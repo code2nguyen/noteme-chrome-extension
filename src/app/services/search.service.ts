@@ -5,7 +5,7 @@ import { combineLatest, defer, Observable, of } from 'rxjs';
 import { catchError, filter, first, map, mergeMap, shareReplay, startWith, take } from 'rxjs/operators';
 
 import { selectAllItemDatas, selectIsAllLoadedItemDatas, selectItemDatasLoadFailed } from '../store/reducers';
-import { SEARCH_OPTIONS, SearchDocument, toSearchDocument } from './search-index';
+import { SEARCH_OPTIONS, SearchDocument, searchNotes, toSearchDocument } from './search-index';
 import { IndexableItemTypes } from './utils';
 import { ItemDataActions, ItemDataApiActions } from '../store/actions';
 
@@ -18,7 +18,7 @@ export class SearchService {
   search(query: string): Observable<string[]> {
     this.fuse$ ??= this.createIndex().pipe(shareReplay(1));
     return this.fuse$.pipe(
-      map((fuse) => fuse.search(query).map((result) => result.item.id)),
+      map((fuse) => searchNotes(fuse, query).map((item) => item.id)),
       take(1),
     );
   }

@@ -7,6 +7,8 @@ export interface ItemData {
   properties?: {
     /** Title of a page. */
     title?: string;
+    /** Tags of a page or a flow, written in its bar (the other kinds take theirs from the hashtags in their words). */
+    tags?: string[];
   };
   compressedData?: string;
   modifiedDate: string;

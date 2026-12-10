@@ -107,8 +107,15 @@ export function focusedTag(page: Page): Promise<string | undefined> {
   return page.evaluate(() => document.activeElement?.localName);
 }
 
+/** New, clicked, writes a note; the other kinds are in the menu that opens with the mouse resting on it. */
 async function chooseNew(page: Page, value: 'note' | 'page'): Promise<void> {
-  await page.locator('.navbar__new-button').click();
+  if (value === 'note') {
+    await page.locator('.navbar__new-button').click();
+    return;
+  }
+  // Away first: just after a click on New, its menu waits for the pointer to leave and come back.
+  await page.mouse.move(0, 400);
+  await page.locator('.navbar__new-button').hover();
   await page.locator(`.navbar__new c2-menu-item[value="${value}"]`).click();
 }
 

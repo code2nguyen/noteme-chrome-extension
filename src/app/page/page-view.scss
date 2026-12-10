@@ -124,3 +124,8 @@
     padding-left: 28px;
   }
 }
+
+// The note's hashtags, after its status or name: they give way first when the bar is narrow.
+.page-bar__tags {
+  flex: 0 3 auto;
+}

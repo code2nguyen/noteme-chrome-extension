@@ -71,6 +71,9 @@
       </c2-menu-item>
     </c2-menu>
   </header>
+  @if (tags().length > 0) {
+    <ntm-tag-row class="sheet__tags" [tags]="tags()" />
+  }
 
   <div class="sheet__grid" #grid>
     <c2-spreadsheet
