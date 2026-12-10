@@ -42,7 +42,6 @@ import '@c2n/feather-icons/icons/clock.js';
 import '@c2n/feather-icons/icons/file-text.js';
 import '@c2n/feather-icons/icons/hash.js';
 import '@c2n/feather-icons/icons/more-vertical.js';
-import '@c2n/feather-icons/icons/tag.js';
 import '@c2n/feather-icons/icons/move.js';
 import '@c2n/feather-icons/icons/rotate-ccw.js';
 import '@c2n/feather-icons/icons/share-2.js';

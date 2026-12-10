@@ -20,10 +20,19 @@ const HASHTAG = /(?<![\p{L}\p{N}_&#/\\])#([\p{L}\p{N}_][\p{L}\p{N}_-]*)/gu;
 /** Tags are one whatever their case: "Work" and "work" are the same tag, spelt as first written. */
 export const tagKey = (tag: string): string => tag.toLocaleLowerCase();
 
-/** A tag as written after its `#`, a trailing `-` or `_` aside (`#work-` ends a sentence), cut to TAG_LENGTH. */
+/**
+ * A tag as written after its `#`, cut to TAG_LENGTH characters (never inside one), then a trailing `-` or `_` aside
+ * (`#work-` ends a sentence): what is left is what the search finds.
+ */
 function cleanTag(raw: string): string {
-  return raw.replace(/[-_]+$/, '').slice(0, TAG_LENGTH);
+  return [...raw]
+    .slice(0, TAG_LENGTH)
+    .join('')
+    .replace(/[-_]+$/, '');
 }
+
+/** A tag, as `hashtags` reads it: a number alone (`#1`, `#2024`) is a number, not a tag. */
+const isTag = (tag: string): boolean => tag !== '' && !/^\d+$/.test(tag);
 
 /**
  * The hashtags of a text, each once whatever its case, spelt as first written, in their order. A number alone
@@ -34,7 +43,7 @@ export function hashtags(text: string): string[] {
   const tags: string[] = [];
   for (const [, raw] of text.matchAll(HASHTAG)) {
     const tag = cleanTag(raw);
-    if (tag && !/^\d+$/.test(tag) && !seen.has(tagKey(tag))) {
+    if (isTag(tag) && !seen.has(tagKey(tag))) {
       seen.add(tagKey(tag));
       tags.push(tag);
     }
@@ -49,7 +58,11 @@ export function hashtags(text: string): string[] {
 export function searchTerms(query: string): { tags: string[]; words: string } {
   return {
     tags: hashtags(query).map(tagKey),
-    words: query.replace(HASHTAG, ' ').replace(/\s+/g, ' ').trim(),
+    // A hashtag that is no tag (`#2024`) stays among the words searched for.
+    words: query
+      .replace(HASHTAG, (match, raw: string) => (isTag(cleanTag(raw)) ? ' ' : match))
+      .replace(/\s+/g, ' ')
+      .trim(),
   };
 }
 
@@ -70,8 +83,17 @@ export function cleanTags(value: unknown): string[] {
   return tags;
 }
 
-/** The tags typed in a tags field: words, with or without their "#", apart by spaces or commas. */
-export const parseTags = (text: string): string[] => cleanTags(text.split(/[\s,]+/));
+/**
+ * The tags typed in a tags field: words, with or without their "#", apart by spaces or commas. Each is read as a
+ * hashtag is in a note's words (`#c++` is `c`, `#2024` no tag), so that searching for it finds it.
+ */
+export const parseTags = (text: string): string[] =>
+  hashtags(
+    text
+      .split(/[\s,]+/)
+      .map((word) => '#' + word.replace(/^#+/, ''))
+      .join(' '),
+  );
 
 /** Tags as a tags field shows them to edit: "#work #travel". */
 export const formatTags = (tags: readonly string[]): string => tags.map((tag) => `#${tag}`).join(' ');

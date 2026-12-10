@@ -71,7 +71,7 @@
       command="toggle-popover"
       aria-haspopup="dialog"
       [attr.aria-expanded]="tagsOpen()"
-      [attr.aria-label]="t('board.tags.filter')"
+      [attr.aria-label]="pickedTags().length > 0 ? t('board.tags') + ': ' + pickedTags().join(', ') : null"
     >
       <c2-feather-hash slot="prefix-icon"></c2-feather-hash>
       @if (pickedTags().length === 0) {

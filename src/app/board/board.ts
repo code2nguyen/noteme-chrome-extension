@@ -95,15 +95,15 @@ const NEW_KINDS: Record<string, ExtensionId> = {
   sheet: ExtensionId.Sheet,
 };
 
+/** A tag among the search results: its row's id is this, then the tag. */
+const TAG_RESULT = 'tag:';
+const NO_TAGS: string[] = [];
+
 /**
  * Every note in one place, newest first. Quick notes and to-do lists are worked on right on their card; pages and
  * flows show a card and open full screen. Notes, pages, flows and lists put away land in the Archive view (`?view=archive`); the search on the
  * Notes view covers everything, archived or not.
  */
-/** A tag among the search results: its row's id is this, then the tag. */
-const TAG_RESULT = 'tag:';
-const NO_TAGS: string[] = [];
-
 @Component({
   selector: 'ntm-board',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -263,7 +263,12 @@ export class Board {
     // Tags picked: every note on the board that has one of them, older ones included. Only tags still in use count,
     // as the Tags button shows them: a tag no note has any more leaves the board whole rather than empty.
     const tags = this.pickedTags();
-    if (tags.length > 0) {
+    if (tags.length === 0) {
+      // No filter: what was kept under the last one is forgotten, so it never shows under those tags again.
+      if (this.keptUnderTags.key) {
+        this.keptUnderTags = { key: '', ids: new Set() };
+      }
+    } else {
       // A note shown under these tags stays while they are picked, even once its own change: one being written in,
       // or one just made, is never taken from under the user's hands.
       const key = tags.join('\n').toLowerCase();
@@ -753,7 +758,9 @@ export class Board {
       gridPosition: { ...defaults.gridPosition, order: this.minOrder() - 1 },
     };
     // Made while tags are picked, it has none yet: it is shown all the same, to be written in.
-    this.keptUnderTags.ids.add(item.id);
+    if (this.pickedTags().length > 0) {
+      this.keptUnderTags.ids.add(item.id);
+    }
     this.dataService.addArtBoardItem(item);
     const route = FULL_SCREEN[kind];
     if (route) {

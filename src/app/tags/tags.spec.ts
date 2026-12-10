@@ -38,6 +38,13 @@ describe('hashtags', () => {
     expect(hashtags('#' + 'x'.repeat(50))[0]).toHaveLength(TAG_LENGTH);
   });
 
+  it('cuts a long tag between characters, never ending it in - or _', () => {
+    expect(hashtags('#' + 'x'.repeat(TAG_LENGTH - 1) + '-tail')[0]).toBe('x'.repeat(TAG_LENGTH - 1));
+    const astral = hashtags('#' + '𝒳'.repeat(40))[0];
+    expect([...astral]).toHaveLength(TAG_LENGTH);
+    expect(astral).toBe('𝒳'.repeat(TAG_LENGTH));
+  });
+
   it('has no limit on how many', () => {
     const many = Array.from({ length: 12 }, (_, i) => `tag${i}`);
     expect(hashtags(many.map((tag) => '#' + tag).join(' '))).toEqual(many);
@@ -94,12 +101,24 @@ describe('searchTerms', () => {
     expect(searchTerms('bilan #work  report #q3')).toEqual({ tags: ['work', 'q3'], words: 'bilan report' });
     expect(searchTerms('C# tips')).toEqual({ tags: [], words: 'C# tips' });
   });
+
+  it('keeps a hashtag that is no tag among the words', () => {
+    expect(searchTerms('#2024')).toEqual({ tags: [], words: '#2024' });
+    expect(searchTerms('#work issue #42')).toEqual({ tags: ['work'], words: 'issue #42' });
+  });
 });
 
 describe('the tags field of a page or a flow', () => {
   it('reads tags written with or without "#", apart by spaces or commas, each once', () => {
     expect(parseTags(' #work travel,#Work  ##ideas, ')).toEqual(['work', 'travel', 'ideas']);
     expect(parseTags('')).toEqual([]);
+  });
+
+  it('reads each as a hashtag is read, so that searching for it finds it', () => {
+    expect(parseTags('c++ 2024 work! side-project')).toEqual(['c', 'work', 'side-project']);
+    for (const tag of parseTags('c++ work! side-project')) {
+      expect(searchTerms('#' + tag).tags).toEqual([tag]);
+    }
   });
 
   it('shows them back to edit', () => {

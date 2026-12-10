@@ -368,7 +368,7 @@ export class FlowView {
     }
     this.deleted = true;
     // A blank flow is removed rather than archived, as it would be when left.
-    if (value === 'archive' && !(!this.title().trim() && this.doc().nodes.length === 0)) {
+    if (value === 'archive' && !this.blank()) {
       // Decided on what the view shows: the store may not have the last edit yet (its save is debounced).
       this.dataService.hideArtBoardItem(item, { keep: true });
     } else {
@@ -413,13 +413,18 @@ export class FlowView {
     this.fieldsOf.set(null);
   }
 
-  /** A flow left with no title and no box is removed, as when the view is destroyed. */
+  /** No title, no box and no tags: a flow that holds nothing. */
+  private blank(): boolean {
+    return !this.title().trim() && this.doc().nodes.length === 0 && this.tags().length === 0;
+  }
+
+  /** A flow left with no title, no box and no tags is removed, as when the view is destroyed. */
   private leave(): void {
     const id = this.shownId;
     if (id && !this.deleted) {
       if (this.bound) {
         const item = this.item;
-        if (item && !this.title().trim() && this.doc().nodes.length === 0) {
+        if (item && this.blank()) {
           this.dataService.removeArtBoardItem(item);
         }
       } else if (this.isNew) {
@@ -428,7 +433,12 @@ export class FlowView {
           // A failed read never brings the data: give up rather than hold this view and a store selector forever.
           .pipe(take(1), timeout({ first: 10_000, with: () => EMPTY }))
           .subscribe(([item, data]) => {
-            if (item && !data.properties?.title?.trim() && parseFlow(data.data).nodes.length === 0) {
+            if (
+              item &&
+              !data.properties?.title?.trim() &&
+              parseFlow(data.data).nodes.length === 0 &&
+              cleanTags(data.properties?.tags).length === 0
+            ) {
               this.dataService.removeArtBoardItem(item);
             }
           });
