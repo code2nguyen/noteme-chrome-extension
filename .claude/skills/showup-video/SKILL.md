@@ -17,6 +17,12 @@ user's Chrome. The voice is macOS's `say`; ffmpeg mixes it in (`brew install ffm
    tool. Each frame should show what its line says, with no blank or half-loaded screen.
 3. Report the .mp4 and the .srt (upload it to YouTube as the subtitles), the length, and the voice used.
 
-The scenes and their lines are `SCENES` in `showup/video.ts`: each scene lasts as long as its line, so editing the
+The video shows Noteme being used, not a series of screens: a note typed from Home, a task added and ticked, a note
+sent from the address bar, a tag picked, a search that opens a page, a checklist line, a sheet total that follows a
+cost, a database flow and a plan added on the week. A drawn pointer shows each click, and the scenes are joined by
+transitions. Headless Chromium has no address bar, so that one is drawn over the page, while the note itself reaches
+the extension as Chrome hands it over. Keep the video under two minutes: the script prints its length.
+
+The scenes are `SCENES` in `showup/video.ts`: each scene lasts as long as its line, so editing the
 words is enough. Keep every claim true of the app (check the README's Features), and never say the extension is free
 unless the user confirms it.

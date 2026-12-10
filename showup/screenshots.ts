@@ -34,6 +34,7 @@ const SHOTS: (Headline & { screen: string })[] = [
   // Spares.
   { screen: 'tags', title: 'Find it with #tags', text: 'Write #travel in any note, then show just those.' },
   { screen: 'page', title: 'Room for longer thoughts', text: 'Headings, checklists, quotes and code.' },
+  { screen: 'schema', title: 'Design your database', text: 'Tables, keys and relations, drawn as a flow.' },
   { screen: 'flow', title: 'Think it through', text: 'Diagrams you drag into shape, for plans and decisions.' },
 ];
 
@@ -74,6 +75,10 @@ async function captureScreens(theme: Theme, dir: string): Promise<void> {
     await page.goto(`${app}#/flow/weekend`);
     await ready(page, 'c2-flow .node', 800);
     await shoot('flow');
+
+    await page.goto(`${app}#/flow/schema`);
+    await ready(page, 'c2-flow .node', 800);
+    await shoot('schema');
 
     await page.goto(`${app}#/plan`);
     await ready(page, 'c2-week-planner');

@@ -126,7 +126,7 @@ export function marqueeTile(theme: Theme, image: string): string {
   );
 }
 
-/** A title card for the video, 1280x720 (filmed at 1.5x, so 1080p), fading in. */
+/** A title card for the video: 1280x720, shown zoomed 1.5x in its 1080p window, fading in. */
 export function titleCard(theme: Theme, title: string, text: string): string {
   return page(
     theme,

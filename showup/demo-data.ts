@@ -142,6 +142,68 @@ export const DEMO_NOTES: DemoNote[] = [
     minutes: 60 * 24 * 2,
   },
   {
+    id: 'schema',
+    kind: 'flow',
+    title: 'Recipe app database',
+    tags: ['work'],
+    // Boxes with fields are tables; an arrow from a foreign key to a primary key is a relation, with its cardinality.
+    data: JSON.stringify({
+      nodes: [
+        {
+          id: 'users',
+          label: 'users',
+          position: { x: 0, y: 40 },
+          fields: [
+            { id: 'id', name: 'id', type: 'uuid', key: 'primary' },
+            { id: 'name', name: 'name', type: 'text' },
+            { id: 'email', name: 'email', type: 'text' },
+          ],
+        },
+        {
+          id: 'recipes',
+          label: 'recipes',
+          position: { x: 340, y: 0 },
+          fields: [
+            { id: 'id', name: 'id', type: 'uuid', key: 'primary' },
+            { id: 'user_id', name: 'user_id', type: 'uuid', key: 'foreign' },
+            { id: 'title', name: 'title', type: 'text' },
+            { id: 'minutes', name: 'minutes', type: 'int' },
+          ],
+        },
+        {
+          id: 'ingredients',
+          label: 'ingredients',
+          position: { x: 680, y: 60 },
+          fields: [
+            { id: 'id', name: 'id', type: 'uuid', key: 'primary' },
+            { id: 'recipe_id', name: 'recipe_id', type: 'uuid', key: 'foreign' },
+            { id: 'name', name: 'name', type: 'text' },
+            { id: 'amount', name: 'amount', type: 'text' },
+          ],
+        },
+      ],
+      edges: [
+        {
+          source: 'recipes',
+          target: 'users',
+          sourcePort: 'user_id',
+          targetPort: 'id',
+          sourceMarker: 'zero-many',
+          targetMarker: 'one',
+        },
+        {
+          source: 'ingredients',
+          target: 'recipes',
+          sourcePort: 'recipe_id',
+          targetPort: 'id',
+          sourceMarker: 'one-many',
+          targetMarker: 'one',
+        },
+      ],
+    }),
+    minutes: 60 * 24 * 5,
+  },
+  {
     id: 'pho',
     kind: 'page',
     title: 'Chicken soup, mum’s way',

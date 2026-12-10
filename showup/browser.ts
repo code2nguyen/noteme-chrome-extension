@@ -102,7 +102,7 @@ export async function shootHome(page: Page, path: string): Promise<void> {
 export async function openDemo(
   theme: 'light' | 'dark',
   options: Parameters<typeof chromium.launchPersistentContext>[1] = {},
-): Promise<{ context: BrowserContext; page: Page; app: string }> {
+): Promise<{ context: BrowserContext; page: Page; app: string; opened: number }> {
   const { context, app } = await launchWithExtension(mkdtempSync(join(tmpdir(), 'noteme-showup-')), {
     headless: true,
     colorScheme: theme,
@@ -111,10 +111,12 @@ export async function openDemo(
     ...options,
   });
   const page = await context.newPage();
+  // When the page, and a video recorded of it, began.
+  const opened = Date.now();
   await page.goto(app);
   await loadDemoIntoExtension(page, theme);
   await page.locator(`html[data-theme="${theme}"]`).waitFor({ state: 'attached' });
-  return { context, page, app };
+  return { context, page, app, opened };
 }
 
 /** Renders HTML pieces (showup/design.ts) to PNGs at their size. */
