@@ -125,6 +125,13 @@ describe('the tags field of a page or a flow', () => {
     expect(formatTags(['work', 'travel'])).toBe('#work #travel');
   });
 
+  it('keeps a stored tag of TAG_LENGTH characters whole, whatever their script', () => {
+    const astral = '𝒳'.repeat(TAG_LENGTH);
+    expect(cleanTags([astral])).toEqual([astral]);
+    expect(parseTags('#' + astral)).toEqual([astral]);
+    expect(normalizeTag('#' + astral + '𝒳')).toBe(astral);
+  });
+
   it('reads stored tags defensively', () => {
     expect(cleanTags(['work', 3, null, '', '#Work', 'ideas'])).toEqual(['work', 'ideas']);
     expect(cleanTags('work')).toEqual([]);

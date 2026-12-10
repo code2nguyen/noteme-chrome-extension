@@ -100,11 +100,15 @@ export const formatTags = (tags: readonly string[]): string => tags.map((tag) =>
 
 /** The words searched for, read as a tag: a leading `#` aside, single spaces. */
 export function normalizeTag(raw: string): string {
-  return raw
-    .replace(/^[\s#]+/, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+  // Cut by characters, as `cleanTag` is: a letter outside the BMP counts once and is never split.
+  return [
+    ...raw
+      .replace(/^[\s#]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  ]
     .slice(0, TAG_LENGTH)
+    .join('')
     .trim();
 }
 

@@ -18,8 +18,11 @@ if (!existsSync(bin('c2n-skill'))) {
   process.exit(0);
 }
 
+// Windows runs a `.cmd` only through a shell, which reads the command line as one string: the path is quoted, so a
+// project folder with a space in its name still works. The arguments are this script's own, with no spaces.
+const windows = process.platform === 'win32';
 const run = (name: string, args: string[]) =>
-  execFileSync(bin(name), args, { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
+  execFileSync(windows ? `"${bin(name)}"` : bin(name), args, { cwd: root, stdio: 'inherit', shell: windows });
 
 run('c2n-skill', ['install']);
 
