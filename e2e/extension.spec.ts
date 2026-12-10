@@ -549,6 +549,8 @@ test('"nm" in the address bar searches the notes', async ({ context, newTab }) =
     a.description.localeCompare(b.description),
   );
   expect(rows).toEqual([
+    // Last under the notes found: the words added as a note.
+    { content: '+ milk', description: 'Add a note: <match>milk</match>' },
     { content: `${base}#/main-board?show=shopping`, description: 'Oat milk &lt;b&gt; <dim>Note</dim>' },
     // An archived note has a row, and an address, of its own.
     {
@@ -572,6 +574,111 @@ test('"nm" in the address bar searches the notes', async ({ context, newTab }) =
   await expect(search.locator('c2-list-item', { hasText: 'Trip' })).toBeVisible();
   await expect(page).toHaveURL(/#\/main-board$/);
   await shot(page, 'extension-omnibox-search');
+});
+
+test('"nm + words" in the address bar adds them as a note, without leaving the page', async ({ context, newTab }) => {
+  const page = await newTab();
+  await seed(page, 'local', {
+    ...board(['old']),
+    ART_BOARD_ITEM__old: {
+      id: 'old',
+      boardId: 'defaultArtBoard',
+      extensionId: 'ntm-text-note-element',
+      colorIndex: 0,
+      gridPosition: grid(0),
+      properties: {},
+      modifiedDate: dates.modifiedDate,
+    },
+    ITEM_DATA__old: { id: 'old', dataType: 'markdown', empty: false, ...dates, data: 'An older note' },
+  });
+  await page.goto(page.url().split('#')[0] + '#/main-board');
+  await expect(card(page)).toContainText('An older note');
+  const tabs = context.pages().length;
+
+  // What Chrome tells the worker once "nm + Call the dentist" is entered in this tab.
+  const background = await worker(context);
+  await background.evaluate(() => {
+    const event = chrome.omnibox.onInputEntered as unknown as { dispatch(text: string, disposition: string): void };
+    event.dispatch('+ Call the dentist', 'currentTab');
+  });
+
+  // The board open meanwhile has it first, and no tab was opened or left.
+  await expect(card(page, 0)).toContainText('Call the dentist');
+  await expect(card(page, 1)).toContainText('An older note');
+  expect(context.pages().length).toBe(tabs);
+  await expect(page).toHaveURL(/#\/main-board$/);
+
+  // The toolbar button says it was added, notifications allowed or not (checked before the badge's 5 s are over),
+  // and opens the board on it.
+  const button = () =>
+    background.evaluate(async () => ({
+      badge: await chrome.action.getBadgeText({}),
+      title: await chrome.action.getTitle({}),
+    }));
+  await expect.poll(button).toEqual({ badge: '✓', title: 'Note added to Noteme\nCall the dentist' });
+  const opened = context.waitForEvent('page');
+  await background.evaluate(() => (chrome.action.onClicked as unknown as { dispatch(tab: object): void }).dispatch({}));
+  const shown = await opened;
+  await expect(shown).toHaveURL(/#\/main-board$/);
+  await expect(card(shown, 0)).toContainText('Call the dentist');
+  await expect.poll(button).toEqual({ badge: '', title: 'Noteme' });
+
+  // The open tab sends it through the Chrome profile, with the board list that holds it.
+  const ids = (await stored(page, 'local', '_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard')) as string[];
+  expect(ids).toHaveLength(2);
+  const id = ids[1];
+  await expect
+    .poll(() => stored(page, 'sync', `ITEM_DATA__${id}`), { timeout: 10_000 })
+    .toMatchObject({ data: 'Call the dentist', dataType: 'markdown' });
+  await expect
+    .poll(() => stored(page, 'sync', '_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard'), { timeout: 10_000 })
+    .toEqual(['old', id]);
+
+  // Still there once the board is read again.
+  await page.reload();
+  await expect(card(page, 0)).toContainText('Call the dentist');
+  await shot(page, 'extension-omnibox-add');
+});
+
+test('the badge for a note added from the address bar goes after a few seconds', async ({ context, newTab }) => {
+  const page = await newTab();
+  const background = await worker(context);
+  await background.evaluate(() =>
+    (chrome.omnibox.onInputEntered as unknown as { dispatch(text: string, disposition: string): void }).dispatch(
+      '+ Water the plants',
+      'currentTab',
+    ),
+  );
+  const badge = () => background.evaluate(() => chrome.action.getBadgeText({}));
+  await expect.poll(badge).toBe('✓');
+  await expect.poll(badge, { timeout: 8_000 }).toBe('');
+  // Back to the button as it was: a click opens the board.
+  const opened = context.waitForEvent('page');
+  await background.evaluate(() => (chrome.action.onClicked as unknown as { dispatch(tab: object): void }).dispatch({}));
+  await expect(await opened).toHaveURL(/#\/main-board$/);
+  expect(page.isClosed()).toBe(false);
+});
+
+test('"nm +" alone opens a new note to write, and "nm +33…" still searches', async ({ context, newTab }) => {
+  const page = await newTab();
+  await page.goto(page.url().split('#')[0] + '#/main-board');
+  await page.bringToFront();
+  const background = await worker(context);
+  // "+" with a word straight after it is words to search for: the board's search, on them.
+  await background.evaluate(() => {
+    const event = chrome.omnibox.onInputEntered as unknown as { dispatch(text: string, disposition: string): void };
+    event.dispatch('+33612', 'currentTab');
+  });
+  await expect(page.locator('ntm-board .navbar__search-field')).toHaveJSProperty('value', '+33612');
+  expect(await stored(page, 'local', '_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard')).toBeUndefined();
+
+  // "+" alone: a new note on the board, ready to write in.
+  await background.evaluate(() => {
+    const event = chrome.omnibox.onInputEntered as unknown as { dispatch(text: string, disposition: string): void };
+    event.dispatch('+', 'currentTab');
+  });
+  await expect(page.locator('ntm-note-card')).toHaveCount(1);
+  await expect(page).toHaveURL(/#\/main-board$/);
 });
 
 test('a hashtag written in a note of any kind tags it, and the board shows the notes of a tag', async ({ newTab }) => {

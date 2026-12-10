@@ -3,21 +3,21 @@ import { map, takeWhile } from 'rxjs/operators';
 import { inject, Injectable } from '@angular/core';
 import { StorageApi } from './storage.api';
 import { StoreSyncService } from './store-sync.service';
+import { withIdListsLock } from './id-lists-lock';
 import { INSTANCE_ID } from './instance-id';
 import { fitsChromeSyncItem, SYNC_ENABLED, syncsWithChromeProfile } from './sync-policy';
-import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX } from './storage-keys';
+import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX, SYNC_RETRY_PREFIX, WORKER_SOURCE_ID } from './storage-keys';
 import { parseSyncStatus, SYNC_STATUS_KEY, syncError, SyncStatus } from './sync-status';
 import { getTime } from './utils';
 
 type StoredRecord = Record<string, unknown> & { sourceId?: string; trust?: string; modifiedDate?: string };
 
 /**
- * Marks a key whose last write chrome.storage.sync refused: `SYNC__RETRY__<key>` in chrome.storage.local, so a restart
- * still retries it. One marker per key, set or removed whole, so tabs open at once never overwrite each other's (a
- * shared list read and written back by two tabs would lose one). Only the key: a retry sends the record as it is then,
- * so a note deleted or replaced meanwhile is never sent stale.
+ * Marks a key still to send (storage-keys.ts): one marker per key, set or removed whole, so tabs open at once never
+ * overwrite each other's (a shared list read and written back by two tabs would lose one). Only the key: a retry sends
+ * the record as it is then, so a note deleted or replaced meanwhile is never sent stale.
  */
-export const SYNC_RETRY_PREFIX = 'SYNC__RETRY__';
+export { SYNC_RETRY_PREFIX };
 
 /** A note's card or its text: what "last synced" counts, not the settings or the board's lists. */
 const isNote = (key: string) => key.startsWith(ITEM_DATA_PREFIX) || key.startsWith(ART_BOARD_ITEM_PREFIX);
@@ -37,6 +37,8 @@ export class ChromeStorageApi implements StorageApi {
   private sentNotes = false;
   /** The writes handed to chrome.storage.sync that have not answered yet: the queue is sent once they all have. */
   private writes: Promise<unknown>[] = [];
+  /** Records queued again from their SYNC_RETRY_PREFIX marker: the marker goes once the record is sent. */
+  private readonly retrying = new Set<string>();
   /** One report of the sync status at a time, so two never read the same record and overwrite each other. */
   private reporting: Promise<void> = Promise.resolve();
   /** One pass taking in the profile's notes at a time: two at once would both add the same note to the board. */
@@ -53,6 +55,15 @@ export class ChromeStorageApi implements StorageApi {
       }
       // Room freed in chrome.storage.sync, by another device too: send what it refused again.
       if (areaName === 'sync' && Object.values(changes).some((change) => change.newValue === undefined)) {
+        void this.retryRefusedWrites();
+      }
+      // A note added from the address bar: the worker never syncs, it marks what to send (newNoteRecords).
+      if (
+        areaName === 'local' &&
+        Object.entries(changes).some(
+          ([key, change]) => isNote(key) && this.jsonParse(change.newValue)?.sourceId === WORKER_SOURCE_ID,
+        )
+      ) {
         void this.retryRefusedWrites();
       }
       let received = false;
@@ -109,8 +120,9 @@ export class ChromeStorageApi implements StorageApi {
     const stored = (await this.localStorageApi.get(null)) as Record<string, unknown>;
     const before = this.remoteDataQueue.length;
     for (const [key, valueStr] of Object.entries(stored)) {
-      if (!key.startsWith(SYNC_RETRY_PREFIX) && this.sendable(key, valueStr)) {
-        this.remoteDataQueue.push({ key, value: valueStr as string, action: 'set' });
+      const value = key.startsWith(SYNC_RETRY_PREFIX) ? null : this.toSend(key, valueStr);
+      if (value !== null) {
+        this.remoteDataQueue.push({ key, value, action: 'set' });
       }
     }
     if (this.remoteDataQueue.length > before) {
@@ -149,8 +161,13 @@ export class ChromeStorageApi implements StorageApi {
           // A refused write is retried once chrome.storage.sync takes a write again (room freed, a passing error over).
           this.writes.push(
             write.then(
-              () => {
+              async () => {
                 this.sentNotes ||= (Array.isArray(item.key) ? item.key : [item.key]).some(isNote);
+                // Its marker goes once the record is in chrome.storage.sync: a tab closed before then leaves it for
+                // the next one to send.
+                if (item.action === 'set' && typeof item.key === 'string' && this.retrying.delete(item.key)) {
+                  await this.localStorageApi.remove(SYNC_RETRY_PREFIX + item.key).catch(() => undefined);
+                }
                 void this.retryRefusedWrites();
               },
               (error: unknown) => {
@@ -345,33 +362,61 @@ export class ChromeStorageApi implements StorageApi {
     if (markers.length === 0) {
       return;
     }
-    await this.localStorageApi.remove(markers);
     const keys = markers.map((marker) => marker.slice(SYNC_RETRY_PREFIX.length));
     const stored: Record<string, unknown> = await this.localStorageApi.get(keys);
     const before = this.remoteDataQueue.length;
+    // A marker stays until its record is sent (removed then, in syncToRemote); one with nothing left to send goes now.
+    const dropped: string[] = [];
     for (const key of keys) {
-      const valueStr = stored[key];
-      if (this.sendable(key, valueStr)) {
-        this.remoteDataQueue.push({ key, value: valueStr as string, action: 'set' });
+      if (this.queued(key)) {
+        continue;
       }
+      const value = this.toSend(key, stored[key]);
+      if (value === null) {
+        dropped.push(SYNC_RETRY_PREFIX + key);
+      } else {
+        this.retrying.add(key);
+        this.remoteDataQueue.push({ key, value, action: 'set' });
+      }
+    }
+    if (dropped.length > 0) {
+      await this.localStorageApi.remove(dropped);
     }
     if (this.remoteDataQueue.length > before) {
       this.syncToRemote();
     }
   }
 
-  /** A record this device wrote, that syncs, fits one item and is not queued already. */
-  private sendable(key: string, valueStr: unknown): boolean {
+  /**
+   * A record the worker wrote (a note added from the address bar) goes to chrome.storage.sync as this tab's: its echo
+   * coming back is then this tab's own write, not an edit from elsewhere putting back the words it was added with over
+   * what was typed in it since.
+   */
+  private sentAsThisTab(valueStr: string): string {
     const record = this.jsonParse(valueStr) as StoredRecord | unknown[] | null;
-    return (
-      typeof valueStr === 'string' &&
-      !!record &&
+    return record && !Array.isArray(record) && record.sourceId === WORKER_SOURCE_ID
+      ? JSON.stringify({ ...record, sourceId: this.id })
+      : valueStr;
+  }
+
+  /**
+   * A record as it is sent, if this device wrote it, it syncs, is not queued already and fits one item as sent (the
+   * worker's `sourceId` swapped for this tab's is a little longer); null otherwise.
+   */
+  private toSend(key: string, valueStr: unknown): string | null {
+    const record = this.jsonParse(valueStr) as StoredRecord | unknown[] | null;
+    if (
+      typeof valueStr !== 'string' ||
+      !record ||
       // Id lists carry no trust: only this device writes them.
-      (Array.isArray(record) || record.trust === 'local') &&
-      syncsWithChromeProfile(key, record) &&
-      fitsChromeSyncItem(key, valueStr) &&
-      !this.queued(key)
-    );
+      !(Array.isArray(record) || record.trust === 'local') ||
+      !syncsWithChromeProfile(key, record) ||
+      this.queued(key)
+    ) {
+      return null;
+    }
+    const sent = this.sentAsThisTab(valueStr);
+    return fitsChromeSyncItem(key, sent) ? sent : null;
   }
 
   private queued(key: string): boolean {
@@ -448,14 +493,18 @@ export class ChromeStorageApi implements StorageApi {
       } else {
         // add
         if (remoteKey.startsWith('ART_BOARD_ITEM__')) {
-          const boardId = remoteData['boardId'] as string | undefined;
-          if (boardId) {
-            const boardKey = `_ART_BOARD__ART_BOARD_ITEM_IDS__${boardId}`;
-            const boardItemIds = ((await this.getPromise(boardKey)) as string[] | null) || [];
-            await this.setPromise(boardKey, [...boardItemIds, remoteData['id']]);
-          }
-          const artBoardItemIds = ((await this.getPromise('_ART_BOARD_ITEM__IDS')) as string[] | null) || [];
-          await this.setPromise('_ART_BOARD_ITEM__IDS', [...artBoardItemIds, remoteData['id']]);
+          // Read and written back whole, under the lock the other tabs and the worker take for them: a note the worker
+          // adds meanwhile is never dropped from the lists.
+          await withIdListsLock(async () => {
+            const boardId = remoteData['boardId'] as string | undefined;
+            if (boardId) {
+              const boardKey = `_ART_BOARD__ART_BOARD_ITEM_IDS__${boardId}`;
+              const boardItemIds = ((await this.getPromise(boardKey)) as string[] | null) || [];
+              await this.setPromise(boardKey, [...boardItemIds, remoteData['id']]);
+            }
+            const artBoardItemIds = ((await this.getPromise('_ART_BOARD_ITEM__IDS')) as string[] | null) || [];
+            await this.setPromise('_ART_BOARD_ITEM__IDS', [...artBoardItemIds, remoteData['id']]);
+          });
         }
         remoteData['silent'] = false;
         await this.setPromise(remoteKey, remoteData, 'remote', remoteData.sourceId);

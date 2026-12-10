@@ -49,6 +49,12 @@ The board (`main-board`) holds every kind of note as a card, laid out by `c2-mas
   address bar.
 - **From the address bar**: type `nm`, a space, then words, in any tab. The notes that hold them are listed under the
   bar; pick one to open it, or press Enter to open the board's search on the words.
+- **Add a note from the address bar**: type `nm + ` then the note (`nm + call the dentist`) and press Enter, or pick
+  the "Add a note" row under the notes found. The note goes first on the board and you stay on your page. A check on
+  Noteme's toolbar button says it was added (seen when Noteme is pinned; click the button while the check shows, about 5 seconds, to see the note, and after that
+  it opens the board), and so
+  does a notification when notifications are allowed. <kbd>Alt</kbd> <kbd>Enter</kbd> opens the
+  board on it, and `nm +` alone opens a new note to write.
 
 ### Plan
 
@@ -102,7 +108,9 @@ The page is the whole app but for a small background service worker (`src/worker
 `scripts/build-worker.ts` with esbuild): it answers the address bar and shows the reminders, with one `chrome.alarms`
 alarm per plan to come. It shares the app's framework-free code (search, plans, texts) and can import nothing that
 needs a document: Angular, NgRx or a c2 element in its imports fails the build. What it needs from the settings, which
-live in `localStorage` where it cannot read, the app copies to `DEVICE__SETTINGS` in `chrome.storage.local`.
+live in `localStorage` where it cannot read, the app copies to `DEVICE__SETTINGS` in `chrome.storage.local`. A note
+added from the address bar is written by the worker to `chrome.storage.local` only, with a `SYNC__RETRY__` marker per
+record: an open Noteme tab (or the next one opened) sends it to `chrome.storage.sync`.
 
 `AGENTS.md` and `CLAUDE.md` hold the rules for coding agents (use a `c2-*` element for every control, check its API
 with the c2n MCP server, validate the markup); `npx c2n-skill install` refreshes the c2n skill and MCP configuration.

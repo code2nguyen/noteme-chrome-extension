@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
-import { asyncScheduler, defer, EMPTY, forkJoin, from, iif, Observable, of } from 'rxjs';
+import { asyncScheduler, defer, EMPTY, forkJoin, from, iif, lastValueFrom, Observable, of } from 'rxjs';
 import {
   catchError,
   debounceTime,
@@ -11,6 +11,7 @@ import {
   switchMap,
   take,
   tap,
+  toArray,
   withLatestFrom,
 } from 'rxjs/operators';
 
@@ -27,6 +28,7 @@ import { getCurrentDate, isNotNullOrUndefined, without } from '../../services/ut
 import { normalizeArtBoardItem } from '../../services/migration';
 import { SearchService } from '../../services/search.service';
 import { INSTANCE_ID } from '../../services/instance-id';
+import { withIdListsLock } from '../../services/id-lists-lock';
 import { selectArtBoardItemById, selectIsAllLoadedArtBoardItems } from '../reducers';
 
 @Injectable()
@@ -299,7 +301,7 @@ export class ArtBoardItemEffects {
   /**
    * Create, delete, archive and restore read an id list, change it and write it back: two at once would each write
    * their own copy and drop the other's change (restoring two notes quickly would leave one off the board). They run
-   * one after the other.
+   * one after the other in this tab, and each under the lock other tabs and the worker take too (id-lists-lock.ts).
    */
   private oneAtATime<T>(change: () => Observable<T>): Observable<T> {
     return defer(() => {
@@ -307,7 +309,9 @@ export class ArtBoardItemEffects {
       let done!: () => void;
       this.idListChange = new Promise<void>((resolve) => (done = resolve));
       return from(previous).pipe(
-        switchMap(change),
+        // Run whole under the lock, its results handed on once it is released.
+        switchMap(() => withIdListsLock(() => lastValueFrom(change().pipe(toArray())))),
+        mergeMap((results) => from(results)),
         finalize(() => done()),
       );
     });

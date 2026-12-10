@@ -4,6 +4,7 @@ import { Injector, runInInjectionContext } from '@angular/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ExtensionId } from '../extension-id';
+import { newNoteRecords } from '../../worker/omnibox';
 import { DataType } from '../store/models/data-type';
 import { ChromeStorageApi, SYNC_RETRY_PREFIX } from './chrome-storage.api';
 import { INSTANCE_ID } from './instance-id';
@@ -156,6 +157,79 @@ describe('ChromeStorageApi', () => {
     await Promise.all([api.syncRemoteToLocal(), api.syncRemoteToLocal()]);
     expect(JSON.parse(local.records['_ART_BOARD_ITEM__IDS'])).toEqual(['r']);
     expect(JSON.parse(local.records['_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard'])).toEqual(['r']);
+  });
+
+  describe('a note added from the address bar (written by the background worker)', () => {
+    /** What the worker writes in one go, and the change every open tab hears of. */
+    async function added(setup: ReturnType<typeof setUp>) {
+      const records = newNoteRecords(setup.local.records, 'buy milk', 'new', '2026-12-09T08:00:00.000Z');
+      await setup.local.set(records);
+      const changes = Object.fromEntries(Object.entries(records).map(([key, newValue]) => [key, { newValue }]));
+      setup.listeners.forEach((listener) => listener(changes, 'local'));
+    }
+
+    it('is sent to chrome.storage.sync by a tab open then, with the board lists', async () => {
+      const setup = setUp();
+      await added(setup);
+      await vi.waitFor(() =>
+        expect(setup.api.remoteDataQueue.map(({ key }) => key).sort()).toEqual([
+          'ART_BOARD_ITEM__new',
+          'ITEM_DATA__new',
+          '_ART_BOARD_ITEM__IDS',
+          '_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard',
+        ]),
+      );
+      // Queued, not sent yet: a tab closed now leaves the markers for the next tab to send.
+      expect(Object.keys(setup.local.records).filter((key) => key.startsWith(SYNC_RETRY_PREFIX))).toHaveLength(4);
+    });
+
+    it('keeps its markers until chrome.storage.sync took each record', async () => {
+      vi.useFakeTimers();
+      const setup = setUp({}, { drain: true });
+      await added(setup);
+      const markers = () => Object.keys(setup.local.records).filter((key) => key.startsWith(SYNC_RETRY_PREFIX));
+      await vi.waitFor(() => expect(setup.api.remoteDataQueue.length + markers().length).toBeGreaterThan(0));
+      await vi.advanceTimersByTimeAsync(700 * 6);
+      expect(JSON.parse(setup.sync.records['ITEM_DATA__new'])).toMatchObject({ data: 'buy milk' });
+      expect(markers()).toEqual([]);
+    });
+
+    it("goes to chrome.storage.sync as the tab's own: its echo is not taken for an edit made elsewhere", async () => {
+      const setup = setUp();
+      const storeSync = vi.fn();
+      (setup.api as unknown as { storeSync: { sync: unknown } }).storeSync.sync = storeSync;
+      await added(setup);
+      await vi.waitFor(() => expect(setup.api.remoteDataQueue.length).toBe(4));
+      const sent = setup.api.remoteDataQueue.find(({ key }) => key === 'ITEM_DATA__new')?.value as string;
+      expect(JSON.parse(sent)).toMatchObject({ sourceId: 'tab', data: 'buy milk' });
+      // The device keeps the worker's copy.
+      expect(JSON.parse(setup.local.records['ITEM_DATA__new'])).toMatchObject({ sourceId: 'worker' });
+      storeSync.mockClear();
+      setup.listeners.forEach((listener) => listener({ ITEM_DATA__new: { newValue: sent } }, 'sync'));
+      expect(storeSync).not.toHaveBeenCalled();
+    });
+
+    it('stays marked while sync is off', async () => {
+      const setup = setUp({}, { syncEnabled: false });
+      const records = newNoteRecords({}, 'buy milk', 'new', '2026-12-09T08:00:00.000Z');
+      await setup.local.set(records);
+      setup.listeners.forEach((listener) =>
+        listener({ ITEM_DATA__new: { newValue: records['ITEM_DATA__new'] } }, 'local'),
+      );
+      expect(setup.api.remoteDataQueue).toEqual([]);
+      expect(setup.local.records[SYNC_RETRY_PREFIX + 'ITEM_DATA__new']).toBe('1');
+    });
+
+    it('is not sent again for a note a tab writes', async () => {
+      const setup = setUp();
+      // The retry every tab runs once at start.
+      await vi.waitFor(() => expect(setup.local.getKeys).toHaveBeenCalled());
+      setup.local.getKeys.mockClear();
+      setup.listeners.forEach((listener) =>
+        listener({ ITEM_DATA__a: { newValue: JSON.stringify({ id: 'a', sourceId: 'other-tab' }) } }, 'local'),
+      );
+      expect(setup.local.getKeys).not.toHaveBeenCalled();
+    });
   });
 
   describe('a note chrome.storage.sync refused (the area full)', () => {
