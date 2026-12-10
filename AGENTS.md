@@ -19,3 +19,16 @@ Then:
 - The `c2n-components` skill (`.agents/skills/c2n-components/SKILL.md`) has the full workflow. To move the app to a newer c2n version, follow the `c2n-upgrade` skill beside it: it migrates breaking changes and retires the `c2n-workaround`s the new version fixes.
 
 <!-- c2n:end -->
+
+## Before blaming c2n
+
+A `c2n-workaround`, a c2n feedback entry and a `report_issue` draft each claim that c2n is wrong. Prove it first:
+
+1. Reproduce it with a test that fails against the real element, with the markup the c2n docs give (an e2e step, or a
+   unit test that renders the element). Reading the built code is not a repro: c2n wraps Lit's decorators
+   (`@c2n/core/lit-helper.js` reads `flag="false"` as false), so follow each import to what actually runs.
+2. Keep that test. It passes once the workaround is in, and it shows when a newer c2n makes the workaround unneeded.
+3. When the c2n docs and your reading of the code disagree, the repro decides. No failing repro: no workaround, and
+   nothing reported.
+
+The same holds for a review's finding about c2n: see it fail before you fix it.
