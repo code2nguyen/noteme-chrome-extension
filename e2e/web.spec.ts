@@ -205,7 +205,7 @@ test('a page is written full screen, with markdown and code, and shows as a card
 
   // Reloading the page keeps it; back on the board it is a card that opens it again.
   await page.reload();
-  await expect(page.locator('ntm-page-view c2-inline-edit')).toHaveJSProperty('value', 'Setting up the new laptop');
+  await expect(page.locator(PAGE_TITLE)).toHaveJSProperty('value', 'Setting up the new laptop');
   await expect(pageSurface(page).locator('h2')).toHaveText('Install');
   await page.locator('.page-bar__back').click();
   const pageCard = page.locator('ntm-page-card');
@@ -240,7 +240,7 @@ test('a page shows its editor only once its stored data is read', async ({ page 
   await page.keyboard.press('Enter'); // the title is saved once committed
   await saved(page, 'Alpha');
   await page.reload();
-  await expect(page.locator('ntm-page-view c2-inline-edit')).toHaveJSProperty('value', 'Alpha');
+  await expect(page.locator(PAGE_TITLE)).toHaveJSProperty('value', 'Alpha');
   await expect(page.locator('ntm-page-view c2-page-editor')).toHaveCount(1);
   await expect(page.locator('ntm-page-view main[aria-busy]')).toHaveCount(0);
   await expect(page.locator('.page-bar__status')).not.toHaveText('Loading…');
@@ -262,7 +262,7 @@ test('a page or flow view reused for another one shows that one', async ({ page 
     await saved(page, title);
     await page.locator('.page-bar__back').click();
   }
-  const pageTitle = page.locator('ntm-page-view c2-inline-edit');
+  const pageTitle = page.locator(PAGE_TITLE);
   for (const title of ['Alpha', 'Beta', 'Alpha']) {
     await page.evaluate((id) => (location.hash = `#/page/${id}`), pages[title]);
     await expect(pageTitle).toHaveJSProperty('value', title);
@@ -364,18 +364,29 @@ test('the New menu opens with the mouse resting on New, and leaves the focus in 
   await expect.poll(isOpen).toBe(true);
   await page.keyboard.type(' world');
   await expect(notepadSurface(card(page))).toHaveText('hello world');
-  // A click on New keeps it open, as does crossing over to the menu; leaving both closes it.
-  await page.locator('.navbar__new-button').click();
+  // Crossing over to the menu keeps it open; leaving both closes it.
   await page.locator('.navbar__new c2-menu-item[value="flow"]').hover();
   await expect.poll(isOpen).toBe(true);
   await page.mouse.move(400, 600);
   await expect.poll(isOpen).toBe(false);
 
-  // A type picked from the hover menu is created.
+  // A kind picked from the hover menu is created.
   await page.locator('.navbar__new-button').hover();
   await expect.poll(isOpen).toBe(true);
-  await page.locator('.navbar__new c2-menu-item[value="note"]').click();
+  await page.locator('.navbar__new c2-menu-item[value="todo"]').click();
+  await expect(page.locator('ntm-todo-card')).toHaveCount(1);
+
+  // A click on New writes a note at once, and the menu stays shut while the pointer is still on New.
+  await page.mouse.move(400, 600);
+  await page.locator('.navbar__new-button').click();
   await expect(page.locator('ntm-note-card')).toHaveCount(2);
+  await expect.poll(() => focusedTag(page)).toBe('c2-notepad');
+  await page.waitForTimeout(400);
+  expect(await isOpen()).toBe(false);
+  // Leaving New and resting on it again opens the menu.
+  await page.mouse.move(400, 600);
+  await page.locator('.navbar__new-button').hover();
+  await expect.poll(isOpen).toBe(true);
 });
 
 test('the customize panel of a to-do list floats whole in the window, however short its card', async ({ page }) => {
@@ -887,7 +898,7 @@ test('archive a page from its view; it opens from the Archive and is restored fr
   await open.click();
   // It says where it was opened from, so the way back leads to the Archive before the page is even read.
   await expect(page).toHaveURL(/#\/page\/[\w-]+\?from=archive$/);
-  await expect(page.locator('ntm-page-view c2-inline-edit')).toHaveJSProperty('value', 'Old recipes');
+  await expect(page.locator(PAGE_TITLE)).toHaveJSProperty('value', 'Old recipes');
   await expect(page.locator('.page-bar__back')).toHaveText('Archive');
   await page.locator('.page-bar__back').click();
   await expect(page).toHaveURL(/#\/main-board\?view=archive$/);
@@ -895,7 +906,7 @@ test('archive a page from its view; it opens from the Archive and is restored fr
 
   // Restored right after an edit, in a tab that did not write the stored page: the edit stays on screen and is saved.
   await page.reload();
-  const title = page.locator('ntm-page-view c2-inline-edit');
+  const title = page.locator(PAGE_TITLE);
   await expect(title).toHaveJSProperty('value', 'Old recipes');
   await expect(page.locator('ntm-page-view c2-menu-item[value="archive"]')).toHaveCount(0);
   await editTitleAndChoose(page, PAGE_TITLE, PAGE_MENU, ' and new', 'restore');

@@ -4,6 +4,7 @@ import * as actionBar from './action-bar';
 import * as autocomplete from './autocomplete';
 import * as carousel from './carousel';
 import * as checkbox from './checkbox';
+import * as chipGroup from './chip-group';
 import * as codeEditor from './code-editor';
 import * as flow from './flow';
 import * as inlineEdit from './inline-edit';
@@ -35,6 +36,7 @@ export function registerComponentTranslations(): void {
       autocomplete: autocomplete.fr,
       carousel: carousel.fr,
       checkbox: checkbox.fr,
+      'chip-group': chipGroup.fr,
       'code-editor': codeEditor.fr,
       flow: flow.fr,
       'inline-edit': inlineEdit.fr,
@@ -60,6 +62,7 @@ export function registerComponentTranslations(): void {
       autocomplete: autocomplete.vi,
       carousel: carousel.vi,
       checkbox: checkbox.vi,
+      'chip-group': chipGroup.vi,
       'code-editor': codeEditor.vi,
       flow: flow.vi,
       'inline-edit': inlineEdit.vi,

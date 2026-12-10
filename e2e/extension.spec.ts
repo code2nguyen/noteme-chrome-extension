@@ -680,3 +680,180 @@ test('"nm +" alone opens a new note to write, and "nm +33…" still searches', a
   await expect(page.locator('ntm-note-card')).toHaveCount(1);
   await expect(page).toHaveURL(/#\/main-board$/);
 });
+
+test('a hashtag written in a note of any kind tags it, and the board shows the notes of a tag', async ({ newTab }) => {
+  const page = await newTab();
+  const recent = { createdDate: new Date().toISOString(), modifiedDate: new Date().toISOString() };
+  const card = (id: string, extensionId: string, index: number) => ({
+    id,
+    boardId: 'defaultArtBoard',
+    extensionId,
+    colorIndex: 0,
+    gridPosition: grid(index),
+    properties: {},
+    modifiedDate: recent.modifiedDate,
+  });
+  await seed(page, 'local', {
+    ...board(['list', 'note', 'other']),
+    // A list: the hashtag in a task.
+    ART_BOARD_ITEM__list: card('list', 'ntm-todo-list', 0),
+    ITEM_DATA__list: {
+      id: 'list',
+      dataType: 'todo',
+      empty: false,
+      ...recent,
+      data: JSON.stringify([{ id: 't1', label: 'Oat milk #Groceries' }]),
+      properties: { title: 'Shopping' },
+    },
+    ART_BOARD_ITEM__note: card('note', 'ntm-text-note-element', 1),
+    ITEM_DATA__note: { id: 'note', dataType: 'markdown', empty: false, ...recent, data: 'Pho broth' },
+    ART_BOARD_ITEM__other: card('other', 'ntm-text-note-element', 2),
+    ITEM_DATA__other: { id: 'other', dataType: 'markdown', empty: false, ...recent, data: 'Call the dentist #dentist' },
+  });
+  await page.goto(page.url().split('#')[0] + '#/main-board');
+  const tiles = page.locator('c2-masonry-item');
+  await expect(tiles).toHaveCount(3);
+  const list = page.locator('ntm-todo-card');
+  await expect(list.locator('ntm-tag-row c2-chip')).toHaveText(['Groceries']);
+
+  // A note: a hashtag typed in it, and it has the tag. Nothing else to fill in.
+  const note = page.locator('ntm-note-card', { hasText: 'Pho broth' });
+  await notepadSurface(note).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' #groceries');
+  await expect(note.locator('ntm-tag-row c2-chip')).toHaveText(['groceries']);
+
+  // The tags filter in the bar: one tag whatever its case. Picked, the board shows its notes; several, the notes of
+  // any of them; none, every note.
+  const filter = page.locator('ntm-board .navbar__tags');
+  const option = (tag: string) => page.locator('#tags-picker c2-chip', { hasText: tag });
+  await filter.click();
+  await expect(option('Groceries')).toContainText('2');
+  await option('Groceries').click();
+  await expect(page).toHaveURL(/[?&]tag=Groceries/);
+  await expect(tiles).toHaveCount(2);
+  await expect(filter).toContainText('Groceries');
+  await expect(page.locator('ntm-board')).not.toContainText('Call the dentist');
+  await option('dentist').click();
+  await expect(tiles).toHaveCount(3);
+  await expect(filter).toContainText('dentist');
+  await expect(page.locator('#tags-picker')).toContainText('3 notes shown');
+  await page.locator('#tags-picker .tags-picker__clear').click();
+  await expect(page).not.toHaveURL(/tag=/);
+  await expect(tiles).toHaveCount(3);
+  await page.keyboard.press('Escape');
+
+  // The search offers the tag whose name matches, before the notes.
+  await page.locator('ntm-board .navbar__search-field').click();
+  await page.keyboard.type('#gro');
+  const row = page.locator('ntm-board .navbar__search-field c2-list-item').first();
+  await expect(row).toContainText('# Groceries');
+  await expect(row).toContainText('Tag · 2 notes');
+  await row.click();
+  await expect(page).toHaveURL(/[?&]tag=Groceries/);
+  await expect(tiles).toHaveCount(2);
+  await shot(page, 'extension-tags-filter');
+
+  // A tag and words: the words among the notes of the tag. "milk" is only in the list, not in the tagged note.
+  await page.goto(page.url().split('?')[0]);
+  await page.locator('ntm-board .navbar__search-field').click();
+  await page.keyboard.type('#groceries pho');
+  const results = page.locator('ntm-board .navbar__search-field c2-list-item');
+  await expect(results).toHaveCount(1);
+  await expect(results).toContainText('Pho broth');
+  await page.keyboard.press('Escape');
+
+  // Under a tag, a note made with New is shown, to be written in, and a note whose tag is being changed stays.
+  await page.goto(page.url().split('?')[0] + '?tag=dentist');
+  await expect(tiles).toHaveCount(1);
+  await page.locator('.navbar__new-button').click();
+  await expect(tiles).toHaveCount(2);
+  const dentist = page.locator('ntm-note-card', { hasText: 'Call the dentist' });
+  await notepadSurface(dentist).click();
+  await page.keyboard.press('Control+End');
+  for (let i = 0; i < 'dentist'.length; i++) {
+    await page.keyboard.press('Backspace');
+  }
+  await page.keyboard.type('doctor');
+  await expect(dentist.locator('ntm-tag-row c2-chip')).toHaveText(['doctor']);
+  // No note has #dentist any more, so it filters nothing: the board shows every note, not none, and the note being
+  // written in keeps its card and the keys typed.
+  await expect(tiles).toHaveCount(4);
+  await page.keyboard.type(' asap');
+  await expect(dentist).toContainText('Call the dentist #doctor asap');
+  await page.reload();
+  await expect(page).toHaveURL(/[?&]tag=dentist/);
+  await expect(tiles).toHaveCount(4);
+
+  // The hashtag erased, the note no longer has the tag.
+  await page.goto(page.url().split('?')[0]);
+  await expect(tiles).toHaveCount(4);
+  await notepadSurface(note).click();
+  await page.keyboard.press('Control+End');
+  for (let i = 0; i < ' #groceries'.length; i++) {
+    await page.keyboard.press('Backspace');
+  }
+  await expect(note.locator('ntm-tag-row')).toHaveCount(0);
+  await filter.click();
+  await expect(option('Groceries')).toContainText('1');
+});
+
+test("a page's tags are written in its bar, and the board shows them", async ({ newTab }) => {
+  const page = await newTab();
+  const recent = { createdDate: new Date().toISOString(), modifiedDate: new Date().toISOString() };
+  await seed(page, 'local', {
+    ...board(['pg', 'other']),
+    ART_BOARD_ITEM__pg: {
+      id: 'pg',
+      boardId: 'defaultArtBoard',
+      extensionId: 'ntm-page',
+      colorIndex: 0,
+      gridPosition: grid(0),
+      properties: {},
+      modifiedDate: recent.modifiedDate,
+    },
+    // A hashtag in a page's words is only a word: a page's tags are those of its bar.
+    ITEM_DATA__pg: {
+      id: 'pg',
+      dataType: 'page',
+      empty: false,
+      ...recent,
+      data: 'Day 1: Alfama #notatag',
+      properties: { title: 'Lisbon' },
+    },
+    ART_BOARD_ITEM__other: {
+      id: 'other',
+      boardId: 'defaultArtBoard',
+      extensionId: 'ntm-text-note-element',
+      colorIndex: 0,
+      gridPosition: grid(1),
+      properties: {},
+      modifiedDate: recent.modifiedDate,
+    },
+    ITEM_DATA__other: { id: 'other', dataType: 'markdown', empty: false, ...recent, data: 'Call the dentist' },
+  });
+  await page.goto(page.url().split('#')[0] + '#/page/pg');
+  const field = page.locator('ntm-page-view .page-bar ntm-tags-field c2-inline-edit');
+  await expect(field.locator('.tags-field__tag')).toHaveCount(0);
+  await field.click();
+  await page.keyboard.type('#travel, ideas #Travel');
+  await page.keyboard.press('Enter');
+  // Plain stickers, not links.
+  await expect(field.locator('.tags-field__tag')).toHaveText(['#travel', '#ideas']);
+  await expect(page.locator('ntm-page-view .page-bar a', { hasText: '#travel' })).toHaveCount(0);
+  await expect
+    .poll(async () => (await stored(page, 'local', 'ITEM_DATA__pg')).properties)
+    .toEqual({ title: 'Lisbon', tags: ['travel', 'ideas'] });
+  // Opened again, the field keeps its tags: what is typed is added after them.
+  await field.click();
+  await page.keyboard.type(' #food');
+  await page.keyboard.press('Enter');
+  await expect(field.locator('.tags-field__tag')).toHaveText(['#travel', '#ideas', '#food']);
+
+  await page.goto(page.url().split('#')[0] + '#/main-board');
+  await expect(page.locator('ntm-page-card ntm-tag-row c2-chip')).toHaveText(['travel', 'ideas', 'food']);
+  await page.locator('ntm-board .navbar__tags').click();
+  await expect(page.locator('#tags-picker c2-chip')).toHaveCount(3);
+  await page.locator('#tags-picker c2-chip', { hasText: 'travel' }).click();
+  await expect(page.locator('c2-masonry-item')).toHaveCount(1);
+});

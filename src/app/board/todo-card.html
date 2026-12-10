@@ -16,6 +16,10 @@
     (look-change)="onLookChange($event)"
     (heading-change)="onHeadingChange($event)"
   >
+    @if (tags().length > 0) {
+      <!-- The list's tags, in the row under its title; more than fit collapse into "+N". -->
+      <ntm-tag-row slot="subheading" [tags]="tags()" />
+    }
     <!-- Moves the list's tile: its c2-masonry-item names this button in move-handle. -->
     <c2-icon-button
       slot="actions"

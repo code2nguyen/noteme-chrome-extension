@@ -202,8 +202,8 @@ for (const theme of ['light', 'dark'] as const) {
       await page.waitForTimeout(600);
       await shoot(page, name('3-board'));
 
-      // New menu.
-      await page.locator('.navbar__new-button').click();
+      // New menu, opened by resting on New.
+      await page.locator('.navbar__new-button').hover();
       await expect(page.locator('.navbar__new c2-menu-item[value="page"]')).toBeVisible();
       await page.waitForTimeout(200);
       await shoot(page, name('4-new-menu'));

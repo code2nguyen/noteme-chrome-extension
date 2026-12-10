@@ -10,6 +10,9 @@
       <c2-relative-time min-unit="minute" [date]="modified" [locale]="i18n.locale()"></c2-relative-time>
     }
   </span>
+  @if (found()) {
+    <ntm-tags-field class="page-bar__tags" [tags]="tags()" (tagsChange)="onTagsChange($event)" />
+  }
   <span class="page-bar__spacer"></span>
   <c2-menu placement="bottom-end" [attr.aria-label]="t('page.actions')" (menu-select)="onMenu($event)">
     <c2-icon-button slot="trigger" [attr.aria-label]="t('page.actions')" [attr.tooltip]="t('page.more')">

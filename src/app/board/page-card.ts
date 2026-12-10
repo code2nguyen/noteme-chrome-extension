@@ -8,13 +8,14 @@ import { DataService } from '../services/data.service';
 import { pageMarkdownToText } from '../services/utils';
 import { ArtBoardItem } from '../store/models';
 import { PAGE_EXCERPT_LENGTH } from './card-rows';
+import { TagRow } from '../tags/tag-row';
 
 /** A page on the board: its title and first lines. The whole card opens the page. */
 @Component({
   selector: 'ntm-page-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [RouterLink],
+  imports: [RouterLink, TagRow],
   template: `
     <a class="page-card" [routerLink]="['/page', item().id]" [queryParams]="item().boardId ? {} : { from: 'archive' }">
       <span class="page-card__kind">
@@ -24,6 +25,9 @@ import { PAGE_EXCERPT_LENGTH } from './card-rows';
       <span class="page-card__title" [class.page-card__title--untitled]="!title()">{{
         title() || t('board.page.untitled')
       }}</span>
+      @if (tags().length > 0) {
+        <ntm-tag-row class="page-card__tags" [tags]="tags()" />
+      }
       <span class="page-card__excerpt">{{ excerpt() }}</span>
     </a>
   `,
@@ -34,6 +38,8 @@ export class PageCard {
   private readonly dataService = inject(DataService);
 
   readonly item = input.required<ArtBoardItem>();
+  /** Its hashtags, read from its words by the board. */
+  readonly tags = input<string[]>([]);
 
   private readonly data = toSignal(
     toObservable(computed(() => this.item().id)).pipe(switchMap((id) => this.dataService.getItemData(id))),

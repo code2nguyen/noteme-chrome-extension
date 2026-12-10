@@ -28,6 +28,22 @@ export const boardEn = {
   'board.rename': 'Rename',
   'board.open': 'Open',
   'board.note.move': 'Move note',
+  /** The row of a note's tags, on its card. */
+  'board.tags': 'Tags',
+  /** The row of tags over the board: one picked shows its notes. */
+  'board.tags.filter': 'Show the notes of a tag',
+  /** A tag among the search results: picked, the board shows its notes. */
+  'board.tags.result': (count: number) => (count === 1 ? 'Tag · 1 note' : `Tag · ${count} notes`),
+  /** In the tags filter: unpicks every tag. */
+  'board.tags.clear': 'Show every note',
+  /** The tags sheet's title. */
+  'board.tags.title': 'Your tags',
+  /** Under it: how a tag is made. */
+  'board.tags.hint': 'Write #anything in a note and it becomes a tag.',
+  /** At its foot, with tags picked: how many notes the board shows. */
+  'board.tags.shown': (count: number) => (count === 1 ? '1 note shown' : `${count} notes shown`),
+  /** The tags field in a page's or flow's bar, empty. */
+  'board.tags.add': 'Add tags',
   'board.note.actions': 'Note actions',
   'board.note.delete': 'Delete this note',
   'board.note.placeholder': 'New note...',

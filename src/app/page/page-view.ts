@@ -37,6 +37,8 @@ import { ImageStore } from '../services/image-store';
 import { DataService } from '../services/data.service';
 import { INSTANCE_ID } from '../services/instance-id';
 import { pageMarkdownToText } from '../services/utils';
+import { TagsField } from '../tags/tags-field';
+import { cleanTags } from '../tags/tags';
 import { ArtBoardItem, ItemData } from '../store/models';
 import { DataType } from '../store/models/data-type';
 
@@ -51,7 +53,7 @@ const SAVING_DELAY = 700;
   selector: 'ntm-page-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [RouterLink],
+  imports: [RouterLink, TagsField],
   templateUrl: './page-view.html',
   styleUrl: './page-view.scss',
 })
@@ -72,6 +74,8 @@ export class PageView {
   readonly title = signal('');
   readonly value = signal('');
   readonly saving = signal(false);
+  /** Its tags, written in the bar. */
+  readonly tags = signal<string[]>([]);
   readonly found = signal<boolean | null>(null);
   /** Archived: off the board, in the Archive view. */
   readonly archived = signal(false);
@@ -139,6 +143,7 @@ export class PageView {
           const first = !this.bound;
           this.bound = true;
           this.title.set(data.properties?.title ?? '');
+          this.tags.set(cleanTags(data.properties?.tags));
           this.value.set(data.data ?? '');
           // The title field renders with the page, once it is found.
           if (first && item && this.isNew) {
@@ -171,6 +176,12 @@ export class PageView {
       clearTimeout(this.savingTimer);
       this.leave();
     });
+  }
+
+  /** Tags written in the bar, committed. */
+  onTagsChange(tags: string[]): void {
+    this.tags.set(tags);
+    this.save({ properties: { tags } });
   }
 
   /** The title was committed (Enter, or leaving the field). */
@@ -223,7 +234,7 @@ export class PageView {
     }
     this.deleted = true;
     // A blank page is removed rather than archived, as it would be when left.
-    if (value === 'archive' && !(!this.title().trim() && !pageMarkdownToText(this.value()).trim())) {
+    if (value === 'archive' && !this.blank()) {
       // Decided on what the view shows: the store may not have the last edit yet (its save is debounced).
       this.dataService.hideArtBoardItem(item, { keep: true });
     } else {
@@ -232,7 +243,7 @@ export class PageView {
     this.router.navigate(['/main-board']);
   }
 
-  private save(changes: { data?: string; properties?: { title: string } }): void {
+  private save(changes: { data?: string; properties?: { title?: string; tags?: string[] } }): void {
     this.dataService.updateDataItem({ id: this.id(), dataType: DataType.PAGE, ...changes });
     this.saving.set(true);
     this.unsaid = true;
@@ -283,13 +294,18 @@ export class PageView {
     this.found.set(null);
   }
 
-  /** A page left with no title and no text is removed, as when the view is destroyed. */
+  /** No title, no text and no tags: a page that holds nothing. */
+  private blank(): boolean {
+    return !this.title().trim() && !pageMarkdownToText(this.value()).trim() && this.tags().length === 0;
+  }
+
+  /** A page left with no title, no text and no tags is removed, as when the view is destroyed. */
   private leave(): void {
     const id = this.shownId;
     if (id && !this.deleted) {
       if (this.bound) {
         const item = this.item;
-        if (item && !this.title().trim() && !pageMarkdownToText(this.value()).trim()) {
+        if (item && this.blank()) {
           this.dataService.removeArtBoardItem(item);
         }
       } else if (this.isNew) {
@@ -298,7 +314,12 @@ export class PageView {
           // A failed read never brings the data: give up rather than hold this view and a store selector forever.
           .pipe(take(1), timeout({ first: 10_000, with: () => EMPTY }))
           .subscribe(([item, data]) => {
-            if (item && !data.properties?.title?.trim() && !pageMarkdownToText(data.data ?? '').trim()) {
+            if (
+              item &&
+              !data.properties?.title?.trim() &&
+              !pageMarkdownToText(data.data ?? '').trim() &&
+              cleanTags(data.properties?.tags).length === 0
+            ) {
               this.dataService.removeArtBoardItem(item);
             }
           });

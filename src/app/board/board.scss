@@ -68,6 +68,162 @@
   max-width: 650px;
 }
 
+// The tags button, after the search: a soft pill like Older notes, tinted once tags are picked, which then shows them
+// as little stickers in their colours.
+.navbar__tags {
+  flex: none;
+  max-width: 260px;
+  --c2-button__container--height: 36px;
+  --c2-button__container--padding-left: 12px;
+  --c2-button__container--padding-right: 10px;
+  --c2-button__container--gap: 6px;
+  --c2-button__container--border-radius: 999px;
+  --c2-button__container--border: 1px solid var(--ntm-line);
+  --c2-button__container--background-color: var(--c2-theme--color-surface-container-low);
+  --c2-button__container--color: var(--c2-theme--color-on-surface);
+  --c2-button__container__hover--background-color: var(--c2-theme--color-surface-container);
+  --c2-button__container__hover--color: var(--c2-theme--color-on-surface);
+}
+
+.navbar__tags--picked {
+  --c2-button__container--border: 1px solid color-mix(in srgb, var(--c2-theme--color-primary) 35%, transparent);
+  --c2-button__container--background-color: color-mix(in srgb, var(--c2-theme--color-primary) 10%, transparent);
+}
+
+.navbar__tags-picked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.navbar__tags-sticker {
+  overflow: hidden;
+  max-width: 90px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ntm-tag-soft);
+  color: var(--ntm-tag-ink);
+  font-size: calc(12px * var(--ntm-text-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.navbar__tags-more {
+  font-size: calc(12px * var(--ntm-text-scale));
+  opacity: 0.7;
+}
+
+// The sheet of tags: a warm card of stickers, each a little askew like labels stuck by hand, straightening when
+// pointed at. Tapped, a sticker fills with its colour and gets a check.
+.tags-picker {
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - 32px));
+  margin-top: 6px;
+  padding: 16px 16px 14px;
+  border: 1px solid var(--ntm-line);
+  border-radius: 18px;
+  background: var(--c2-theme--color-surface);
+  box-shadow: var(--c2-theme--shadow-md);
+}
+
+.tags-picker__title {
+  margin: 0;
+  font-size: calc(16px * var(--ntm-text-scale));
+  font-weight: 650;
+}
+
+.tags-picker__hint {
+  margin: 2px 0 14px;
+  color: var(--c2-theme--color-on-surface-variant);
+  font-size: calc(13px * var(--ntm-text-scale));
+}
+
+.tags-picker__stickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 8px;
+  max-height: min(320px, 50vh);
+  overflow: auto;
+  padding: 2px;
+}
+
+.tags-picker__sticker {
+  --c2-chip__container--height: 32px;
+  --c2-chip__container--padding-left: 12px;
+  --c2-chip__container--padding-right: 8px;
+  --c2-chip__container--font-size: calc(14px * var(--ntm-text-scale));
+  --c2-chip__selected-icon--display: inline-flex;
+  --c2-chip__icon--size: 14px;
+  transform: rotate(-1.5deg);
+  transition: transform 140ms ease;
+
+  &:nth-child(3n + 2) {
+    transform: rotate(1.2deg);
+  }
+
+  &:nth-child(3n) {
+    transform: rotate(-0.4deg);
+  }
+
+  &:hover {
+    transform: rotate(0) translateY(-2px);
+  }
+}
+
+.tags-picker__hash {
+  opacity: 0.55;
+}
+
+// How many notes have it: a small bubble at the end of the sticker.
+.tags-picker__count {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: calc(11px * var(--ntm-text-scale));
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.tags-picker__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--ntm-line);
+}
+
+.tags-picker__shown {
+  color: var(--c2-theme--color-on-surface-variant);
+  font-size: calc(13px * var(--ntm-text-scale));
+}
+
+.tags-picker__clear {
+  --c2-button__container--height: 30px;
+  --c2-button__container--padding-left: 10px;
+  --c2-button__container--padding-right: 12px;
+  --c2-button__container--gap: 4px;
+  --c2-button__container--border-radius: 999px;
+  --c2-button__container--background-color: transparent;
+  --c2-button__container--color: var(--c2-theme--color-primary);
+  --c2-button__container__hover--background-color: color-mix(in srgb, var(--c2-theme--color-primary) 10%, transparent);
+  --c2-button__container__hover--color: var(--c2-theme--color-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tags-picker__sticker,
+  .tags-picker__sticker:hover {
+    transform: none;
+    transition: none;
+  }
+}
+
 .navbar__search-field {
   flex: 1;
   // Shrinks with the header on a phone rather than pushing it past the screen.
@@ -119,6 +275,7 @@
   padding: 8px 16px 32px;
 }
 
+// The row of tags over the notes: their icon, then the tags, on one line until "+N" opens them all.
 // The Archive's list and preview reach the edges and the bottom of the screen.
 .board--archive {
   padding: 0;

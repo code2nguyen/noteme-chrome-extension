@@ -6,6 +6,7 @@
     paper-picker
     actions-placement="end"
     tearable
+    [attr.floating-controls]="tags().length > 0 ? '' : null"
     [attr.pad]="pad()"
     [attr.paper]="paper()"
     [attr.paper-color]="paperColor()"
@@ -18,6 +19,10 @@
     (paper-change)="onPaperChange($event)"
     (page-tear)="onPageTear($event)"
   >
+    @if (tags().length > 0) {
+      <!-- The note's tags, printed at the top of the sheet; more than fit collapse into "+N". -->
+      <ntm-tag-row slot="header" class="note__tags" [tags]="tags()" />
+    }
     <!-- Moves the note's tile: its c2-masonry-item names this button in move-handle. -->
     <c2-icon-button
       slot="actions"

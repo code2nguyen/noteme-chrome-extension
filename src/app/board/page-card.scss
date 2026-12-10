@@ -55,3 +55,8 @@
   line-height: 1.5;
   color: var(--c2-theme--color-on-surface-variant);
 }
+
+// The page's tags, under its title: one row, the rest under "+N".
+.page-card__tags {
+  flex: none;
+}
