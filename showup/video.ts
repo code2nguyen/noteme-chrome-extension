@@ -12,7 +12,7 @@
 // line: edit the words in SCENES and the video follows. A Premium or Enhanced voice (System Settings, Accessibility,
 // Spoken Content, Manage Voices) sounds far more natural than the default.
 
-import type { Locator, Page, Worker } from '@playwright/test';
+import type { BrowserContext, Locator, Page, Worker } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,7 +30,7 @@ interface Scene {
   /** Brings the scene on screen, before its line starts. */
   show: (page: Page, app: string) => Promise<void>;
   /** What happens on screen while the line is spoken. */
-  act?: (page: Page, worker: Worker) => Promise<void>;
+  act?: (page: Page, context: BrowserContext) => Promise<void>;
   /** How the scene comes in (an ffmpeg xfade transition); the first scene fades in from black. */
   enter?: string;
 }
@@ -90,7 +90,7 @@ const typeIn = (page: Page, text: string) => page.keyboard.type(text, { delay: 6
  * hands them over (its address-bar handler, chrome.omnibox.onInputEntered). A headless browser has no address bar to
  * film, so this is the one drawn element of the video.
  */
-async function addressBar(page: Page, worker: Worker, words: string): Promise<void> {
+async function addressBar(page: Page, context: BrowserContext, words: string): Promise<void> {
   await page.evaluate(() => {
     const bar = document.createElement('div');
     bar.id = 'showup-omnibox';
@@ -117,11 +117,20 @@ async function addressBar(page: Page, worker: Worker, words: string): Promise<vo
     await page.waitForTimeout(70);
   }
   await page.waitForTimeout(500);
+  const worker = await backgroundWorker(context);
   await worker.evaluate((text) => {
     const event = chrome.omnibox.onInputEntered as unknown as { dispatch(text: string, disposition: string): void };
     event.dispatch(text, 'currentTab');
   }, `+ ${words}`);
   await page.evaluate(() => document.getElementById('showup-omnibox')?.remove());
+}
+
+/**
+ * The extension's background worker, looked up when needed as the e2e tests do. Playwright stays attached to it, which
+ * keeps Chrome from stopping it while idle.
+ */
+async function backgroundWorker(context: BrowserContext): Promise<Worker> {
+  return context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 10_000 }));
 }
 
 const SCENES: Scene[] = [
@@ -143,8 +152,9 @@ const SCENES: Scene[] = [
     show: async () => {},
     act: async (page) => {
       await clickOn(page, page.locator('.home__glass-button', { hasText: 'Note' }));
-      await page.locator('ntm-note-card').first().waitFor();
-      await page.waitForTimeout(700);
+      // The new note takes the focus once its editor is up: typing waits for it, not for the demo's other notes.
+      await page.waitForFunction(() => document.activeElement?.localName === 'c2-notepad', null, { timeout: 15_000 });
+      await page.waitForTimeout(400);
       await typeIn(page, 'Book a table for Friday #family');
     },
   },
@@ -172,7 +182,7 @@ const SCENES: Scene[] = [
       await page.mouse.wheel(0, -3000);
       await ready(page, 'ntm-tag-row c2-chip', 300);
     },
-    act: (page, worker) => addressBar(page, worker, 'Call mum on Sunday'),
+    act: (page, context) => addressBar(page, context, 'Call mum on Sunday'),
   },
   {
     enter: 'fade',
@@ -333,7 +343,6 @@ await context.addInitScript(() =>
     );
   }),
 );
-const worker = context.serviceWorkers()[0];
 await page.reload();
 // Seconds into the recording, which began with the page.
 const clock = () => (Date.now() - opened) / 1000;
@@ -346,7 +355,7 @@ try {
   for (const [i, scene] of SCENES.entries()) {
     await scene.show(page, app);
     starts.push(clock());
-    await scene.act?.(page, worker);
+    await scene.act?.(page, context);
     // The scene holds while it blends in, for its line, and for a breath and the blend into the next one.
     const end = starts[i] + BLEND + lines[i].seconds + 0.4 + BLEND;
     await page.waitForTimeout(Math.max(0, (end - clock()) * 1000));
