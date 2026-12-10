@@ -1,7 +1,11 @@
 {
   "appName": {
+    "message": "Noteme – Notes & Productivity New Tab",
+    "description": "The extension's name in Chrome and the Chrome Web Store (75 characters at most)."
+  },
+  "appShortName": {
     "message": "Noteme",
-    "description": "The extension's name, the same in every language."
+    "description": "The extension's short name: the toolbar button's tooltip, and where Chrome has little room (12 characters at most). The same in every language."
   },
   "appDescription": {
     "message": "Replace new tab page with a personal note application",

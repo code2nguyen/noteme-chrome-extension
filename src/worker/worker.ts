@@ -243,7 +243,7 @@ async function clearAdded(): Promise<void> {
   await Promise.all([
     chrome.storage.session.remove(ADDED_KEY),
     chrome.action.setBadgeText({ text: '' }),
-    chrome.action.setTitle({ title: chrome.i18n.getMessage('appName') }),
+    chrome.action.setTitle({ title: chrome.i18n.getMessage('appShortName') }),
   ]);
 }
 

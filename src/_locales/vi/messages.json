@@ -1,7 +1,11 @@
 {
   "appName": {
+    "message": "Noteme – Ghi chú & năng suất trên tab mới",
+    "description": "The extension's name in Chrome and the Chrome Web Store (75 characters at most)."
+  },
+  "appShortName": {
     "message": "Noteme",
-    "description": "The extension's name, the same in every language."
+    "description": "The extension's short name: the toolbar button's tooltip, and where Chrome has little room (12 characters at most). The same in every language."
   },
   "appDescription": {
     "message": "Thay trang thẻ mới bằng một ứng dụng ghi chú cá nhân",

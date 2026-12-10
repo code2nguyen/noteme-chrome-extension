@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_appName__",
+  "short_name": "__MSG_appShortName__",
   "description": "__MSG_appDescription__",
   "default_locale": "en",
   "version": "3.0.7",
@@ -14,7 +15,7 @@
     "keyword": "nm"
   },
   "action": {
-    "default_title": "__MSG_appName__",
+    "default_title": "__MSG_appShortName__",
     "default_icon": {
       "16": "assets/icons/noteme-icon-16.png",
       "32": "assets/icons/noteme-icon-32.png"
