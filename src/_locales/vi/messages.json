@@ -8,7 +8,7 @@
     "description": "The extension's short name: the toolbar button's tooltip, and where Chrome has little room (12 characters at most). The same in every language."
   },
   "appDescription": {
-    "message": "Thay trang thẻ mới bằng một ứng dụng ghi chú cá nhân",
-    "description": "The extension's description in Chrome and the Chrome Web Store."
+    "message": "Biến mỗi tab mới thành không gian làm việc của bạn. Ghi chú, sắp xếp trang, quản lý việc cần làm, tạo bảng và sơ đồ, đặt lời nhắc.",
+    "description": "The extension's description in Chrome and the Chrome Web Store's short description (132 characters at most)."
   }
 }

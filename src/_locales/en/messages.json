@@ -8,7 +8,7 @@
     "description": "The extension's short name: the toolbar button's tooltip, and where Chrome has little room (12 characters at most). The same in every language."
   },
   "appDescription": {
-    "message": "Replace new tab page with a personal note application",
-    "description": "The extension's description in Chrome and the Chrome Web Store."
+    "message": "Turn every new tab into your workspace. Capture notes, organize pages, manage to-dos, create tables and diagrams, and set reminders.",
+    "description": "The extension's description in Chrome and the Chrome Web Store's short description (132 characters at most)."
   }
 }

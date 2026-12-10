@@ -8,7 +8,7 @@
     "description": "The extension's short name: the toolbar button's tooltip, and where Chrome has little room (12 characters at most). The same in every language."
   },
   "appDescription": {
-    "message": "Remplace la page Nouvel onglet par une application de notes personnelle",
-    "description": "The extension's description in Chrome and the Chrome Web Store."
+    "message": "Faites de chaque nouvel onglet votre espace : notez, organisez pages et tâches, créez tableaux et diagrammes, ajoutez des rappels.",
+    "description": "The extension's description in Chrome and the Chrome Web Store's short description (132 characters at most)."
   }
 }
