@@ -73,11 +73,11 @@ Turn on reminders to be notified before your plans start.
 
 PRIVATE BY DESIGN
 
-Your notes stay on your computer.
-
 No Noteme account required.
 
-Quick notes and to-do lists sync through your Chrome profile, on by default. Pages, flows and sheets stay on your device.
+Pages, flows and sheets stay on your computer.
+
+Quick notes and to-do lists sync through your Chrome profile, on by default, so they follow you to your other computers.
 
 Switch sync off at any time in Settings.
 
@@ -156,11 +156,11 @@ Activez les rappels pour être averti avant le début de vos plans.
 
 CONFIDENTIEL PAR NATURE
 
-Vos notes restent sur votre ordinateur.
-
 Aucun compte Noteme n'est nécessaire.
 
-Les notes rapides et les listes à faire se synchronisent avec votre profil Chrome, ce qui est activé par défaut. Les feuilles, les flux et les feuilles de calcul restent sur votre appareil.
+Les feuilles, les flux et les feuilles de calcul restent sur votre ordinateur.
+
+Les notes rapides et les listes à faire se synchronisent avec votre profil Chrome, ce qui est activé par défaut : elles vous suivent sur vos autres ordinateurs.
 
 Désactivez la synchronisation à tout moment dans les Réglages.
 
@@ -179,7 +179,7 @@ Rendez chaque nouvel onglet utile avec Noteme, votre espace personnel de notes e
 
 ## Tiếng Việt
 
-**Tên** (tối đa 75 ký tự): Noteme – Ghi chú & năng suất trên tab mới
+**Tên** (tối đa 75 ký tự): Noteme – Ghi chú & quản lý công việc trên tab mới
 
 **Mô tả ngắn** (tối đa 132 ký tự): Biến mỗi tab mới thành không gian làm việc của bạn. Ghi chú, sắp xếp trang, quản
 lý việc cần làm, tạo bảng và sơ đồ, đặt lời nhắc.
@@ -239,11 +239,11 @@ Bật lời nhắc để được báo trước khi kế hoạch bắt đầu.
 
 RIÊNG TƯ NGAY TỪ THIẾT KẾ
 
-Ghi chú của bạn được lưu trên máy tính của bạn.
-
 Không cần tài khoản Noteme.
 
-Ghi chú nhanh và danh sách việc cần làm được đồng bộ qua hồ sơ Chrome của bạn, được bật sẵn. Giấy, sơ đồ và bảng tính chỉ ở trên thiết bị của bạn.
+Giấy, sơ đồ và bảng tính chỉ được lưu trên máy tính của bạn.
+
+Ghi chú nhanh và danh sách việc cần làm được đồng bộ qua hồ sơ Chrome của bạn (được bật sẵn), nên chúng theo bạn sang các máy tính khác.
 
 Tắt đồng bộ bất cứ lúc nào trong phần Cài đặt.
 
