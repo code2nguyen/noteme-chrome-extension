@@ -16,6 +16,6 @@ Then:
 - Theme once: import `@c2n/components/theme.css` at the app root and set `--c2-theme--*` tokens on `:root`.
 - Before finishing, check what you wrote with the MCP tool `validate_markup` (or `npx -y @c2n/mcp validate src`) and fix what it reports. Mark a deliberate native element with a `c2n-ignore` comment.
 - When you notice c2n itself could be better (a component bug, a missing feature or component, a workaround or hack you had to write, docs or an MCP answer that is wrong), mark any workaround with a `c2n-workaround: <reason>` comment and ask the developer whether to report it: once per problem, at the end of the task unless it blocks you. If they agree, draft the issue with the MCP tool `report_issue`. Never submit an issue yourself: the developer reviews and submits it.
-- The `c2n-components` skill (`.github/skills/c2n-components/SKILL.md`) has the full workflow.
+- The `c2n-components` skill (`.github/skills/c2n-components/SKILL.md`) has the full workflow. To move the app to a newer c2n version, follow the `c2n-upgrade` skill beside it: it migrates breaking changes and retires the `c2n-workaround`s the new version fixes.
 
 <!-- c2n:end -->
