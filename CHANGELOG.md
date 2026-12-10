@@ -2,6 +2,29 @@
 
 Generated from the commit history by `npm run changelog`; do not edit by hand.
 
+## 3.0.6
+
+### New
+
+- Settings: a switch's row says what it does and flips it on a click; saves and syncs are said once to a screen reader
+- Omnibox: "nm + words" in the address bar adds them as a note, without leaving the page
+- Omnibox: the toolbar button's badge says a note was added from the address bar
+- Tags: hashtags tag a note, the board filters by tag and search reads #tags; a click on New makes a note
+
+### Fixes
+
+- Settings: a sync is said once it is over, and an old one never when Settings first opens
+- Page: "Saved" is said once the write went through; a Sync now is said when it ends, notes exchanged or not
+- Settings: a Sync now that ends before the stored status is read is still said
+- Omnibox: a note added from the address bar never drops another off the board, nor what was typed in it
+- Omnibox: the badge never sticks, and never keeps the notification from showing
+- Build: postinstall runs the local c2n-skill, never one fetched by npx
+- Tags: the tags filter keeps a note being written in or just made, and a gone tag no longer empties the board
+- Build: postinstall formats the c2n skill files it writes, so an install leaves the tree clean
+- Tags: a page or a flow with only tags is kept, typed tags follow the hashtag rules, and #2024 is searched as words
+- Tags: a stored tag is cut by characters too, and postinstall works from a Windows folder with a space
+- Omnibox: a note added from the address bar survives a sync pass and a closed tab, and takes a board note's paper
+
 ## 3.0.5
 
 ### New
