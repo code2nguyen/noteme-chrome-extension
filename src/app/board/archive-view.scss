@@ -183,34 +183,34 @@
   background: color-mix(in srgb, var(--c2-theme--color-surface) 80%, #f3ead0);
 }
 .archive__kind[data-paper='yellow'] {
-  --ntm-paper-hue: #f5d547;
+  --ntm-paper-hue: var(--ntm-paper-yellow-hue);
 }
 .archive__kind[data-paper='green'] {
-  --ntm-paper-hue: #bddcb2;
+  --ntm-paper-hue: var(--ntm-paper-green-hue);
 }
 .archive__kind[data-paper='blue'] {
-  --ntm-paper-hue: #b8ceee;
+  --ntm-paper-hue: var(--ntm-paper-blue-hue);
 }
 .archive__kind[data-paper='pink'] {
-  --ntm-paper-hue: #f4b8c3;
+  --ntm-paper-hue: var(--ntm-paper-pink-hue);
 }
 .archive__kind[data-paper='orange'] {
-  --ntm-paper-hue: #ffbd7c;
+  --ntm-paper-hue: var(--ntm-paper-orange-hue);
 }
 .archive__kind[data-paper='violet'] {
-  --ntm-paper-hue: #c8b3fb;
+  --ntm-paper-hue: var(--ntm-paper-violet-hue);
 }
 .archive__kind[data-paper='red'] {
-  --ntm-paper-hue: #f5abab;
+  --ntm-paper-hue: var(--ntm-paper-red-hue);
 }
 .archive__kind[data-paper='teal'] {
-  --ntm-paper-hue: #83d6c6;
+  --ntm-paper-hue: var(--ntm-paper-teal-hue);
 }
 .archive__kind[data-paper='mint'] {
-  --ntm-paper-hue: #a5e8c9;
+  --ntm-paper-hue: var(--ntm-paper-mint-hue);
 }
 .archive__kind[data-paper='lavender'] {
-  --ntm-paper-hue: #d5c3f6;
+  --ntm-paper-hue: var(--ntm-paper-lavender-hue);
 }
 
 .archive__kind[data-paper='night'] {

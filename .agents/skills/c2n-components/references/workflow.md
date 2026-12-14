@@ -4,7 +4,7 @@ Build screens from `@c2n/*` web components with as little code as possible: **th
 
 ## 1. Detect the project
 
-The workflow expects a JavaScript project and Node.js 20 or newer. Inspect the project's `package.json` with the available filesystem or shell tools. Identify installed `@c2n/*` packages, the framework and the package manager (the `packageManager` field, else the lockfile; in a workspace it sits at the workspace root) before changing dependencies or source files.
+The workflow expects a JavaScript project and Node.js 22.22.2 or newer, or 24.15 or newer. Inspect the project's `package.json` with the available filesystem or shell tools. Identify installed `@c2n/*` packages, the framework and the package manager (the `packageManager` field, else the lockfile; in a workspace it sits at the workspace root) before changing dependencies or source files.
 
 Then look for what already exists before adding anything:
 
@@ -67,7 +67,7 @@ Read `references/variant-components.md` (`get_workflow_guide` `variant-component
 | The element appears once, default look is fine                                    | plain tag                                                                                                                           |
 | Same look repeats, markup is otherwise plain                                      | **CSS-class variant**: a class that sets `--c2-<component>__…` variables (in the app's variants stylesheet)                         |
 | Same look **and** the same attributes / slots / accessible name repeat            | **wrapper component** in your framework (Astro/React/Vue/Lit) that renders the c2 element                                           |
-| The variant must be its own tag (used from strings, other Lit templates, shipped) | **Lit subclass**: `class X extends Button { static override styles = [Button.styles, css\`:host{…}\`] }`, defined as `app-*`        |
+| The variant must be its own tag (used from strings, other Lit templates, shipped) | **Lit subclass**: ``class X extends Button { static override styles = [Button.styles, css`:host{…}`] }``, defined as `app-*`        |
 | Several c2 components plus some logic repeat                                      | **composed component**: children's variables set on `:host`/a class, attributes forwarded, events re-emitted                        |
 | No c2 component fits (kbd hint, count pill, …)                                    | app-level component styled with the same `--c2-theme--*` tokens; avoid patching installed `@c2n/*` packages for app-local behaviour |
 

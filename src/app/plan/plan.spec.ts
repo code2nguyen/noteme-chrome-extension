@@ -58,6 +58,16 @@ describe('plans', () => {
     ]);
   });
 
+  it('keeps an earlier repeat end date as a bounded series with no occurrences', () => {
+    const [series] = parsePlans({
+      items: [
+        { id: 'bounded', title: 'Bounded', date: '2026-10-15', repeat: { frequency: 'weekly', until: '2026-10-01' } },
+      ],
+    });
+    expect(series.repeat?.until).toBe('2026-10-01');
+    expect(expandPlans([series], '2026-10-15', '2026-11-15')).toEqual([]);
+  });
+
   it('accepts only real days and two-digit times up to 24:00', () => {
     expect(isValidDay('2026-10-15')).toBe(true);
     expect(isValidDay('2028-02-29')).toBe(true);

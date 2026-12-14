@@ -26,6 +26,14 @@ import { PlanService } from '../plan/plan.service';
 import { formatTime } from '../settings/settings';
 import { SettingsService } from '../settings/settings.service';
 
+export function formatAgendaTime(time: string, day: string, clock: '12h' | '24h', locale: string): string {
+  if (time === '24:00') return time;
+  const date = fromIsoDay(day);
+  const [hours, minutes] = time.split(':').map(Number);
+  date.setHours(hours, minutes);
+  return formatTime(date, clock, locale);
+}
+
 /** A quick view of today's events in the board header. */
 @Component({
   selector: 'ntm-today-agenda',
@@ -108,17 +116,12 @@ export class TodayAgenda {
 
   time(item: PlanItem): string {
     if (!item.start) return this.t('board.today.allDay');
-    const formatted = (time: string) => {
-      const date = fromIsoDay(item.date);
-      const [hours, minutes] = time.split(':').map(Number);
-      date.setHours(hours, minutes);
-      return formatTime(date, this.clock(), this.i18n.locale());
-    };
+    const formatted = (time: string) => formatAgendaTime(time, item.date, this.clock(), this.i18n.locale());
     return item.end ? `${formatted(item.start)}–${formatted(item.end)}` : formatted(item.start);
   }
 
   onQuickAddKey(event: KeyboardEvent): void {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
       event.stopPropagation();
       this.quickAdd();

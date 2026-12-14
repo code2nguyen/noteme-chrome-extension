@@ -29,6 +29,16 @@
 // its own look. The page itself sits on --ntm-canvas, a step darker than the surface of notes, cards and fields, so
 // they stand out from it in both themes.
 :root {
+  --ntm-paper-yellow-hue: #f5d547;
+  --ntm-paper-green-hue: #bddcb2;
+  --ntm-paper-blue-hue: #b8ceee;
+  --ntm-paper-pink-hue: #f4b8c3;
+  --ntm-paper-orange-hue: #ffbd7c;
+  --ntm-paper-violet-hue: #c8b3fb;
+  --ntm-paper-red-hue: #f5abab;
+  --ntm-paper-teal-hue: #83d6c6;
+  --ntm-paper-mint-hue: #a5e8c9;
+  --ntm-paper-lavender-hue: #d5c3f6;
   // Two colours. The theme's accent is a deep teal: selected states, focus rings, links, the pins, the flow and the
   // plan (4.6:1 on the canvas, white text 5.8:1 on it). The brick red is kept for the main actions (New, Restore,
   // Save), which take it through .ntm-action (4.5:1 on the canvas, white text 5.6:1 on it).

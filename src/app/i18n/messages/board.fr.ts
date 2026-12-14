@@ -5,6 +5,7 @@ export const boardFr: Translation<typeof boardEn> = {
   'board.home': 'Accueil',
   'board.views': 'Notes ou archives',
   'board.plan': 'Agenda',
+  'board.today.empty': 'Rien de prévu. Ajoutez votre premier événement ci-dessous.',
   'board.todayPlans': 'Programme du jour',
   'board.today.next': 'À suivre',
   'board.today.now': 'En cours',

@@ -4,29 +4,27 @@
       <c2-phosphor-calendar-dots slot="prefix-icon" weight="bold"></c2-phosphor-calendar-dots>
       {{ t('board.plan') }}
     </c2-link-button>
-    @if (items().length > 0) {
-      <c2-button
-        class="today-trigger"
-        commandfor="today-agenda"
-        command="toggle-popover"
-        aria-haspopup="dialog"
-        [attr.aria-expanded]="open()"
-        [attr.aria-label]="t('board.todayPlans') + ': ' + items().length"
-      >
-        {{ t('board.todayPlans') }}
-        <c2-badge slot="suffix-icon" class="today-trigger__count" [count]="items().length"></c2-badge>
-      </c2-button>
-    }
+    <c2-button
+      class="today-trigger"
+      commandfor="today-agenda"
+      command="toggle-popover"
+      aria-haspopup="dialog"
+      [attr.aria-expanded]="open()"
+      [attr.aria-label]="t('board.todayPlans') + ': ' + items().length"
+    >
+      {{ t('board.todayPlans') }}
+      <c2-badge slot="suffix-icon" class="today-trigger__count" [count]="items().length"></c2-badge>
+    </c2-button>
   </c2-button-group>
 </div>
-@if (items().length > 0) {
-  <c2-overlay id="today-agenda" placement="bottom-end" free-width (toggle)="open.set($any($event).newState === 'open')">
-    <section class="today-agenda" role="dialog" [attr.aria-label]="t('board.todayPlans')">
-      <div class="today-agenda__header">
-        <strong>{{ t('board.todayPlans') }}</strong>
-        <span>{{ todayLabel() }}</span>
-      </div>
-      <div class="today-agenda__list">
+<c2-overlay id="today-agenda" placement="bottom-end" free-width (toggle)="open.set($any($event).newState === 'open')">
+  <section class="today-agenda" role="dialog" [attr.aria-label]="t('board.todayPlans')">
+    <div class="today-agenda__header">
+      <strong>{{ t('board.todayPlans') }}</strong>
+      <span>{{ todayLabel() }}</span>
+    </div>
+    <div class="today-agenda__list">
+      @if (items().length > 0) {
         <c2-timeline
           class="today-agenda__timeline"
           [class.today-agenda__timeline--12h]="clock() === '12h'"
@@ -55,23 +53,25 @@
             </c2-timeline-item>
           }
         </c2-timeline>
-      </div>
-      <div class="today-agenda__quick-add">
-        <c2-text-field
-          #todayField
-          class="today-agenda__field"
-          [attr.aria-label]="t('board.today.add')"
-          [attr.placeholder]="t('board.today.placeholder')"
-          [error]="addError()"
-          [attr.error-text]="t('board.today.addError')"
-          (input)="addError.set(false)"
-          (keydown)="onQuickAddKey($event)"
-        ></c2-text-field>
-        <c2-button class="today-agenda__add" (click)="quickAdd()">
-          <c2-feather-plus slot="prefix-icon"></c2-feather-plus>
-          {{ t('board.today.add') }}
-        </c2-button>
-      </div>
-    </section>
-  </c2-overlay>
-}
+      } @else {
+        <p class="today-agenda__empty">{{ t('board.today.empty') }}</p>
+      }
+    </div>
+    <div class="today-agenda__quick-add">
+      <c2-text-field
+        #todayField
+        class="today-agenda__field"
+        [attr.aria-label]="t('board.today.add')"
+        [attr.placeholder]="t('board.today.placeholder')"
+        [error]="addError()"
+        [attr.error-text]="t('board.today.addError')"
+        (input)="addError.set(false)"
+        (keydown)="onQuickAddKey($event)"
+      ></c2-text-field>
+      <c2-button class="today-agenda__add" (click)="quickAdd()">
+        <c2-feather-plus slot="prefix-icon"></c2-feather-plus>
+        {{ t('board.today.add') }}
+      </c2-button>
+    </div>
+  </section>
+</c2-overlay>

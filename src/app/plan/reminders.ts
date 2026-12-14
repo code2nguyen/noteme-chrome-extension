@@ -87,7 +87,9 @@ export function upcomingReminders(
   const today = isoDay(new Date(now));
   return items
     .flatMap((item): Reminder[] => {
-      const last = item.date > addDays(today, 62) ? item.date : addDays(today, 62);
+      const horizon = addDays(today, 62);
+      const last =
+        item.date > horizon ? (item.repeat?.frequency === 'weekly' ? addDays(item.date, 6) : item.date) : horizon;
       const next = expandPlans([item], addDays(today, -1), last).find((occurrence) => {
         const minutes = reminderLead(occurrence, lead);
         if (minutes === null) return false;

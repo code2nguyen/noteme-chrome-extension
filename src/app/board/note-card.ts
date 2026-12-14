@@ -16,7 +16,7 @@ import type { MenuSelectEventDetail } from '@c2n/components/menu';
 import type { Notepad, NotepadPaperChangeEventDetail } from '@c2n/components/notepad';
 import { filter } from 'rxjs/operators';
 
-import { colorIndexFor, paperColorFor } from '../note-config';
+import { colorIndexFor, notePaperFor } from '../note-config';
 import { getCurrentDate } from '../services/utils';
 import { I18n } from '../i18n/i18n.service';
 import { ImageStore } from '../services/image-store';
@@ -69,12 +69,11 @@ export class NoteCard {
   readonly tearing = signal(false);
 
   private readonly itemId = computed(() => this.item().id);
-  readonly paperColor = computed(() => paperColorFor(this.item().colorIndex));
-  readonly pad = computed(() => (this.item().properties['pad'] as string | undefined) ?? 'notebook');
-  readonly paper = computed(
-    () => (this.item().properties['paper'] as string | undefined) ?? (this.pad() === 'memo' ? 'blank' : 'lined'),
-  );
-  readonly paperIcon = computed(() => (this.item().properties['paperIcon'] as string | undefined) ?? '📄');
+  readonly paperSettings = computed(() => notePaperFor(this.item()));
+  readonly paperColor = computed(() => this.paperSettings().paperColor);
+  readonly pad = computed(() => this.paperSettings().pad);
+  readonly paper = computed(() => this.paperSettings().paper);
+  readonly paperIcon = computed(() => this.paperSettings().paperIcon);
   /**
    * A sticky note leans by 1–1.5deg either way, the same each time for a note (picked from its id), and less than the
    * notepad's own 1–4deg, which would not fit its tile. Other pads stand straight.
@@ -162,7 +161,7 @@ export class NoteCard {
     });
   }
 
-  /** The paper picker sets pad, ruling and colour together; the colour keeps living in `colorIndex` as in 2.x. */
+  /** The paper picker sets pad, ruling and colour together; extended colours are stored by name for old sync clients. */
   onPaperChange(event: Event): void {
     const { pad, paper, paperColor, paperIcon } = (event as CustomEvent<NotepadPaperChangeEventDetail>).detail;
     const item = this.item();
@@ -175,6 +174,7 @@ export class NoteCard {
         pad,
         paper,
         ...(paperIcon !== undefined ? { paperIcon } : {}),
+        paperColor,
         paperModifiedDate: getCurrentDate(),
       },
     });

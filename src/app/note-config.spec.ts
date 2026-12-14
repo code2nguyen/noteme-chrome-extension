@@ -18,7 +18,8 @@ describe('latestNotePaper', () => {
     expect(paperColorFor(6)).toBe('default');
     expect(paperColorFor(7)).toBe('yellow');
     for (const color of ['orange', 'violet', 'red', 'teal', 'mint', 'lavender']) {
-      expect(paperColorFor(colorIndexFor(color))).toBe(color);
+      expect(colorIndexFor(color)).toBe(0);
+      expect(paperColorFor(colorIndexFor(color), color)).toBe(color);
     }
   });
 

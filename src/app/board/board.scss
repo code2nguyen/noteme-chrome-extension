@@ -351,15 +351,18 @@
 
   .navbar__views,
   .navbar__search,
+  ntm-today-agenda,
   .navbar__tags,
   .navbar__older,
+  .navbar__new,
   .navbar__settings {
     order: 2;
   }
 
   .navbar__search {
     flex: 1 1 0;
-    min-width: 0;
+    min-width: 150px;
+    flex-basis: 150px;
   }
 
   .navbar__search-key {

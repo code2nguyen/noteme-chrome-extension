@@ -22,7 +22,10 @@ const NEW_COLOR_INDEX_BASE = 100;
 export const DEFAULT_EXTENSION_ID = ExtensionId.TextNote;
 
 /** 2.x notes stored an index into a 13 colour palette; keep their original six-colour mapping. */
-export function paperColorFor(colorIndex: number | undefined): PaperColor {
+export function paperColorFor(colorIndex: number | undefined, savedColor?: unknown): PaperColor {
+  if (typeof savedColor === 'string' && PAPER_COLORS.includes(savedColor as PaperColor)) {
+    return savedColor as PaperColor;
+  }
   const index = Number.isInteger(colorIndex) ? Math.abs(colorIndex as number) : 0;
   if (index >= NEW_COLOR_INDEX_BASE && index < NEW_COLOR_INDEX_BASE + PAPER_COLORS.length - NBR_COLORS) {
     return PAPER_COLORS[NBR_COLORS + index - NEW_COLOR_INDEX_BASE];
@@ -30,9 +33,22 @@ export function paperColorFor(colorIndex: number | undefined): PaperColor {
   return PAPER_COLORS[index % NBR_COLORS];
 }
 
+/** Keep `colorIndex` in the legacy six-colour range for builds that do not know the extended palette. */
 export function colorIndexFor(color: string): number {
   const index = PAPER_COLORS.indexOf(color as PaperColor);
-  return index < NBR_COLORS ? Math.max(index, 0) : NEW_COLOR_INDEX_BASE + index - NBR_COLORS;
+  return index >= 0 && index < NBR_COLORS ? index : 0;
+}
+
+/** One source for a note's stored paper settings and the defaults used in each preview. */
+export function notePaperFor(item: Pick<ArtBoardItem, 'colorIndex' | 'properties'>) {
+  const { properties } = item;
+  const pad = (properties['pad'] as string | undefined) ?? 'notebook';
+  return {
+    pad,
+    paper: (properties['paper'] as string | undefined) ?? (pad === 'memo' ? 'blank' : 'lined'),
+    paperIcon: (properties['paperIcon'] as string | undefined) ?? '📄',
+    paperColor: paperColorFor(item.colorIndex, properties['paperColor']),
+  };
 }
 
 type DefaultNoteProperties = Pick<ArtBoardItem, 'extensionId' | 'colorIndex' | 'gridPosition' | 'properties'>;
@@ -99,7 +115,7 @@ export const noteDefaultProperties: Record<ExtensionId, DefaultNoteProperties> =
 
 /** What a note's paper is made of: its colour, and the pad and ruling picked in the paper picker. */
 export type NotePaper = Pick<ArtBoardItem, 'colorIndex'> & {
-  properties: { pad?: unknown; paper?: unknown; paperIcon?: unknown };
+  properties: { pad?: unknown; paper?: unknown; paperIcon?: unknown; paperColor?: unknown };
 };
 
 /**
@@ -121,6 +137,11 @@ export function latestNotePaper(notes: readonly ArtBoardItem[]): NotePaper | und
   const { colorIndex, properties } = latest.note;
   return {
     colorIndex,
-    properties: { pad: properties['pad'], paper: properties['paper'], paperIcon: properties['paperIcon'] },
+    properties: {
+      pad: properties['pad'],
+      paper: properties['paper'],
+      paperIcon: properties['paperIcon'],
+      ...(properties['paperColor'] !== undefined ? { paperColor: properties['paperColor'] } : {}),
+    },
   };
 }

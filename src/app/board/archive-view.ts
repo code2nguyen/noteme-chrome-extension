@@ -21,7 +21,7 @@ import { I18n } from '../i18n/i18n.service';
 import { ImageStore } from '../services/image-store';
 import { kindKey } from '../i18n/kinds';
 import type { MessageKey } from '../i18n/messages';
-import { paperColorFor } from '../note-config';
+import { notePaperFor } from '../note-config';
 import { FULL_SCREEN } from '../services/search-results';
 import { ArtBoardItem, ItemData } from '../store/models';
 import { NotePreview } from './note-preview';
@@ -301,8 +301,12 @@ export class ArchiveView {
     });
   }
 
+  notePaper(item: ArtBoardItem) {
+    return notePaperFor(item);
+  }
+
   paperColor(item: ArtBoardItem): string {
-    return paperColorFor(item.colorIndex);
+    return this.notePaper(item).paperColor;
   }
 
   /** A note's markdown, for its paper in the preview. */

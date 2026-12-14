@@ -138,7 +138,7 @@ export const viewsEn = {
   'plan.what': 'What',
   'plan.from': 'From',
   'plan.to': 'To',
-  'plan.color': 'Color',
+  'plan.color': 'Colour',
   'plan.color.default': 'Default blue',
   'plan.color.blue': 'Blue',
   'plan.color.teal': 'Teal',

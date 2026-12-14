@@ -5,6 +5,7 @@ export const boardVi: Translation<typeof boardEn> = {
   'board.home': 'Trang chủ',
   'board.views': 'Ghi chú hoặc lưu trữ',
   'board.plan': 'Kế hoạch',
+  'board.today.empty': 'Chưa có kế hoạch. Thêm sự kiện đầu tiên bên dưới.',
   'board.todayPlans': 'Kế hoạch hôm nay',
   'board.today.next': 'Tiếp theo',
   'board.today.now': 'Đang diễn ra',

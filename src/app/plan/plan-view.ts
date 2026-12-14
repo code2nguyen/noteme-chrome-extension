@@ -314,10 +314,17 @@ export class PlanViewComponent {
   }
 
   onRepeatUntil(event: Event): void {
-    const until = (event.target as DateInput).value;
-    this.draft.update((draft) =>
-      draft?.repeat ? { ...draft, repeat: { ...draft.repeat, until: isValidDay(until) ? until : undefined } } : draft,
-    );
+    const input = event.target as DateInput;
+    const until = input.value;
+    this.draft.update((draft) => {
+      if (!draft?.repeat) return draft;
+      if (!until) return { ...draft, repeat: { ...draft.repeat, until: undefined } };
+      if (!isValidDay(until) || until < draft.date) {
+        input.value = draft.repeat.until ?? '';
+        return draft;
+      }
+      return { ...draft, repeat: { ...draft.repeat, until } };
+    });
   }
 
   onAlertChange(event: Event): void {

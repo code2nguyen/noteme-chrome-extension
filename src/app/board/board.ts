@@ -26,7 +26,7 @@ import { distinctUntilChanged, filter, map, startWith, switchMap, take } from 'r
 
 import './board-elements';
 import { ExtensionId } from '../extension-id';
-import { latestNotePaper, noteDefaultProperties, paperColorFor } from '../note-config';
+import { latestNotePaper, noteDefaultProperties, notePaperFor } from '../note-config';
 import { DataService } from '../services/data.service';
 import { DeviceSyncService } from '../services/device-sync.service';
 import { FULL_SCREEN, SearchSuggestion, searchShortcut, searchSuggestions } from '../services/search-results';
@@ -746,7 +746,7 @@ export class Board {
     const paper = kind === ExtensionId.TextNote ? latestNotePaper(this.boardItems()) : undefined;
     if (paper) {
       defaults.colorIndex = paper.colorIndex;
-      for (const key of ['pad', 'paper', 'paperIcon'] as const) {
+      for (const key of ['pad', 'paper', 'paperIcon', 'paperColor'] as const) {
         if (paper.properties[key] !== undefined) {
           defaults.properties[key] = paper.properties[key];
         }
@@ -948,8 +948,12 @@ export class Board {
     });
   }
 
+  notePaper(item: ArtBoardItem) {
+    return notePaperFor(item);
+  }
+
   paperColor(item: ArtBoardItem): string {
-    return paperColorFor(item.colorIndex);
+    return this.notePaper(item).paperColor;
   }
 
   /** A note's markdown, for the sheet to show it on its paper. */

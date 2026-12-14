@@ -28,7 +28,7 @@ Without the MCP server, `references/workflow.md` (§2, "Without the MCP server")
 - Restyle a component only through its `--c2-<component>__<part>--<property>` variables, on a class or the element. No `border`, `padding`, `background`, `color` or size rules on a `c2-*` host; `::part()` only where `get_component` documents one.
 - Import each component through its entry (`@c2n/components/<name>`), not the whole library; install packages with the project's own package manager.
 - Name variants and app components with the app's prefix (`app-*`), never `c2-*`.
-- Before a `c2n-workaround` comment or a c2n bug report, reproduce the problem against the real element; ask the developer before reporting, and never submit an issue yourself.
+- Before a `c2n-workaround` comment or a c2n bug report, reproduce the problem against the real element; ask the developer before reporting, and only submit an issue when the developer explicitly asks you to create it.
 
 ## References
 

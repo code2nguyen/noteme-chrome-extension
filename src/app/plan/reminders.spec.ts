@@ -122,6 +122,17 @@ describe('series and event alert choices', () => {
     expect(reminderPlan('plan:class@2026-11-27', [skipped])).toBeUndefined();
   });
 
+  it('looks past the normal horizon for the next selected weekday of a distant weekly series', () => {
+    const distant: PlanItem = {
+      ...series,
+      date: '2027-01-30',
+      repeat: { frequency: 'weekly', weekdays: [1] },
+    };
+    expect(upcomingReminders([distant], 5, at(2026, 11, 20, 19, 1))).toEqual([
+      { name: 'plan:class@2027-02-01', when: at(2027, 2, 1, 18, 55) },
+    ]);
+  });
+
   it('schedules the next chosen weekday when a weekly series uses several days', () => {
     const weekdays: PlanItem = {
       ...series,

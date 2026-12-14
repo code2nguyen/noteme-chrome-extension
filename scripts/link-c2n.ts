@@ -5,7 +5,7 @@
 //   node scripts/link-c2n.ts --unlink    -> back to the published packages (npm install)
 //
 // C2N_REPO overrides where the checkout is. Build it there before linking, and again after component changes:
-//   pnpm run build && pnpm run build:tools
+//   pnpm exec turbo run build --filter=@c2n/<name> && pnpm run build:tools
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, rmSync, symlinkSync } from 'node:fs';
@@ -47,15 +47,15 @@ if (process.argv.includes('--unlink')) {
       ? existsSync(resolve(repo, path, 'bin/install.js')) &&
         existsSync(resolve(repo, path, 'skills/c2n-components/SKILL.md'))
       : existsSync(resolve(repo, path, 'dist'));
-  const optional = new Set(['mcp']);
+  const optional = new Set(['mcp', 'skill']);
   const unbuilt = Object.entries(links).filter(([name, path]) => !optional.has(name) && !built(name, path));
   if (unbuilt.length > 0) {
     const paths = unbuilt.map(([, path]) => path).join(', ');
-    throw new Error(`No build in ${repo} for ${paths}: run npm run build -w <path> there first`);
+    throw new Error(`No build in ${repo} for ${paths}: run pnpm exec turbo run build --filter=@c2n/<name> there first`);
   }
   for (const [name, path] of Object.entries(links)) {
     if (!built(name, path)) {
-      console.log(`@c2n/${name} stays the published one: no build in ${path} (npm run build:tools in ${repo})`);
+      console.log(`@c2n/${name} stays the published one: no build in ${path} (pnpm run build:tools in ${repo})`);
       continue;
     }
     const source = resolve(repo, path);

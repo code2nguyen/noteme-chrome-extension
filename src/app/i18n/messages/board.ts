@@ -3,6 +3,7 @@ export const boardEn = {
   'board.home': 'Home',
   'board.views': 'Notes or archive',
   'board.plan': 'Plan',
+  'board.today.empty': 'Nothing planned yet. Add your first event below.',
   'board.todayPlans': 'Today’s plans',
   'board.today.next': 'Next',
   'board.today.now': 'Now',

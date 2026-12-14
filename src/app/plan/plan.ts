@@ -121,9 +121,7 @@ export function parsePlans(raw: unknown): PlanItem[] {
         ? {
             frequency,
             ...(frequency === 'weekly' && weekdays.length ? { weekdays } : {}),
-            ...(isValidDay(item.repeat?.until ?? '') && item.repeat!.until! >= item.date!
-              ? { until: item.repeat!.until }
-              : {}),
+            ...(isValidDay(item.repeat?.until ?? '') ? { until: item.repeat!.until } : {}),
             ...(Array.isArray(item.repeat?.skipped)
               ? { skipped: [...new Set(item.repeat.skipped.filter((day) => isValidDay(day)))].sort() }
               : {}),

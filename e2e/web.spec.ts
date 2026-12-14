@@ -2066,7 +2066,7 @@ test.describe('plan', () => {
       await select.click();
       await select.locator(`c2-list-item[value="${value}"]`).click();
     };
-    await choose('Color', 'coral');
+    await choose('Colour', 'coral');
     await choose('Repeat', 'weekly');
     await dialog(page).locator('c2-date-input input').fill('2026-10-29');
     await choose('Alert', '5');
@@ -2166,6 +2166,24 @@ test.describe('plan', () => {
     await page.locator('.plan-bar__back').click();
     await page.locator('ntm-board ntm-today-agenda c2-link-button.plan-actions__link').click();
     await expect(page).toHaveURL(/#\/plan/);
+  });
+
+  test('Today’s plans can add the first event from an empty day', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(2026, 11, 14, 9, 0));
+    await page.evaluate(() => localStorage.setItem('noteme-dev:PLAN__ITEMS', JSON.stringify({ items: [] })));
+    await page.goto('/#/main-board');
+    const overlay = page.locator('ntm-today-agenda c2-overlay#today-agenda');
+    const button = page.locator('ntm-today-agenda c2-button.today-trigger');
+    await expect(button).toContainText('Today’s plans');
+    await expect(button.locator('c2-badge')).toHaveJSProperty('count', 0);
+    await button.click();
+    await expect(overlay).toHaveJSProperty('open', true);
+    await expect(overlay.locator('.today-agenda__empty')).toBeVisible();
+    const field = overlay.locator('c2-text-field input');
+    await field.fill('10:30 Dentist');
+    await field.press('Enter');
+    await expect(overlay.locator('c2-timeline-item')).toHaveCount(1);
+    await expect(overlay.locator('c2-timeline-item')).toHaveAttribute('timestamp', '10:30–11:30');
   });
 
   test('Today’s plans lists the day’s events in time order without leaving the board', async ({ page }) => {
