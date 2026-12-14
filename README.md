@@ -138,6 +138,16 @@ The Playwright suites (`e2e/`) write screenshots of every verified state to `tes
 
 Load the extension: `chrome://extensions` → Developer mode → **Load unpacked** → `dist/noteme-chrome-extension`.
 
+### Demo, store images and video
+
+`showup/` holds what Noteme shows of itself: the demo data, the store listing's texts and the scripts that make the
+store images and the video, into `showup/result/<date>/`. See `showup/README.md`, or ask Claude Code for the
+`showup` (images) or `showup-video` (narrated video) skill.
+
+- `npm run showup:demo` opens Chromium with the extension and the demo, in a profile of its own.
+- `npm run showup` makes the store screenshots and promo tiles.
+- `npm run showup:video` makes the narrated video for YouTube (macOS and ffmpeg).
+
 ### Local c2n components
 
 To try changes to the c2n components before they are published, link a checkout of the web-components repo next to

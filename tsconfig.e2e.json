@@ -2,7 +2,9 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
+    // showup/ is run by Node as it is: its files import each other with their extension.
+    "allowImportingTsExtensions": true,
     "types": ["chrome", "node"]
   },
-  "include": ["e2e/**/*.ts", "scripts/**/*.ts", "playwright.config.ts"]
+  "include": ["e2e/**/*.ts", "scripts/**/*.ts", "showup/**/*.ts", "playwright.config.ts"]
 }
