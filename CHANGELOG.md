@@ -2,6 +2,17 @@
 
 Generated from the commit history by `npm run changelog`; do not edit by hand.
 
+## 3.0.9
+
+### New
+
+- Refine notes and planning with c2n 1.0.38
+
+### Fixes
+
+- Showup: address PR review findings
+- Noteme: address plan and note review findings
+
 ## 3.0.8
 
 ### New
