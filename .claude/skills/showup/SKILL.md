@@ -24,3 +24,7 @@ true of the app: check the README's Features before writing one.
 The listing's texts (name, short and long description, in English, French and Vietnamese) are in
 `showup/listing.md`. When a release changes what Noteme does, update it there with the images, and remind the user to
 paste the long description into the store dashboard by hand.
+
+For a listing-text-only request, edit `showup/listing.md`; update the `appDescription` locale messages when changing a
+short description. Check each claim against the README's Features and each permission against `src/manifest.json`.
+Report the copy that changed and remind the user to paste the long description into the store dashboard by hand.
