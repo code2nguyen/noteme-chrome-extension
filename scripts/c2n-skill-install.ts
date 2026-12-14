@@ -9,6 +9,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+// Release jobs version the checked-in files. Regenerating agent guidance during npm ci dirties the checkout and
+// makes `npm version` refuse to run, so the release workflow uses the reviewed copies already in Git.
+if (process.env['C2N_SKIP_SKILL_INSTALL'] === '1') {
+  console.log('c2n-skill: using the checked-in agent guidance for this release.');
+  process.exit(0);
+}
+
 const root = resolve(import.meta.dirname, '..');
 const bin = (name: string) =>
   resolve(root, 'node_modules', '.bin', process.platform === 'win32' ? `${name}.cmd` : name);
