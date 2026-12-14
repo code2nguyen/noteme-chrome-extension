@@ -38,25 +38,15 @@
 
 .navbar__views {
   flex: none;
+  --c2-button-group__segmented--padding: 1px;
   --c2-button__icon--size: 14px;
   --c2-button__container--gap: 6px;
 }
 
-.navbar__link {
-  padding: 6px 12px;
-  border-radius: 999px;
-  color: inherit;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  font-size: calc(15px * var(--ntm-text-scale));
-  --c2-feather-icon--size: 16px;
-
-  &:hover {
-    background: var(--c2-theme--color-surface-container);
-  }
+.navbar__views c2-button {
+  --c2-button__container--padding-left: 10px;
+  --c2-button__container--padding-right: 10px;
+  --c2-button__container--font-size: calc(14px * var(--ntm-text-scale));
 }
 
 .navbar__search {
@@ -74,6 +64,7 @@
   flex: none;
   max-width: 260px;
   --c2-button__container--height: 36px;
+  --c2-button__container--font-size: calc(14px * var(--ntm-text-scale));
   --c2-button__container--padding-left: 12px;
   --c2-button__container--padding-right: 10px;
   --c2-button__container--gap: 6px;
@@ -228,6 +219,8 @@
   flex: 1;
   // Shrinks with the header on a phone rather than pushing it past the screen.
   min-width: 0;
+  --c2-autocomplete--min-height: 36px;
+  --c2-autocomplete--font-size: calc(14px * var(--ntm-text-scale));
   --c2-autocomplete__panel--max-height: 40vh;
   // Dim, like the shortcut beside it: a hint, not text.
   --c2-autocomplete__placeholder--color: color-mix(in srgb, var(--c2-theme--color-on-surface) 55%, transparent);
@@ -259,6 +252,7 @@
 
 .navbar__new-button {
   --c2-button__container--border-radius: 999px;
+  --c2-button__container--font-size: calc(14px * var(--ntm-text-scale));
   --c2-button__icon--size: 16px;
 }
 
@@ -333,6 +327,11 @@
   --c2-masonry-item__actions--gap: 0px;
 }
 
+// Page and Flow titles share their first line with the tile actions.
+.board__tile--document {
+  --c2-masonry-item__controls--gap: 11px;
+}
+
 .board__tile-move {
   touch-action: none;
 }
@@ -351,13 +350,20 @@
   }
 
   .navbar__views,
-  .navbar__search {
+  .navbar__search,
+  .navbar__tags,
+  .navbar__older,
+  .navbar__settings {
     order: 2;
   }
 
   .navbar__search {
     flex: 1 1 0;
     min-width: 0;
+  }
+
+  .navbar__search-key {
+    display: none;
   }
 
   // The line break before the second row.
@@ -386,6 +392,7 @@
 .navbar__older {
   flex: none;
   --c2-button__container--height: 36px;
+  --c2-button__container--font-size: calc(14px * var(--ntm-text-scale));
   --c2-button__container--padding-left: 14px;
   --c2-button__container--padding-right: 10px;
   --c2-button__container--gap: 8px;

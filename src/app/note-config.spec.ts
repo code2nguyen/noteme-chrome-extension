@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ExtensionId } from './extension-id';
-import { latestNotePaper, noteDefaultProperties } from './note-config';
+import { colorIndexFor, latestNotePaper, noteDefaultProperties, paperColorFor } from './note-config';
 import { ArtBoardItem } from './store/models';
 
 const note = (id: string, colorIndex: number, properties: ArtBoardItem['properties'], kind = ExtensionId.TextNote) => ({
@@ -13,13 +13,25 @@ const note = (id: string, colorIndex: number, properties: ArtBoardItem['properti
 });
 
 describe('latestNotePaper', () => {
+  it('starts new notes as blank memos and preserves legacy paper colors', () => {
+    expect(noteDefaultProperties[ExtensionId.TextNote].properties).toEqual({ pad: 'memo', paper: 'blank' });
+    expect(paperColorFor(6)).toBe('default');
+    expect(paperColorFor(7)).toBe('yellow');
+    for (const color of ['orange', 'violet', 'red', 'teal', 'mint', 'lavender']) {
+      expect(paperColorFor(colorIndexFor(color))).toBe(color);
+    }
+  });
+
   it('copies the paper of the note whose paper was changed last', () => {
     const notes = [
       note('a', 1, { pad: 'sticky', paper: 'lined', paperModifiedDate: '2026-10-01T10:00:00.000Z' }),
-      note('b', 3, { pad: 'legal', paper: 'grid', paperModifiedDate: '2026-10-05T10:00:00.000Z' }),
+      note('b', 3, { pad: 'memo', paper: 'blank', paperIcon: '💡', paperModifiedDate: '2026-10-05T10:00:00.000Z' }),
       note('c', 4, {}),
     ];
-    expect(latestNotePaper(notes)).toEqual({ colorIndex: 3, properties: { pad: 'legal', paper: 'grid' } });
+    expect(latestNotePaper(notes)).toEqual({
+      colorIndex: 3,
+      properties: { pad: 'memo', paper: 'blank', paperIcon: '💡' },
+    });
   });
 
   it('ignores pages and flows, and has nothing until a note has had its paper changed', () => {

@@ -210,6 +210,8 @@ test('a page is written full screen, with markdown and code, and shows as a card
   await page.locator('.page-bar__back').click();
   const pageCard = page.locator('ntm-page-card');
   await expect(pageCard.locator('.page-card__title')).toHaveText('Setting up the new laptop');
+  await expect(pageCard.locator('.page-card__kind')).toHaveAttribute('aria-label', 'Paper');
+  await expect(pageCard.locator('c2-relative-time')).toHaveCount(0);
   await expect(pageCard.locator('.page-card__excerpt')).toContainText('Install · Back up the old laptop');
   await shot(page, '05-board-with-page');
   await pageCard.click();
@@ -691,6 +693,218 @@ test('changing the paper colour is saved on the note', async ({ page }) => {
   await openBoard(page);
   await expect(card(page).locator('c2-notepad')).toHaveAttribute('paper-color', 'pink');
   await expect(card(page).locator('c2-notepad')).toHaveAttribute('pad', 'legal');
+});
+
+test('a new memo keeps its title, icon and expanded paper color after reload', async ({ page }) => {
+  await openBoard(page);
+  const note = await newNote(page);
+  const notepad = note.locator('c2-notepad');
+  await expect(notepad).toHaveAttribute('pad', 'memo');
+  await expect(notepad).toHaveAttribute('paper', 'blank');
+  await page.keyboard.type('# Project ideas');
+  await expect(notepad.locator('h1')).toHaveText('Project ideas');
+  await notepad.getByRole('button', { name: /paper/i }).first().click();
+  await notepad.getByRole('radio', { name: 'Mint' }).click();
+  await expect(notepad).toHaveAttribute('paper-color', 'mint');
+  await page.keyboard.press('Escape');
+  await shot(page, 'memo-mint-corners');
+  await notepad.getByRole('button', { name: /paper/i }).first().click();
+  await notepad.getByRole('radio', { name: 'Violet' }).click();
+  await notepad.getByRole('radio', { name: '💡' }).click();
+  await expect(notepad).toHaveAttribute('paper-color', 'violet');
+  await expect(notepad).toHaveAttribute('paper-icon', '💡');
+  await shot(page, 'memo-note');
+  await page.keyboard.press('Escape');
+  const radii = await notepad.evaluate((element) => ({
+    sheet: getComputedStyle(element.shadowRoot!.querySelector('[part="sheet"]')!).borderRadius,
+    body: getComputedStyle(element.parentElement!).borderRadius,
+  }));
+  expect(radii.sheet).toBe(radii.body);
+  await shot(page, 'memo-corners');
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Object.entries(localStorage)
+          .filter(([key]) => key.startsWith('noteme-dev:ITEM_DATA__'))
+          .map(([, value]) => JSON.parse(value).data),
+      ),
+    )
+    .toContain('# Project ideas');
+
+  await page.reload();
+  await openBoard(page);
+  const restored = card(page).locator('c2-notepad');
+  await expect(restored).toHaveAttribute('pad', 'memo');
+  await expect(restored).toHaveAttribute('paper', 'blank');
+  await expect(restored).toHaveAttribute('paper-color', 'violet');
+  await expect(restored).toHaveAttribute('paper-icon', '💡');
+  await expect(restored.locator('h1')).toHaveText('Project ideas');
+
+  await card(page).getByRole('button', { name: 'Note actions' }).click();
+  await card(page).locator('c2-menu-item[value="archive"]').click();
+  await page.locator('.navbar__views c2-button[value="archive"]').click();
+  await archiveRows(page).filter({ hasText: 'Project ideas' }).click();
+  const archived = archivePreview(page).locator('c2-notepad');
+  await expect(archived).toHaveAttribute('paper-color', 'violet');
+  await expect(archived).toHaveAttribute('paper-icon', '💡');
+  await expect(archived.locator('h1')).toHaveText('Project ideas');
+});
+
+test('a titled memo keeps ruling across its whole page', async ({ page }) => {
+  await page.evaluate(() => {
+    const set = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+    set('_ART_BOARD_ITEM__IDS', ['ruled-memo']);
+    set('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard', ['ruled-memo']);
+    set('ART_BOARD_ITEM__ruled-memo', {
+      id: 'ruled-memo',
+      boardId: 'defaultArtBoard',
+      extensionId: 'ntm-text-note-element',
+      colorIndex: 3,
+      gridPosition: { order: 0, rows: 10, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
+      properties: { pad: 'memo', paper: 'lined' },
+      modifiedDate: '2026-12-01T10:00:00.000Z',
+    });
+    set('ITEM_DATA__ruled-memo', {
+      id: 'ruled-memo',
+      dataType: 'markdown',
+      empty: false,
+      data: '# test 1',
+      properties: { title: 'test 1' },
+      createdDate: '2026-12-01T10:00:00.000Z',
+      modifiedDate: '2026-12-01T10:00:00.000Z',
+    });
+  });
+  await page.goto('/#/main-board');
+  const notepad = page.locator('ntm-note-card c2-notepad');
+  await expect(notepad).toHaveAttribute('pad', 'memo');
+  await expect(notepad).toHaveAttribute('paper', 'lined');
+  const heights = await notepad.evaluate((element) => {
+    const sheet = element.shadowRoot!.querySelector('.sheet')!;
+    const writing = element.shadowRoot!.querySelector('.writing')!;
+    return { sheet: sheet.getBoundingClientRect().height, writing: writing.getBoundingClientRect().height };
+  });
+  expect(heights.writing).toBeGreaterThanOrEqual(heights.sheet - 1);
+  await shot(page, 'memo-full-ruling');
+});
+
+test('tag metadata stays searchable without card tag rows', async ({ page }) => {
+  await page.evaluate(() => {
+    const set = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+    const ids = ['memo', 'page', 'flow', 'list', 'sheet', 'untagged'];
+    const dates = { createdDate: '2026-12-01T10:00:00.000Z', modifiedDate: '2026-12-01T10:00:00.000Z' };
+    const kinds = [
+      'ntm-text-note-element',
+      'ntm-page',
+      'ntm-flow',
+      'ntm-todo-list',
+      'ntm-sheet',
+      'ntm-text-note-element',
+    ];
+    const types = ['markdown', 'page', 'flow', 'todo', 'sheet', 'markdown'];
+    const data = [
+      '# Memo title\nText #topic',
+      'Page body',
+      JSON.stringify({ nodes: [{ id: 'one', label: 'First' }], edges: [] }),
+      JSON.stringify([{ id: 'one', label: 'Task #topic' }]),
+      JSON.stringify({ columns: [{ label: 'Column #topic' }], data: [['Cell']], rows: 3 }),
+      'A plain note',
+    ];
+    set('_ART_BOARD_ITEM__IDS', ids);
+    set('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard', ids);
+    ids.forEach((id, index) => {
+      set(`ART_BOARD_ITEM__${id}`, {
+        id,
+        boardId: 'defaultArtBoard',
+        extensionId: kinds[index],
+        colorIndex: 0,
+        gridPosition: {
+          order: index,
+          rows: 10,
+          screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 },
+        },
+        properties: id === 'memo' || id === 'untagged' ? { pad: 'memo', paper: 'blank' } : {},
+        modifiedDate: dates.modifiedDate,
+      });
+      set(`ITEM_DATA__${id}`, {
+        id,
+        dataType: types[index],
+        empty: false,
+        data: data[index],
+        properties: id === 'page' || id === 'flow' ? { title: id, tags: ['topic'] } : { title: id },
+        ...dates,
+      });
+    });
+  });
+  await page.goto('/#/main-board');
+  await expect(tiles(page)).toHaveCount(6);
+  await expect(page.locator('ntm-tag-row')).toHaveCount(0);
+  await expect(page.locator('ntm-note-card c2-notepad .memo-icon').first()).toBeVisible();
+  await shot(page, 'card-tags-hidden');
+
+  await page.locator('.navbar__tags').click();
+  const topic = page.locator('.tags-picker c2-chip').filter({ hasText: '#topic' });
+  await expect(topic).toContainText('5');
+  await topic.click();
+  await expect(tiles(page)).toHaveCount(5);
+  await expect(page.locator('ntm-tag-row')).toHaveCount(0);
+});
+
+test('long cards reveal their scrollbars only while in use', async ({ page }) => {
+  await page.evaluate(() => {
+    const set = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+    const ids = ['memo-one', 'memo-two', 'long-list'];
+    set('_ART_BOARD_ITEM__IDS', ids);
+    set('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard', ids);
+    ids.forEach((id, index) => {
+      set(`ART_BOARD_ITEM__${id}`, {
+        id,
+        boardId: 'defaultArtBoard',
+        extensionId: index === 2 ? 'ntm-todo-list' : 'ntm-text-note-element',
+        colorIndex: index,
+        gridPosition: {
+          order: index,
+          rows: 8,
+          screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 },
+        },
+        properties: index === 0 ? { pad: 'memo', paper: 'blank' } : {},
+        modifiedDate: '2026-12-01T10:00:00.000Z',
+      });
+      set(`ITEM_DATA__${id}`, {
+        id,
+        dataType: index === 2 ? 'todo' : 'markdown',
+        empty: false,
+        data:
+          index === 2
+            ? JSON.stringify(Array.from({ length: 25 }, (_, task) => ({ id: String(task), label: `Task ${task + 1}` })))
+            : Array.from({ length: 40 }, (_, line) => `Line ${line + 1}`).join('\n'),
+        properties: { title: id },
+        createdDate: '2026-12-01T10:00:00.000Z',
+        modifiedDate: '2026-12-01T10:00:00.000Z',
+      });
+    });
+  });
+  await page.goto('/#/main-board');
+
+  const scrollers = page.locator('ntm-note-card .note__body, ntm-todo-card .todo__body');
+  await expect(scrollers).toHaveCount(3);
+  for (const scroller of await scrollers.all()) {
+    expect(await scroller.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  }
+  await page.mouse.move(2, 2);
+  const restingColors = await scrollers.evaluateAll((elements) =>
+    elements.map((element) => getComputedStyle(element).scrollbarColor),
+  );
+  expect(new Set(restingColors).size).toBe(1);
+  await shot(page, 'quiet-card-scrollbars');
+
+  const first = scrollers.first();
+  await first.hover();
+  await expect
+    .poll(() => first.evaluate((element) => getComputedStyle(element).scrollbarColor))
+    .not.toBe(restingColors[0]);
+  await first.evaluate((element) => (element.scrollTop = 100));
+  expect(await first.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect(await scrollers.nth(1).evaluate((element) => getComputedStyle(element).scrollbarColor)).toBe(restingColors[1]);
 });
 
 test('a note archived with nothing written is removed, not kept in the Archive', async ({ page }) => {
@@ -1653,6 +1867,8 @@ test.describe('flow', () => {
     await page.locator('.flow-bar__back').click();
     const card = page.locator('ntm-flow-card');
     await expect(card.locator('.flow-card__title')).toHaveText('Long weekend in Da Lat?');
+    await expect(card.locator('.flow-card__kind')).toHaveAttribute('aria-label', 'Flow');
+    await expect(card.locator('c2-relative-time')).toHaveCount(0);
     await expect(card.locator('c2-flow .node .label')).toHaveText(['Weather ok?', 'Book the night bus']);
     await expect(card.locator('c2-flow .edge-label')).toHaveText('if it is sunny');
     await expect(card.locator('c2-flow')).toHaveAttribute('inert', '');
@@ -1836,6 +2052,107 @@ test.describe('plan', () => {
     expect(await stored(page)).toEqual([expect.objectContaining({ title: 'Pack', start: '10:00', end: '11:00' })]);
   });
 
+  test('a weekly series keeps its color and alert; deleting one date leaves the rest', async ({ page }) => {
+    await page.goto('/#/plan?view=week&date=2026-10-15');
+    const planner = page.locator('c2-week-planner');
+    const thursday = (await planner.locator('.day').nth(3).boundingBox())!;
+    const firstHour = (await planner.locator('.hour-label').first().boundingBox())!;
+    await page.mouse.click(thursday.x + thursday.width / 2, firstHour.y + 3 * 48 + 10);
+    await expect(dialog(page)).toHaveJSProperty('open', true);
+    await page.keyboard.type('Team sync');
+
+    const choose = async (label: string, value: string) => {
+      const select = dialog(page).locator(`c2-select[aria-label="${label}"]`);
+      await select.click();
+      await select.locator(`c2-list-item[value="${value}"]`).click();
+    };
+    await choose('Color', 'coral');
+    await choose('Repeat', 'weekly');
+    await dialog(page).locator('c2-date-input input').fill('2026-10-29');
+    await choose('Alert', '5');
+    await shot(page, 'plan-series-dialog');
+    await dialog(page).locator('.plan__dialog-save').click();
+    await expect(dialog(page)).toHaveJSProperty('open', false);
+    expect(await stored(page)).toEqual([
+      expect.objectContaining({
+        title: 'Team sync',
+        date: '2026-10-15',
+        color: 'coral',
+        alertMinutes: 5,
+        repeat: expect.objectContaining({ frequency: 'weekly', until: '2026-10-29' }),
+      }),
+    ]);
+
+    await page.goto('/#/plan?view=week&date=2026-10-22');
+    await expect(planner.getByRole('button', { name: /^Team sync/ })).toHaveCSS('background-color', 'rgb(185, 79, 88)');
+    await planner.getByRole('button', { name: /^Team sync/ }).click();
+    await dialog(page).locator('.plan__dialog-delete').click();
+    await expect(dialog(page).locator('c2-menu-item[value="occurrence"]')).toContainText('Only this date');
+    await expect(dialog(page).locator('c2-menu-item[value="series"]')).toContainText('All dates in this series');
+    await page.waitForTimeout(300); // Let the menu's opening animation finish for the visual check.
+    await shot(page, 'plan-delete-menu');
+    await dialog(page).locator('c2-menu-item[value="occurrence"]').click();
+    await expect(planner.getByRole('button', { name: /^Team sync/ })).toHaveCount(0);
+    expect((await stored(page))[0].repeat.skipped).toContain('2026-10-22');
+
+    await page.goto('/#/plan?view=week&date=2026-10-29');
+    await planner.getByRole('button', { name: /^Team sync/ }).click();
+    await dialog(page).locator('.plan__dialog-delete').click();
+    await dialog(page).locator('c2-menu-item[value="series"]').click();
+    await expect(planner.getByRole('button', { name: /^Team sync/ })).toHaveCount(0);
+    expect(await stored(page)).toEqual([]);
+  });
+
+  test('a weekly series can repeat on Monday and Friday', async ({ page }) => {
+    await page.goto('/#/plan?view=week&date=2026-10-15');
+    const planner = page.locator('c2-week-planner');
+    const thursday = (await planner.locator('.day').nth(3).boundingBox())!;
+    const firstHour = (await planner.locator('.hour-label').first().boundingBox())!;
+    await page.mouse.click(thursday.x + thursday.width / 2, firstHour.y + 3 * 48 + 10);
+    await dialog(page).locator('c2-text-field input').fill('Training');
+    const repeat = dialog(page).locator('c2-select[aria-label="Repeat"]');
+    await repeat.click();
+    await repeat.locator('c2-list-item[value="weekly"]').click();
+    const weekdays = dialog(page).locator('c2-button-group[aria-label="Repeat on"]');
+    await weekdays.locator('c2-button[value="1"]').click();
+    await weekdays.locator('c2-button[value="5"]').click();
+    await weekdays.locator('c2-button[value="4"]').click();
+    await expect(weekdays).toHaveJSProperty('value', '1,5');
+    await expect(weekdays.locator('c2-button[value="1"]')).toHaveAttribute('selected', '');
+    await expect(weekdays.locator('c2-button[value="5"]')).toHaveAttribute('selected', '');
+    await expect(weekdays.locator('c2-button[value="4"]')).not.toHaveAttribute('selected', '');
+    await expect
+      .poll(async () => {
+        const colors = await Promise.all(
+          ['1', '4', '5'].map((day) =>
+            weekdays
+              .locator(`c2-button[value="${day}"] button`)
+              .evaluate((button) => getComputedStyle(button).backgroundColor),
+          ),
+        );
+        return colors[0] === colors[2] && colors[0] !== colors[1];
+      })
+      .toBe(true);
+    await shot(page, 'plan-weekdays');
+    await dialog(page).locator('.plan__dialog-save').click();
+    expect(await stored(page)).toEqual([
+      expect.objectContaining({ repeat: expect.objectContaining({ frequency: 'weekly', weekdays: [1, 5] }) }),
+    ]);
+    await expect(planner.getByRole('button', { name: /^Training/ })).toHaveCount(1); // Friday, not Thursday.
+    await page.goto('/#/plan?view=week&date=2026-10-22');
+    await expect(planner.getByRole('button', { name: /^Training/ })).toHaveCount(2);
+    await planner
+      .getByRole('button', { name: /^Training/ })
+      .first()
+      .click();
+    await expect(dialog(page)).toHaveJSProperty('open', true);
+    await page.waitForTimeout(300);
+    const deleteButton = dialog(page).locator('.plan__dialog-delete button');
+    await expect(deleteButton).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(deleteButton).toHaveCSS('border-top-style', 'solid');
+    await shot(page, 'plan-delete-outline');
+  });
+
   test('an invalid date in the link shows the current month', async ({ page }) => {
     await page.goto('/#/plan?view=month&date=2026-02-31');
     const today = new Date();
@@ -1847,44 +2164,115 @@ test.describe('plan', () => {
     await page.locator('ntm-home .home__link', { hasText: 'Plan' }).click();
     await expect(page.locator('c2-week-planner')).toBeVisible();
     await page.locator('.plan-bar__back').click();
-    await page.locator('ntm-board .navbar__link', { hasText: 'Plan' }).click();
+    await page.locator('ntm-board ntm-today-agenda c2-link-button.plan-actions__link').click();
     await expect(page).toHaveURL(/#\/plan/);
+  });
+
+  test('Today’s plans lists the day’s events in time order without leaving the board', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(2026, 11, 14, 13, 30));
+    await page.evaluate(() => {
+      const iso = (date: Date) =>
+        [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+          .map((part) => String(part).padStart(2, '0'))
+          .join('-');
+      const now = new Date();
+      const tomorrow = new Date(now);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const day = iso(now);
+      localStorage.setItem(
+        'noteme-dev:PLAN__ITEMS',
+        JSON.stringify({
+          items: [
+            { id: 'doctor', title: 'Doctor', date: day, start: '10:00', end: '11:00' },
+            { id: 'review', title: 'Review', date: day, start: '10:30', end: '11:30' },
+            { id: 'work', title: 'Work session', date: day, start: '13:00', end: '14:00' },
+            { id: 'dinner', title: 'Dinner', date: day, start: '18:00', end: '19:00' },
+            { id: 'movie', title: 'Movie', date: day, start: '21:00', end: '22:00' },
+            { id: 'yoga', title: 'Yoga', date: day, repeat: { frequency: 'weekly' } },
+            { id: 'tomorrow', title: 'Later', date: iso(tomorrow) },
+          ],
+        }),
+      );
+    });
+    await page.goto('/#/main-board');
+    const overlay = page.locator('ntm-today-agenda c2-overlay#today-agenda');
+    const button = page.locator('ntm-today-agenda c2-button.today-trigger');
+    const planActions = page.locator('ntm-today-agenda c2-button-group.plan-actions');
+    await expect(planActions.locator('c2-link-button.plan-actions__link')).toBeVisible();
+    await expect(planActions.locator('c2-button.today-trigger')).toBeVisible();
+    await expect(button).toContainText('Today’s plans');
+    await expect(button.locator('c2-badge')).toHaveJSProperty('count', 6);
+    await button.click();
+    await expect(overlay).toHaveJSProperty('open', true);
+    const items = overlay.locator('c2-timeline-item');
+    await expect(items).toHaveCount(6);
+    await expect(items.nth(0)).toHaveAttribute('timestamp', 'All day');
+    await expect(items.nth(0).locator('[slot="label"]')).toContainText('Yoga');
+    await expect(items.nth(0)).toHaveClass(/today-agenda__item--ongoing/);
+    await expect(items.nth(1)).toHaveAttribute('timestamp', '10:00–11:00');
+    await expect(items.nth(1)).toHaveClass(/today-agenda__item--past/);
+    await expect(items.nth(2)).toHaveAttribute('timestamp', '10:30–11:30');
+    await expect(items.nth(3)).toHaveAttribute('timestamp', '13:00–14:00');
+    await expect(items.nth(3)).toHaveClass(/today-agenda__item--ongoing/);
+    await expect(items.nth(3)).toHaveAttribute('tone', 'warning');
+    await expect(items.nth(3).locator('[slot="label"]')).toContainText('Now');
+    await expect(items.nth(4)).toHaveAttribute('timestamp', '18:00–19:00');
+    await expect(items.nth(4)).toHaveClass(/today-agenda__item--next/);
+    await expect(items.nth(5)).toHaveClass(/today-agenda__item--future/);
+    await expect(items.nth(5)).not.toHaveClass(/today-agenda__item--next/);
+    await expect(page).toHaveURL(/#\/main-board/);
+    await page.waitForTimeout(300); // Let the menu finish opening for the visual check.
+    await shot(page, 'today-plans-menu');
+    await overlay.locator('c2-text-field input').fill('14:30 Call bank');
+    await overlay.locator('c2-text-field input').press('Enter');
+    await expect(items).toHaveCount(7);
+    await expect(items.nth(4)).toHaveAttribute('timestamp', '14:30–15:30');
+    await expect(items.nth(4).locator('[slot="label"]')).toContainText('Call bank');
+    await expect(items.nth(4)).toHaveClass(/today-agenda__item--next/);
+    await expect(button.locator('c2-badge')).toHaveJSProperty('count', 7);
+    await expect(page).toHaveURL(/#\/main-board/);
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 390, height: 850 });
+    await expect(button).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await button.click();
+    await expect(overlay).toHaveJSProperty('open', true);
+    await page.waitForTimeout(300);
+    await shot(page, 'today-plans-mobile');
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await shot(page, 'today-plans-dark');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+    await page.waitForTimeout(300);
+    await shot(page, 'board-mobile-header');
   });
 });
 
-test('Plan is off until switched on in Settings, and switched off it leaves the menus', async ({ page }) => {
-  // Off at first: no link, and its address leads Home.
+test('Plan is on by default and can be switched off in Settings', async ({ page }) => {
   await expect(page.locator('ntm-home .home__link', { hasText: 'Notes' })).toBeVisible();
-  await expect(page.locator('ntm-home .home__link', { hasText: 'Plan' })).toHaveCount(0);
+  await expect(page.locator('ntm-home .home__link', { hasText: 'Plan' })).toBeVisible();
   await page.goto('/#/plan');
-  await expect(page).toHaveURL(/#\/$/);
-  await expect(page.locator('c2-week-planner')).toHaveCount(0);
+  await expect(page.locator('c2-week-planner')).toBeVisible();
 
   await page.goto('/#/?settings=1');
   const features = page.locator('ntm-settings-panel c2-select.settings__features');
   const plan = page.locator('c2-list-item', { hasText: 'A week and month calendar' });
-  await expect(features).toHaveJSProperty('value', []);
-  await expect(page.locator('#settings-plan')).toHaveCount(0);
+  await expect(features).toHaveJSProperty('value', ['plan']);
+  await expect(page.locator('#settings-plan')).toBeVisible();
   await features.click();
   await plan.click();
   await page.keyboard.press('Escape');
   await expect
     .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('noteme-settings') ?? '{}').features))
-    .toEqual(['plan']);
-  // Its own settings come with it.
-  await expect(page.locator('#settings-plan')).toBeVisible();
+    .toEqual([]);
+  await expect(page.locator('#settings-plan')).toHaveCount(0);
   await page.goto('/#/');
-  await expect(page.locator('ntm-home .home__link', { hasText: 'Plan' })).toBeVisible();
+  await expect(page.locator('ntm-home .home__link', { hasText: 'Plan' })).toHaveCount(0);
+  await page.goto('/#/plan');
+  await expect(page).toHaveURL(/#\/$/);
+  await expect(page.locator('c2-week-planner')).toHaveCount(0);
   await openBoard(page);
-  await page.locator('ntm-board .navbar__link', { hasText: 'Plan' }).click();
-  await expect(page.locator('c2-week-planner')).toBeVisible();
-
-  // Switched off again, it leaves the menus.
-  await page.goto('/#/main-board?settings=1');
-  await features.click();
-  await plan.click();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('ntm-board .navbar__link', { hasText: 'Plan' })).toHaveCount(0);
+  await expect(page.locator('ntm-board ntm-today-agenda c2-link-button.plan-actions__link')).toHaveCount(0);
 });
 
 test('Older notes fits a narrow window in French: its kinds scroll in their row, the panel only up and down', async ({
@@ -2112,7 +2500,7 @@ test('the text size picked in Settings scales the text of Noteme and of its note
   await page.keyboard.press('n');
   const writing = page.locator('ntm-note-card c2-notepad .ProseMirror').first();
   await expect(writing).toBeVisible();
-  expect(await fontSize(writing)).toBe('20px');
+  expect(await fontSize(writing)).toBe('14px');
 
   await page.goto('/#/?settings=1');
   const sizes = page.locator('ntm-settings-panel c2-button-group[aria-labelledby="settings-text-size"]');
@@ -2122,9 +2510,9 @@ test('the text size picked in Settings scales the text of Noteme and of its note
   await expect.poll(() => fontSize(page.locator('ntm-settings-panel .settings__row').first())).toBe('18.75px');
   await shot(page, 'text-size-settings');
 
-  // Kept after a reload; a note's writing follows (a sticky note's 20px).
+  // Kept after a reload; a memo's writing follows its 14px base size.
   await page.goto('/#/main-board');
-  await expect.poll(() => fontSize(writing)).toBe('25px');
+  await expect.poll(() => fontSize(writing)).toBe('17.5px');
   await writing.click();
   await page.keyboard.type('Bigger text, still on its lines');
   await shot(page, 'text-size-board');

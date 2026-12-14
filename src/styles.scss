@@ -224,6 +224,44 @@ body {
   }
 }
 
+// A board full of long notes should read as paper, not as a row of scrollbar tracks. Keep a narrow scroll target and
+// reveal its thumb when the reader points at or works in that card; touch screens use their native scroll indicator.
+@media (hover: hover) and (pointer: fine) {
+  ntm-note-card .note__body,
+  ntm-todo-card .todo__body {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+
+    &::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background-color: transparent;
+    }
+
+    &:hover,
+    &:focus-within {
+      scrollbar-color: var(--ntm-scrollbar) transparent;
+
+      &::-webkit-scrollbar-thumb {
+        background-color: var(--ntm-scrollbar);
+      }
+    }
+
+    &::-webkit-scrollbar-thumb:hover {
+      background-color: var(--ntm-scrollbar-hover);
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  ntm-note-card .note__body,
+  ntm-todo-card .todo__body {
+    scrollbar-color: auto;
+  }
+}
+
 // The text size from Settings: --ntm-text-scale (settings.service.ts) multiplies every text size, Noteme's own (in
 // calc()s throughout) and the c2 components': the theme's two sizes, and those of the components a note is written in,
 // which have their own fixed sizes. Spacing, rules and card heights stay as they are; a note shows fewer lines rather
@@ -267,6 +305,10 @@ c2-notepad[pad='sticky'] {
 
 c2-notepad[pad='index-card'] {
   --c2-notepad__writing--font-size: calc(17px * var(--ntm-text-scale));
+}
+
+c2-notepad[pad='memo'] {
+  --c2-notepad__writing--font-size: calc(14px * var(--ntm-text-scale));
 }
 
 // c2-spreadsheet (a sheet note, a table in a page) on Noteme's palette, in both themes: its own colours are fixed

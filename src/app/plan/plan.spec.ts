@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   addDays,
   allDayInWeek,
+  expandPlans,
+  findPlan,
   isValidDay,
   isValidTime,
   moveInMonth,
@@ -159,5 +161,102 @@ describe('plans', () => {
     expect(weekStartOf('2026-10-15', 'sunday')).toBe('2026-10-11');
     expect(weekStartOf('2026-10-11', 'monday')).toBe('2026-10-05');
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+  });
+
+  it('expands a weekly series in each calendar window and omits deleted dates', () => {
+    const series: PlanItem = {
+      id: 'standup',
+      title: 'Standup',
+      date: '2026-10-12',
+      start: '09:00',
+      end: '09:15',
+      repeat: { frequency: 'weekly', until: '2026-11-02', skipped: ['2026-10-19'] },
+      alertMinutes: 5,
+    };
+    expect(expandPlans([series], '2026-10-18', '2026-11-03').map((item) => item.date)).toEqual([
+      '2026-10-26',
+      '2026-11-02',
+    ]);
+    expect(findPlan([series], 'standup@2026-10-26')).toMatchObject({
+      seriesId: 'standup',
+      occurrenceDate: '2026-10-26',
+      virtual: true,
+      alertMinutes: 5,
+    });
+    expect(findPlan([series], 'standup@2026-10-19')).toBeUndefined();
+    expect(findPlan([series], 'standup@2026-11-09')).toBeUndefined();
+  });
+
+  it('repeats on selected weekdays from the start date and respects removed dates', () => {
+    const series: PlanItem = {
+      id: 'class',
+      title: 'Class',
+      date: '2026-10-15', // Thursday is the start, but is not selected.
+      repeat: { frequency: 'weekly', weekdays: [1, 5], until: '2026-10-29', skipped: ['2026-10-23'] },
+    };
+    expect(expandPlans([series], '2026-10-12', '2026-10-29').map((item) => item.date)).toEqual([
+      '2026-10-16',
+      '2026-10-19',
+      '2026-10-26',
+    ]);
+    expect(findPlan([series], 'class@2026-10-19')).toMatchObject({ date: '2026-10-19' });
+    expect(findPlan([series], 'class@2026-10-15')).toBeUndefined();
+    expect(parsePlans({ items: [series] })[0].repeat?.weekdays).toEqual([1, 5]);
+    expect(
+      parsePlans({ items: [{ ...series, repeat: { frequency: 'weekly', weekdays: [5, 1, 5, 9, -1, 2.5] } }] })[0].repeat
+        ?.weekdays,
+    ).toEqual([1, 5]);
+  });
+
+  it('keeps a monthly event on the last available day and a multi-day series across a window edge', () => {
+    const monthly: PlanItem = { id: 'rent', title: 'Rent', date: '2026-01-31', repeat: { frequency: 'monthly' } };
+    expect(expandPlans([monthly], '2026-02-01', '2026-04-30').map((item) => item.date)).toEqual([
+      '2026-02-28',
+      '2026-03-31',
+      '2026-04-30',
+    ]);
+    const trip: PlanItem = {
+      id: 'trip',
+      title: 'Trip',
+      date: '2026-10-12',
+      endDate: '2026-10-14',
+      repeat: { frequency: 'weekly' },
+    };
+    expect(expandPlans([trip], '2026-10-20', '2026-10-20')).toMatchObject([
+      { id: 'trip@2026-10-19', date: '2026-10-19', endDate: '2026-10-21' },
+    ]);
+  });
+
+  it('keeps valid recurrence and alert settings while rejecting malformed stored choices', () => {
+    expect(
+      parsePlans({
+        items: [
+          {
+            id: 'ok',
+            title: 'Gym',
+            date: '2026-10-12',
+            repeat: { frequency: 'daily', until: '2026-10-15', skipped: ['2026-10-13', 'bad'] },
+            alertMinutes: 15,
+          },
+          { id: 'bad', title: 'Gym', date: '2026-10-12', repeat: { frequency: 'yearly' }, alertMinutes: 7 },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: 'ok',
+        title: 'Gym',
+        date: '2026-10-12',
+        repeat: { frequency: 'daily', until: '2026-10-15', skipped: ['2026-10-13'] },
+        alertMinutes: 15,
+      },
+      { id: 'bad', title: 'Gym', date: '2026-10-12' },
+    ]);
+  });
+
+  it('passes a chosen event color to both planners and ignores unknown saved colors', () => {
+    const event: PlanItem = { ...items[0], color: 'coral' };
+    expect(toWeekEvents([event])[0]).toMatchObject({ color: '#b94f58', textColor: '#ffffff' });
+    expect(toMonthEvents([event])[0]).toMatchObject({ color: '#b94f58', textColor: '#ffffff' });
+    expect(parsePlans({ items: [{ ...event, color: 'invisible' }] })[0]).not.toHaveProperty('color');
   });
 });

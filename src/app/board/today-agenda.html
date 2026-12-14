@@ -1,0 +1,77 @@
+<div class="plan-actions__shell">
+  <c2-button-group class="plan-actions" [attr.aria-label]="t('board.plan')">
+    <c2-link-button class="plan-actions__link" [class.plan-actions__link--joined]="items().length > 0" href="#/plan">
+      <c2-phosphor-calendar-dots slot="prefix-icon" weight="bold"></c2-phosphor-calendar-dots>
+      {{ t('board.plan') }}
+    </c2-link-button>
+    @if (items().length > 0) {
+      <c2-button
+        class="today-trigger"
+        commandfor="today-agenda"
+        command="toggle-popover"
+        aria-haspopup="dialog"
+        [attr.aria-expanded]="open()"
+        [attr.aria-label]="t('board.todayPlans') + ': ' + items().length"
+      >
+        {{ t('board.todayPlans') }}
+        <c2-badge slot="suffix-icon" class="today-trigger__count" [count]="items().length"></c2-badge>
+      </c2-button>
+    }
+  </c2-button-group>
+</div>
+@if (items().length > 0) {
+  <c2-overlay id="today-agenda" placement="bottom-end" free-width (toggle)="open.set($any($event).newState === 'open')">
+    <section class="today-agenda" role="dialog" [attr.aria-label]="t('board.todayPlans')">
+      <div class="today-agenda__header">
+        <strong>{{ t('board.todayPlans') }}</strong>
+        <span>{{ todayLabel() }}</span>
+      </div>
+      <div class="today-agenda__list">
+        <c2-timeline
+          class="today-agenda__timeline"
+          [class.today-agenda__timeline--12h]="clock() === '12h'"
+          layout="split"
+          [attr.aria-label]="t('board.todayPlans')"
+        >
+          @for (item of items(); track item.id) {
+            <c2-timeline-item
+              class="today-agenda__item"
+              [attr.timestamp]="time(item)"
+              [attr.datetime]="item.start ? today() + 'T' + item.start : today()"
+              [attr.tone]="ongoing(item) ? 'warning' : future(item) ? 'primary' : 'neutral'"
+              [class.today-agenda__item--past]="past(item)"
+              [class.today-agenda__item--ongoing]="ongoing(item)"
+              [class.today-agenda__item--future]="future(item)"
+              [class.today-agenda__item--next]="next(item)"
+            >
+              <span slot="label" class="today-agenda__label" [title]="item.title">
+                <span class="today-agenda__title">{{ item.title }}</span>
+                @if (item.start && ongoing(item)) {
+                  <span class="today-agenda__state">{{ t('board.today.now') }}</span>
+                } @else if (next(item)) {
+                  <span class="today-agenda__next">{{ t('board.today.next') }}</span>
+                }
+              </span>
+            </c2-timeline-item>
+          }
+        </c2-timeline>
+      </div>
+      <div class="today-agenda__quick-add">
+        <c2-text-field
+          #todayField
+          class="today-agenda__field"
+          [attr.aria-label]="t('board.today.add')"
+          [attr.placeholder]="t('board.today.placeholder')"
+          [error]="addError()"
+          [attr.error-text]="t('board.today.addError')"
+          (input)="addError.set(false)"
+          (keydown)="onQuickAddKey($event)"
+        ></c2-text-field>
+        <c2-button class="today-agenda__add" (click)="quickAdd()">
+          <c2-feather-plus slot="prefix-icon"></c2-feather-plus>
+          {{ t('board.today.add') }}
+        </c2-button>
+      </div>
+    </section>
+  </c2-overlay>
+}

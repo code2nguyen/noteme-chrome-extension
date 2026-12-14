@@ -31,7 +31,6 @@ import { DataType } from '../store/models/data-type';
 import { parseTasks, serializeTasks, TodoTask } from '../todo/todo-doc';
 import { storeTodoLook } from '../todo/todo-storage';
 import { bringIntoView } from './bring-into-view';
-import { TagRow } from '../tags/tag-row';
 
 /**
  * The list loads with the first list on the board: c2-todo-list brings every task icon with it, which a board without
@@ -53,7 +52,6 @@ function loadElements(): Promise<unknown> {
   selector: 'ntm-todo-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [TagRow],
   templateUrl: './todo-card.html',
   styleUrl: './todo-card.scss',
   host: {
@@ -80,8 +78,6 @@ export class TodoCard {
   readonly remove = output<void>();
   readonly pin = output<void>();
   readonly unpin = output<void>();
-  /** Its hashtags, read from its words by the board. */
-  readonly tags = input<string[]>([]);
 
   readonly title = signal('');
   readonly tasks = signal<TodoTask[]>([]);

@@ -17,6 +17,8 @@ describe('parseDeviceSettings', () => {
   });
 
   it('has reminders off until they are switched on', () => {
+    expect(DEFAULT_DEVICE_SETTINGS.plan).toBe(true);
     expect(DEFAULT_DEVICE_SETTINGS.reminders).toBe(false);
+    expect(parseDeviceSettings(JSON.stringify({ plan: false })).plan).toBe(false);
   });
 });

@@ -28,19 +28,30 @@
   }
 }
 
-.page-card__kind {
+.page-card__header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: calc(12px * var(--ntm-text-scale));
+  gap: 10px;
+  min-width: 0;
+  padding-right: 52px;
+  white-space: nowrap;
+}
+
+.page-card__kind {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
   color: var(--c2-theme--color-on-surface-variant);
-  --c2-feather-icon--size: 14px;
+  --c2-feather-icon--size: 16px;
 }
 
 .page-card__title {
+  min-width: 0;
+  overflow: hidden;
   font-size: calc(17px * var(--ntm-text-scale));
   font-weight: 600;
   line-height: 1.3;
+  text-overflow: ellipsis;
 }
 
 .page-card__title--untitled {
@@ -54,9 +65,4 @@
   font-size: calc(14px * var(--ntm-text-scale));
   line-height: 1.5;
   color: var(--c2-theme--color-on-surface-variant);
-}
-
-// The page's tags, under its title: one row, the rest under "+N".
-.page-card__tags {
-  flex: none;
 }

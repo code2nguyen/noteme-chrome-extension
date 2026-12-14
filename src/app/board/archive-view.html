@@ -149,7 +149,8 @@
         readonly
         [attr.aria-label]="note.label"
         [attr.pad]="note.item.properties['pad'] ?? 'notebook'"
-        [attr.paper]="note.item.properties['paper'] ?? 'lined'"
+        [attr.paper]="note.item.properties['paper'] ?? (note.item.properties['pad'] === 'memo' ? 'blank' : 'lined')"
+        [attr.paper-icon]="note.item.properties['paperIcon'] ?? '📄'"
         [attr.paper-color]="paperColor(note.item)"
         [imageResolver]="images.resolve"
         [value]="markdown(note.id)"

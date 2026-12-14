@@ -8,7 +8,7 @@
     class="plan-bar__views"
     selection="single"
     appearance="segmented"
-    size="s"
+    size="m"
     [attr.aria-label]="t('plan.view')"
     [value]="view()"
     (change)="onViewChange($event)"
@@ -44,7 +44,6 @@
       (event-change)="onWeekEventChange($event)"
       (event-click)="onWeekEventClick($event)"
     ></c2-week-planner>
-    <p class="plan__hint">{{ t('plan.hint.week') }}</p>
   } @else {
     <c2-month-planner
       class="plan__month"
@@ -59,7 +58,6 @@
       (event-change)="onMonthEventChange($event)"
       (event-click)="onMonthEventClick($event)"
     ></c2-month-planner>
-    <p class="plan__hint">{{ t('plan.hint.month') }}</p>
   }
 </main>
 
@@ -122,12 +120,134 @@
         (change)="onTimeChange('end', $event)"
       ></c2-time-input>
     </div>
+    <div class="plan__dialog-options">
+      <div class="plan__dialog-field">
+        <span>{{ t('plan.color') }}</span>
+        <c2-select
+          class="plan__dialog-select"
+          [attr.aria-label]="t('plan.color')"
+          [value]="[current.color ?? 'default']"
+          (change)="onColorChange($event)"
+        >
+          <c2-list-item value="default">{{ t('plan.color.default') }}</c2-list-item>
+          @for (color of planColors; track color.id) {
+            <c2-list-item [value]="color.id">
+              <span slot="prefix-icon" class="plan__color-swatch" [style.background-color]="color.value"></span>
+              {{ t(color.label) }}
+            </c2-list-item>
+          }
+        </c2-select>
+      </div>
+      @if (current.seriesId) {
+        <div class="plan__dialog-series">
+          <span>{{ t('plan.seriesOccurrence') }}</span>
+          <c2-button (click)="editSeries()">{{ t('plan.editSeries') }}</c2-button>
+        </div>
+      } @else {
+        <div class="plan__dialog-field">
+          <span>{{ t('plan.repeat') }}</span>
+          <c2-select
+            class="plan__dialog-select"
+            [attr.aria-label]="t('plan.repeat')"
+            [value]="[current.repeat?.frequency ?? 'none']"
+            (change)="onRepeatChange($event)"
+          >
+            <c2-list-item value="none">{{ t('plan.repeat.none') }}</c2-list-item>
+            <c2-list-item value="daily">{{ t('plan.repeat.daily') }}</c2-list-item>
+            <c2-list-item value="weekly">{{ t('plan.repeat.weekly') }}</c2-list-item>
+            <c2-list-item value="monthly">{{ t('plan.repeat.monthly') }}</c2-list-item>
+          </c2-select>
+        </div>
+        @if (current.repeat?.frequency === 'weekly') {
+          <div class="plan__dialog-field">
+            <span>{{ t('plan.repeat.on') }}</span>
+            <c2-button-group
+              class="plan__weekdays"
+              selection="multiple"
+              [attr.aria-label]="t('plan.repeat.on')"
+              [value]="weekdaysFor(current).join(',')"
+              (change)="onWeekdaysChange($event)"
+            >
+              @for (weekday of weekdays(); track weekday.value) {
+                <c2-button [value]="weekday.value" [attr.aria-label]="weekday.long">{{ weekday.short }}</c2-button>
+              }
+            </c2-button-group>
+          </div>
+        }
+        @if (current.repeat) {
+          <div class="plan__dialog-field">
+            <span>{{ t('plan.repeat.until') }}</span>
+            <c2-date-input
+              [attr.aria-label]="t('plan.repeat.until')"
+              [attr.min]="current.date"
+              [attr.help]="t('plan.repeat.untilHint')"
+              [value]="current.repeat.until ?? ''"
+              (change)="onRepeatUntil($event)"
+            ></c2-date-input>
+          </div>
+        }
+      }
+      <div class="plan__dialog-field">
+        <span>{{ t('plan.alert') }}</span>
+        <c2-select
+          class="plan__dialog-select"
+          [attr.aria-label]="t('plan.alert')"
+          [value]="[
+            current.alertMinutes === null
+              ? 'none'
+              : current.alertMinutes === undefined
+                ? 'default'
+                : '' + current.alertMinutes,
+          ]"
+          (change)="onAlertChange($event)"
+        >
+          <c2-list-item value="default">{{ t('plan.alert.default', defaultReminderLead()) }}</c2-list-item>
+          <c2-list-item value="none">{{ t('plan.alert.none') }}</c2-list-item>
+          @for (minutes of reminderLeads; track minutes) {
+            <c2-list-item [value]="'' + minutes">{{ t('plan.alert.minutes', minutes) }}</c2-list-item>
+          }
+        </c2-select>
+      </div>
+      @if (remindersSupported && !remindersOn() && current.alertMinutes !== null) {
+        <div class="plan__dialog-reminder-off">
+          <span>{{ t('plan.alert.off') }}</span>
+          <c2-button (click)="enableAlerts()">{{ t('plan.alert.enable') }}</c2-button>
+        </div>
+      }
+      @if (!current.start && current.alertMinutes !== null) {
+        <p class="plan__dialog-alert-hint">{{ t('plan.alert.allDay') }}</p>
+      }
+    </div>
     <div slot="footer" class="plan__dialog-actions">
       @if (current.id) {
-        <c2-button class="plan__dialog-delete" (click)="remove()">
-          <c2-feather-trash-2 slot="prefix-icon"></c2-feather-trash-2>
-          {{ t('common.delete') }}
-        </c2-button>
+        @if (current.seriesId) {
+          <c2-menu
+            class="plan__dialog-delete-menu"
+            placement="top-start"
+            [attr.aria-label]="t('common.delete')"
+            (menu-select)="onDeleteSelect($event)"
+          >
+            <c2-button slot="trigger" class="plan__dialog-delete">
+              <c2-feather-trash-2 slot="prefix-icon"></c2-feather-trash-2>
+              {{ t('common.delete') }}
+            </c2-button>
+            <c2-menu-item value="occurrence">
+              <c2-feather-calendar slot="prefix-icon"></c2-feather-calendar>
+              {{ t('plan.deleteOccurrence') }}
+              <span slot="description">{{ t('plan.deleteOccurrence.description') }}</span>
+            </c2-menu-item>
+            <c2-menu-item value="series" destructive>
+              <c2-feather-trash-2 slot="prefix-icon"></c2-feather-trash-2>
+              {{ t('plan.deleteSeries') }}
+              <span slot="description">{{ t('plan.deleteSeries.description') }}</span>
+            </c2-menu-item>
+          </c2-menu>
+        } @else {
+          <c2-button class="plan__dialog-delete" (click)="remove()">
+            <c2-feather-trash-2 slot="prefix-icon"></c2-feather-trash-2>
+            {{ current.repeat ? t('plan.deleteSeries') : t('common.delete') }}
+          </c2-button>
+        }
       }
       <span class="plan__dialog-spacer"></span>
       <c2-button (click)="draft.set(null)">{{ t('common.cancel') }}</c2-button>

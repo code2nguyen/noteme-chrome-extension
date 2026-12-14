@@ -109,6 +109,25 @@
     --ntm-note-paper: color-mix(in srgb, #f4b8c3 30%, var(--c2-theme--color-surface));
   }
 
+  &[data-paper='orange'] {
+    --ntm-note-paper: color-mix(in srgb, #ffbd7c 30%, var(--c2-theme--color-surface));
+  }
+  &[data-paper='violet'] {
+    --ntm-note-paper: color-mix(in srgb, #c8b3fb 30%, var(--c2-theme--color-surface));
+  }
+  &[data-paper='red'] {
+    --ntm-note-paper: color-mix(in srgb, #f5abab 30%, var(--c2-theme--color-surface));
+  }
+  &[data-paper='teal'] {
+    --ntm-note-paper: color-mix(in srgb, #83d6c6 30%, var(--c2-theme--color-surface));
+  }
+  &[data-paper='mint'] {
+    --ntm-note-paper: color-mix(in srgb, #a5e8c9 30%, var(--c2-theme--color-surface));
+  }
+  &[data-paper='lavender'] {
+    --ntm-note-paper: color-mix(in srgb, #d5c3f6 30%, var(--c2-theme--color-surface));
+  }
+
   &[data-paper='night'] {
     --ntm-note-paper: #232a33;
     color: #e9e4d4;

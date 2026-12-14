@@ -1,21 +1,38 @@
 import { ExtensionId } from './extension-id';
 import { ArtBoardItem } from './store/models';
 
-/** Paper colours of c2-notepad, in the order a note's `colorIndex` selects them. */
-export const PAPER_COLORS = ['default', 'yellow', 'green', 'blue', 'pink', 'night'] as const;
+/** Keep the original six indices stable for notes saved before the expanded memo palette. */
+export const PAPER_COLORS = [
+  'default',
+  'yellow',
+  'green',
+  'blue',
+  'pink',
+  'night',
+  'orange',
+  'violet',
+  'red',
+  'teal',
+  'mint',
+  'lavender',
+] as const;
 export type PaperColor = (typeof PAPER_COLORS)[number];
-export const NBR_COLORS = PAPER_COLORS.length;
+export const NBR_COLORS = 6;
+const NEW_COLOR_INDEX_BASE = 100;
 export const DEFAULT_EXTENSION_ID = ExtensionId.TextNote;
 
-/** 2.x notes stored an index into a 13 colour palette; any index still picks a paper colour. */
+/** 2.x notes stored an index into a 13 colour palette; keep their original six-colour mapping. */
 export function paperColorFor(colorIndex: number | undefined): PaperColor {
   const index = Number.isInteger(colorIndex) ? Math.abs(colorIndex as number) : 0;
+  if (index >= NEW_COLOR_INDEX_BASE && index < NEW_COLOR_INDEX_BASE + PAPER_COLORS.length - NBR_COLORS) {
+    return PAPER_COLORS[NBR_COLORS + index - NEW_COLOR_INDEX_BASE];
+  }
   return PAPER_COLORS[index % NBR_COLORS];
 }
 
 export function colorIndexFor(color: string): number {
   const index = PAPER_COLORS.indexOf(color as PaperColor);
-  return index === -1 ? 0 : index;
+  return index < NBR_COLORS ? Math.max(index, 0) : NEW_COLOR_INDEX_BASE + index - NBR_COLORS;
 }
 
 type DefaultNoteProperties = Pick<ArtBoardItem, 'extensionId' | 'colorIndex' | 'gridPosition' | 'properties'>;
@@ -29,9 +46,8 @@ export const noteDefaultProperties: Record<ExtensionId, DefaultNoteProperties> =
       screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 },
     },
     colorIndex: 0,
-    // A new note is a sticky note, until a paper is picked for one (latestNotePaper). Notes stored without a pad keep
-    // the notebook they were shown as.
-    properties: { pad: 'sticky' },
+    // New notes use the memo pad. Notes stored without a pad keep the notebook they were shown as.
+    properties: { pad: 'memo', paper: 'blank' },
   },
   [ExtensionId.Flow]: {
     extensionId: ExtensionId.Flow,
@@ -82,7 +98,9 @@ export const noteDefaultProperties: Record<ExtensionId, DefaultNoteProperties> =
 };
 
 /** What a note's paper is made of: its colour, and the pad and ruling picked in the paper picker. */
-export type NotePaper = Pick<ArtBoardItem, 'colorIndex'> & { properties: { pad?: unknown; paper?: unknown } };
+export type NotePaper = Pick<ArtBoardItem, 'colorIndex'> & {
+  properties: { pad?: unknown; paper?: unknown; paperIcon?: unknown };
+};
 
 /**
  * The paper of the note whose paper was changed last (pad, ruling or colour, in the paper picker), for a new note to
@@ -101,5 +119,8 @@ export function latestNotePaper(notes: readonly ArtBoardItem[]): NotePaper | und
     return undefined;
   }
   const { colorIndex, properties } = latest.note;
-  return { colorIndex, properties: { pad: properties['pad'], paper: properties['paper'] } };
+  return {
+    colorIndex,
+    properties: { pad: properties['pad'], paper: properties['paper'], paperIcon: properties['paperIcon'] },
+  };
 }

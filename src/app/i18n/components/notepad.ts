@@ -2,6 +2,9 @@ import type { TranslatedMessages } from '@c2n/core/localize.js';
 
 /** c2-notepad's text in French and Vietnamese: the components ship English only. */
 export const fr: TranslatedMessages = {
+  padMemo: 'Mémo',
+  icon: 'Icône',
+  noIcon: 'Sans icône',
   padNotebook: 'Cahier',
   padLegal: 'Bloc-notes',
   padSticky: 'Note adhésive',
@@ -14,6 +17,12 @@ export const fr: TranslatedMessages = {
   colorGreen: 'Vert',
   colorBlue: 'Bleu',
   colorPink: 'Rose',
+  colorOrange: 'Orange',
+  colorViolet: 'Violet',
+  colorRed: 'Rouge',
+  colorTeal: 'Sarcelle',
+  colorMint: 'Menthe',
+  colorLavender: 'Lavande',
   colorNight: 'Nuit',
   paperLined: 'Ligné',
   paperGrid: 'Quadrillé',
@@ -55,6 +64,9 @@ export const fr: TranslatedMessages = {
 };
 
 export const vi: TranslatedMessages = {
+  padMemo: 'Ghi chú',
+  icon: 'Biểu tượng',
+  noIcon: 'Không có biểu tượng',
   padNotebook: 'Sổ tay',
   padLegal: 'Tập giấy vàng',
   padSticky: 'Giấy nhớ',
@@ -67,6 +79,12 @@ export const vi: TranslatedMessages = {
   colorGreen: 'Xanh lá',
   colorBlue: 'Xanh dương',
   colorPink: 'Hồng',
+  colorOrange: 'Cam',
+  colorViolet: 'Tím',
+  colorRed: 'Đỏ',
+  colorTeal: 'Xanh mòng két',
+  colorMint: 'Xanh bạc hà',
+  colorLavender: 'Tím oải hương',
   colorNight: 'Đêm',
   paperLined: 'Kẻ dòng',
   paperGrid: 'Kẻ ô',

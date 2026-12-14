@@ -205,7 +205,7 @@ export function newNoteRecords(
   const paper = latestNotePaper(onBoard);
   if (paper) {
     defaults.colorIndex = paper.colorIndex;
-    for (const key of ['pad', 'paper'] as const) {
+    for (const key of ['pad', 'paper', 'paperIcon'] as const) {
       if (paper.properties[key] !== undefined) {
         defaults.properties[key] = paper.properties[key];
       }
