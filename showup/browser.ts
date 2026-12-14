@@ -1,5 +1,5 @@
 import { type BrowserContext, chromium, type Page } from '@playwright/test';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -59,8 +59,8 @@ export async function ready(page: Page, selector: string, settle = 600): Promise
 }
 
 /**
- * Waits until Home's photo is loaded, faded in and staying: a new profile first shows a bundled photo, then may swap in
- * the one of the day as soon as it is downloaded, so the same photo has to hold for a few seconds.
+ * Waits until Home's downloaded photo is loaded, faded in and staying. A new profile first shows a bundled stand-in;
+ * its stable appearance does not mean the background refill has finished.
  */
 export async function photoSettled(page: Page): Promise<string> {
   const shown = () =>
@@ -73,7 +73,7 @@ export async function photoSettled(page: Page): Promise<string> {
   let steady = 0;
   while (Date.now() < deadline && steady < 3) {
     const src = await shown();
-    steady = src && src === last ? steady + 1 : 0;
+    steady = src?.startsWith('blob:') && src === last ? steady + 1 : 0;
     last = src;
     await page.waitForTimeout(1000);
   }
@@ -102,21 +102,38 @@ export async function shootHome(page: Page, path: string): Promise<void> {
 export async function openDemo(
   theme: 'light' | 'dark',
   options: Parameters<typeof chromium.launchPersistentContext>[1] = {},
-): Promise<{ context: BrowserContext; page: Page; app: string; opened: number }> {
-  const { context, app } = await launchWithExtension(mkdtempSync(join(tmpdir(), 'noteme-showup-')), {
-    headless: true,
-    colorScheme: theme,
-    // Home's quotes follow the browser's language: English, as the demo is.
-    locale: 'en-US',
-    ...options,
-  });
-  const page = await context.newPage();
-  // When the page, and a video recorded of it, began.
-  const opened = Date.now();
-  await page.goto(app);
-  await loadDemoIntoExtension(page, theme);
-  await page.locator(`html[data-theme="${theme}"]`).waitFor({ state: 'attached' });
-  return { context, page, app, opened };
+): Promise<{ context: BrowserContext; page: Page; app: string; opened: number; close: () => Promise<void> }> {
+  const profile = mkdtempSync(join(tmpdir(), 'noteme-showup-'));
+  let context: BrowserContext | undefined;
+  const removeProfile = () => rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  try {
+    const launched = await launchWithExtension(profile, {
+      headless: true,
+      colorScheme: theme,
+      // Home's quotes follow the browser's language: English, as the demo is.
+      locale: 'en-US',
+      ...options,
+    });
+    context = launched.context;
+    const close = async () => {
+      try {
+        await context!.close();
+      } finally {
+        removeProfile();
+      }
+    };
+    const page = await context.newPage();
+    // When the page, and a video recorded of it, began.
+    const opened = Date.now();
+    await page.goto(launched.app);
+    await loadDemoIntoExtension(page, theme);
+    await page.locator(`html[data-theme="${theme}"]`).waitFor({ state: 'attached' });
+    return { context, page, app: launched.app, opened, close };
+  } catch (error) {
+    await context?.close().catch(() => undefined);
+    removeProfile();
+    throw error;
+  }
 }
 
 /** Renders HTML pieces (showup/design.ts) to PNGs at their size. */
@@ -135,6 +152,10 @@ export async function renderPieces(pieces: { html: string; path: string; width: 
       await page.close();
     }
   } finally {
-    await browser.close();
+    try {
+      await browser.close();
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   }
 }

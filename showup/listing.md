@@ -266,11 +266,11 @@ Privacy practices → one field per permission, in English. Keep the text the da
 update these when the manifest's permissions change.
 
 ```
-alarms: Schedules the reminders of the user's plans. One alarm is set for each upcoming plan, only while the user has switched Reminders on in Settings.
+alarms: Schedules reminders for up to 200 of the user's nearest upcoming plans at a time, only while the user has switched Reminders on in Settings.
 ```
 
 ```
-notifications (optional): Shows a reminder before a plan starts. Requested only when the user switches Reminders on in Settings; Noteme works without it.
+notifications (optional): Shows a reminder before a plan starts and confirms when a note is added from the address bar. Requested only when the user switches Reminders on in Settings; Noteme works without it.
 ```
 
 ```
@@ -290,7 +290,7 @@ favicon (optional): Shows the icons of those sites.
 ```
 
 The background service worker and the `nm` address-bar keyword need no permission. If the review asks about them: the
-worker only answers the address bar and shows the reminders; it reads the user's notes from the device's storage and
+worker handles address-bar actions, toolbar clicks and badges, and note-added and plan-reminder notifications; it reads the user's notes from the device's storage and
 sends nothing anywhere.
 
 ## What's new

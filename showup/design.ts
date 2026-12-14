@@ -28,9 +28,9 @@ function page(theme: Theme, width: number, height: number, body: string, css = '
   const bloom = (color: string, x: string, y: string, size: string) =>
     `radial-gradient(${size} at ${x} ${y}, color-mix(in srgb, ${color} ${p.glow * 100}%, transparent), transparent 70%)`;
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-    @font-face { font-family: RedHat; src: url('${asset('fonts/RedHatDisplay/RedHatDisplay-Regular.woff2')}'); font-weight: 400; }
-    @font-face { font-family: RedHat; src: url('${asset('fonts/RedHatDisplay/RedHatDisplay-Medium.woff2')}'); font-weight: 500; }
-    @font-face { font-family: RedHat; src: url('${asset('fonts/RedHatDisplay/RedHatDisplay-Bold.woff2')}'); font-weight: 700; }
+    @font-face { font-family: RedHat; src: url("${asset('fonts/RedHatDisplay/RedHatDisplay-Regular.woff2')}"); font-weight: 400; }
+    @font-face { font-family: RedHat; src: url("${asset('fonts/RedHatDisplay/RedHatDisplay-Medium.woff2')}"); font-weight: 500; }
+    @font-face { font-family: RedHat; src: url("${asset('fonts/RedHatDisplay/RedHatDisplay-Bold.woff2')}"); font-weight: 700; }
     * { box-sizing: border-box; margin: 0; }
     html, body { width: ${width}px; height: ${height}px; overflow: hidden; }
     body {

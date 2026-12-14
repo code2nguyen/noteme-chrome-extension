@@ -10,8 +10,9 @@ notes and your synced data are never touched.
 | `npm run showup`       | The store screenshots (1280x800), promo tiles (440x280, 1400x560), light and dark     |
 | `npm run showup:video` | The narrated video for YouTube (1080p mp4) and its subtitles (.srt); macOS and ffmpeg |
 
-What they make goes into `result/<YYYY-MM-DD>/`, ignored by git. Upload `store-01` to `store-05`, in that order: the
-store shows five. The images and video need the network (Home's photo comes from Wikimedia Commons).
+What they make goes into `result/<YYYY-MM-DD>/`, ignored by git. Choose one theme and upload
+`store-01-*-light.png` through `store-05-*-light.png`, or the matching `-dark.png` files, in that order: the store shows
+five. The images and video need the network (Home's photo comes from Wikimedia Commons).
 
 | File             | What to edit there                                                                 |
 | ---------------- | ---------------------------------------------------------------------------------- |

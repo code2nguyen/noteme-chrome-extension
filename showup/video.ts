@@ -14,7 +14,7 @@
 
 import type { BrowserContext, Locator, Page, Worker } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -38,6 +38,7 @@ interface Scene {
 const args = process.argv.slice(2);
 const theme: Theme = args[args.indexOf('--theme') + 1] === 'dark' ? 'dark' : 'light';
 const voice = args.includes('--voice') ? args[args.indexOf('--voice') + 1] : 'Samantha';
+requireBuild();
 const work = mkdtempSync(join(tmpdir(), 'noteme-video-'));
 
 /** Shows a title card (showup/design.ts) in the recorded tab. */
@@ -86,9 +87,8 @@ async function clickOn(page: Page, target: Locator): Promise<void> {
 const typeIn = (page: Page, text: string) => page.keyboard.type(text, { delay: 65 });
 
 /**
- * A picture of Chrome's address bar over the page, typing `nm + words`; the words then reach the extension as Chrome
- * hands them over (its address-bar handler, chrome.omnibox.onInputEntered). A headless browser has no address bar to
- * film, so this is the one drawn element of the video.
+ * A picture of Chrome's address bar over the page, typing `nm + words`. The script dispatches the extension's
+ * chrome.omnibox.onInputEntered handler; a headless browser has no address bar to film.
  */
 async function addressBar(page: Page, context: BrowserContext, words: string): Promise<void> {
   await page.evaluate(() => {
@@ -294,145 +294,148 @@ const srtTime = (s: number) => {
   return `${pad(Math.floor(ms / 3_600_000))}:${pad(Math.floor(ms / 60_000) % 60)}:${pad(Math.floor(ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
 };
 
-requireBuild();
-const out = resultDir();
-console.log(`Narration (${voice})…`);
-const lines = speak();
-
-/** How long a transition between two scenes lasts, in seconds. */
-const BLEND = 0.7;
-
-console.log(`Recording, ${theme}…`);
-// A 1920x1080 window with the app zoomed 1.5x: sharp 1080p frames, and the app at a size that reads on a phone.
-const { context, page, app, opened } = await openDemo(theme, {
-  viewport: SIZE,
-  recordVideo: { dir: work, size: SIZE },
-});
-await context.addInitScript(() =>
-  addEventListener('DOMContentLoaded', () => {
-    document.documentElement.style.zoom = '1.5';
-    // A pointer, and a ripple where it clicks: a headless browser films neither.
-    const pointer = document.createElement('div');
-    pointer.innerHTML =
-      '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l16 9.5-7 1.6 4.2 7.4-3 1.6-4.1-7.4L5 19z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
-    pointer.style.cssText =
-      'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;transition:opacity .2s;opacity:0;filter:drop-shadow(0 2px 3px rgb(0 0 0 / 30%))';
-    document.documentElement.append(pointer);
-    const scale = () => parseFloat(document.documentElement.style.zoom || '1');
-    addEventListener(
-      'mousemove',
-      (event) => {
-        pointer.style.opacity = '1';
-        pointer.style.transform = `translate(${event.clientX / scale()}px, ${event.clientY / scale()}px)`;
-      },
-      true,
-    );
-    addEventListener(
-      'mousedown',
-      (event) => {
-        const ripple = document.createElement('div');
-        ripple.style.cssText = `position:fixed;z-index:2147483646;pointer-events:none;left:${event.clientX / scale() - 22}px;top:${event.clientY / scale() - 22}px;width:44px;height:44px;border-radius:50%;background:rgb(47 111 115 / 35%);transition:transform .5s ease-out,opacity .5s ease-out`;
-        document.documentElement.append(ripple);
-        requestAnimationFrame(() => {
-          ripple.style.transform = 'scale(1.8)';
-          ripple.style.opacity = '0';
-        });
-        setTimeout(() => ripple.remove(), 600);
-      },
-      true,
-    );
-  }),
-);
-await page.reload();
-// Seconds into the recording, which began with the page.
-const clock = () => (Date.now() - opened) / 1000;
-const recording = page.video()!;
-const starts: number[] = [];
-const ends: number[] = [];
 try {
-  // Home's photo is downloaded before the first scene (that part is cut away), so Home shows it at once later.
-  await photoSettled(page);
-  for (const [i, scene] of SCENES.entries()) {
-    await scene.show(page, app);
-    starts.push(clock());
-    await scene.act?.(page, context);
-    // The scene holds while it blends in, for its line, and for a breath and the blend into the next one.
-    const end = starts[i] + BLEND + lines[i].seconds + 0.4 + BLEND;
-    await page.waitForTimeout(Math.max(0, (end - clock()) * 1000));
-    ends.push(clock());
+  const out = resultDir();
+  console.log(`Narration (${voice})…`);
+  const lines = speak();
+
+  /** How long a transition between two scenes lasts, in seconds. */
+  const BLEND = 0.7;
+
+  console.log(`Recording, ${theme}…`);
+  // A 1920x1080 window with the app zoomed 1.5x: sharp 1080p frames, and the app at a size that reads on a phone.
+  const { context, page, app, opened, close } = await openDemo(theme, {
+    viewport: SIZE,
+    recordVideo: { dir: work, size: SIZE },
+  });
+  // Seconds into the recording, which began with the page.
+  const clock = () => (Date.now() - opened) / 1000;
+  const recording = page.video()!;
+  const starts: number[] = [];
+  const ends: number[] = [];
+  try {
+    await context.addInitScript(() =>
+      addEventListener('DOMContentLoaded', () => {
+        document.documentElement.style.zoom = '1.5';
+        // A pointer, and a ripple where it clicks: a headless browser films neither.
+        const pointer = document.createElement('div');
+        pointer.innerHTML =
+          '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l16 9.5-7 1.6 4.2 7.4-3 1.6-4.1-7.4L5 19z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+        pointer.style.cssText =
+          'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;transition:opacity .2s;opacity:0;filter:drop-shadow(0 2px 3px rgb(0 0 0 / 30%))';
+        document.documentElement.append(pointer);
+        const scale = () => parseFloat(document.documentElement.style.zoom || '1');
+        addEventListener(
+          'mousemove',
+          (event) => {
+            pointer.style.opacity = '1';
+            pointer.style.transform = `translate(${event.clientX / scale()}px, ${event.clientY / scale()}px)`;
+          },
+          true,
+        );
+        addEventListener(
+          'mousedown',
+          (event) => {
+            const ripple = document.createElement('div');
+            ripple.style.cssText = `position:fixed;z-index:2147483646;pointer-events:none;left:${event.clientX / scale() - 22}px;top:${event.clientY / scale() - 22}px;width:44px;height:44px;border-radius:50%;background:rgb(47 111 115 / 35%);transition:transform .5s ease-out,opacity .5s ease-out`;
+            document.documentElement.append(ripple);
+            requestAnimationFrame(() => {
+              ripple.style.transform = 'scale(1.8)';
+              ripple.style.opacity = '0';
+            });
+            setTimeout(() => ripple.remove(), 600);
+          },
+          true,
+        );
+      }),
+    );
+    await page.reload();
+    // Home's photo is downloaded before the first scene (that part is cut away), so Home shows it at once later.
+    await photoSettled(page);
+    for (const [i, scene] of SCENES.entries()) {
+      await scene.show(page, app);
+      starts.push(clock());
+      await scene.act?.(page, context);
+      // The scene holds while it blends in, for its line, and for a breath and the blend into the next one.
+      const end = starts[i] + BLEND + lines[i].seconds + 0.4 + BLEND;
+      await page.waitForTimeout(Math.max(0, (end - clock()) * 1000));
+      ends.push(clock());
+    }
+  } finally {
+    await close();
+  }
+
+  console.log('Mixing…');
+  const raw = join(work, 'raw.webm');
+  renameSync(await recording.path(), raw);
+  // Each scene is cut from the recording (the loading between scenes is left out), then joined to the next by its
+  // transition. A scene's place in the film: where the previous one ends, less the blend they share.
+  const lengths = starts.map((start, i) => ends[i] - start);
+  const at: number[] = [];
+  lengths.forEach((_, i) => at.push(i === 0 ? 0 : at[i - 1] + lengths[i - 1] - BLEND));
+  const total = at.at(-1)! + lengths.at(-1)!;
+  // Each line starts once its scene has blended in.
+  const said = at.map((t, i) => (i === 0 ? t + 0.4 : t + BLEND));
+  const n = SCENES.length;
+  const video = [
+    `[0:v]split=${n}${starts.map((_, i) => `[s${i}]`).join('')}`,
+    ...starts.map(
+      (start, i) =>
+        `[s${i}]trim=start=${start.toFixed(3)}:end=${ends[i].toFixed(3)},setpts=PTS-STARTPTS,fps=30,format=yuv420p,settb=AVTB[v${i}]`,
+    ),
+    ...starts.slice(1).map((_, k) => {
+      const i = k + 1;
+      const from = i === 1 ? '[v0]' : `[x${i - 1}]`;
+      return `${from}[v${i}]xfade=transition=${SCENES[i].enter ?? 'fade'}:duration=${BLEND}:offset=${at[i].toFixed(3)}[x${i}]`;
+    }),
+    `[x${n - 1}]fade=t=in:st=0:d=0.6,fade=t=out:st=${(total - 0.8).toFixed(3)}:d=0.8[film]`,
+  ];
+  const audio = [
+    ...said.map((t, i) => `[${i + 1}:a]aresample=48000,adelay=delays=${Math.round(t * 1000)}:all=1[a${i}]`),
+    `${said.map((_, i) => `[a${i}]`).join('')}amix=inputs=${n}:normalize=0[voice]`,
+  ];
+  const mp4 = join(out, `noteme-video-${theme}.mp4`);
+  execFileSync('ffmpeg', [
+    '-y',
+    '-loglevel',
+    'error',
+    '-i',
+    raw,
+    ...lines.flatMap((l) => ['-i', l.file]),
+    '-filter_complex',
+    [...video, ...audio].join(';'),
+    '-map',
+    '[film]',
+    '-map',
+    '[voice]',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'slow',
+    '-crf',
+    '18',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    '-t',
+    total.toFixed(3),
+    '-movflags',
+    '+faststart',
+    mp4,
+  ]);
+  writeFileSync(
+    mp4.replace(/\.mp4$/, '.srt'),
+    SCENES.map(
+      (scene, i) => `${i + 1}\n${srtTime(said[i])} --> ${srtTime(said[i] + lines[i].seconds)}\n${scene.say}\n`,
+    ).join('\n'),
+  );
+  console.log(`Done: ${relative(ROOT, mp4)} (and .srt), ${Math.round(total)} s`);
+  if (total > 120) {
+    console.log('  Longer than the 2 minutes aimed at: shorten a line or drop a scene in SCENES.');
   }
 } finally {
-  await context.close();
-}
-
-console.log('Mixing…');
-const raw = join(work, 'raw.webm');
-renameSync(await recording.path(), raw);
-// Each scene is cut from the recording (the loading between scenes is left out), then joined to the next by its
-// transition. A scene's place in the film: where the previous one ends, less the blend they share.
-const lengths = starts.map((start, i) => ends[i] - start);
-const at: number[] = [];
-lengths.forEach((_, i) => at.push(i === 0 ? 0 : at[i - 1] + lengths[i - 1] - BLEND));
-const total = at.at(-1)! + lengths.at(-1)!;
-// Each line starts once its scene has blended in.
-const said = at.map((t, i) => (i === 0 ? t + 0.4 : t + BLEND));
-const n = SCENES.length;
-const video = [
-  `[0:v]split=${n}${starts.map((_, i) => `[s${i}]`).join('')}`,
-  ...starts.map(
-    (start, i) =>
-      `[s${i}]trim=start=${start.toFixed(3)}:end=${ends[i].toFixed(3)},setpts=PTS-STARTPTS,fps=30,format=yuv420p,settb=AVTB[v${i}]`,
-  ),
-  ...starts.slice(1).map((_, k) => {
-    const i = k + 1;
-    const from = i === 1 ? '[v0]' : `[x${i - 1}]`;
-    return `${from}[v${i}]xfade=transition=${SCENES[i].enter ?? 'fade'}:duration=${BLEND}:offset=${at[i].toFixed(3)}[x${i}]`;
-  }),
-  `[x${n - 1}]fade=t=in:st=0:d=0.6,fade=t=out:st=${(total - 0.8).toFixed(3)}:d=0.8[film]`,
-];
-const audio = [
-  ...said.map((t, i) => `[${i + 1}:a]aresample=48000,adelay=delays=${Math.round(t * 1000)}:all=1[a${i}]`),
-  `${said.map((_, i) => `[a${i}]`).join('')}amix=inputs=${n}:normalize=0[voice]`,
-];
-const mp4 = join(out, `noteme-video-${theme}.mp4`);
-execFileSync('ffmpeg', [
-  '-y',
-  '-loglevel',
-  'error',
-  '-i',
-  raw,
-  ...lines.flatMap((l) => ['-i', l.file]),
-  '-filter_complex',
-  [...video, ...audio].join(';'),
-  '-map',
-  '[film]',
-  '-map',
-  '[voice]',
-  '-c:v',
-  'libx264',
-  '-preset',
-  'slow',
-  '-crf',
-  '18',
-  '-pix_fmt',
-  'yuv420p',
-  '-c:a',
-  'aac',
-  '-b:a',
-  '192k',
-  '-t',
-  total.toFixed(3),
-  '-movflags',
-  '+faststart',
-  mp4,
-]);
-writeFileSync(
-  mp4.replace(/\.mp4$/, '.srt'),
-  SCENES.map(
-    (scene, i) => `${i + 1}\n${srtTime(said[i])} --> ${srtTime(said[i] + lines[i].seconds)}\n${scene.say}\n`,
-  ).join('\n'),
-);
-console.log(`Done: ${relative(ROOT, mp4)} (and .srt), ${Math.round(total)} s`);
-if (total > 120) {
-  console.log('  Longer than the 2 minutes aimed at: shorten a line or drop a scene in SCENES.');
+  rmSync(work, { recursive: true, force: true });
 }

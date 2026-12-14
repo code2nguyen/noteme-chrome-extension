@@ -42,7 +42,7 @@ const themes: Theme[] = ['light', 'dark'];
 
 /** Takes the bare screens, at twice 1280x800 so they stay sharp inside the frames. */
 async function captureScreens(theme: Theme, dir: string): Promise<void> {
-  const { context, page, app } = await openDemo(theme, {
+  const { page, app, close } = await openDemo(theme, {
     viewport: { width: 1280, height: 800 },
     deviceScaleFactor: 2,
   });
@@ -91,7 +91,7 @@ async function captureScreens(theme: Theme, dir: string): Promise<void> {
     await ready(page, 'ntm-settings-panel c2-sheet', 800);
     await shoot('settings');
   } finally {
-    await context.close();
+    await close();
   }
 }
 

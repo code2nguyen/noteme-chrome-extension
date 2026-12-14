@@ -17,7 +17,7 @@ const extensionIds: Record<Kind, string> = {
 };
 const dataTypes: Record<Kind, string> = { note: 'markdown', page: 'page', flow: 'flow', todo: 'todo', sheet: 'sheet' };
 /** How tall each kind's card starts (0: as tall as its content). */
-const rowsOf: Record<Kind, number> = { note: 10, page: 0, flow: 4, todo: 0, sheet: 0 };
+const rowsOf: Record<Kind, number> = { note: 10, page: 0, flow: 4, todo: 10, sheet: 0 };
 
 interface DemoNote {
   id: string;

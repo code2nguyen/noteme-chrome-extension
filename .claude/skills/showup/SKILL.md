@@ -9,7 +9,7 @@ Everything lives in `showup/` (see `showup/README.md`). The images come from the
 Playwright's own Chromium with a throwaway profile and the demo (`showup/demo-data.ts`): never from the user's Chrome.
 
 1. Run `npm run showup` (it builds first; about two minutes). It needs the network: Home's photo comes from Wikimedia
-   Commons. If it fails on a selector, the app's markup changed: fix the step in `showup/screenshots.ts`.
+   Commons. If it fails on a selector, check the step in `showup/browser.ts` or `showup/screenshots.ts`.
 2. Look at every `store-*.png` and `promo-*.png` in the newest `showup/result/<date>/` with the Read tool before
    reporting. Check: Home has a photo, no text is cut, no menu is half open, the demo text is English, light and dark
    both look right. Fix and run again rather than hand over a broken image.
