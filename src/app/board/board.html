@@ -17,7 +17,7 @@
     class="navbar__views"
     selection="single"
     appearance="segmented"
-    size="s"
+    size="m"
     [attr.aria-label]="t('board.views')"
     [value]="view()"
     (change)="changeView($event)"
@@ -29,11 +29,6 @@
       ><c2-feather-archive slot="prefix-icon"></c2-feather-archive>{{ t('common.archive') }}</c2-button
     >
   </c2-button-group>
-  @if (planOn()) {
-    <a class="navbar__link" routerLink="/plan"
-      ><c2-feather-calendar aria-hidden="true"></c2-feather-calendar>{{ t('board.plan') }}</a
-    >
-  }
 
   <div class="navbar__search">
     <c2-autocomplete
@@ -124,6 +119,10 @@
 
   <span class="navbar__spacer"></span>
 
+  @if (planOn()) {
+    <ntm-today-agenda />
+  }
+
   @if (inNotesView() && older().length > 0) {
     <c2-button class="navbar__older" (click)="olderOpen.set(true)">
       <c2-feather-clock slot="prefix-icon"></c2-feather-clock>
@@ -178,7 +177,12 @@
     </c2-menu-item>
   </c2-menu>
 
-  <c2-icon-button [attr.aria-label]="t('common.settings')" [tooltip]="t('common.settings')" (click)="openSettings()">
+  <c2-icon-button
+    class="navbar__settings"
+    [attr.aria-label]="t('common.settings')"
+    [tooltip]="t('common.settings')"
+    (click)="openSettings()"
+  >
     <c2-feather-settings></c2-feather-settings>
   </c2-icon-button>
 </header>
@@ -225,6 +229,7 @@
     >
       @for (item of items(); track item.id) {
         <c2-masonry-item
+          [class.board__tile--document]="item.extensionId === ExtensionId.Page || item.extensionId === ExtensionId.Flow"
           [attr.item-id]="item.id"
           [attr.label]="tileLabel(item)"
           [rows]="rowsOf(item)"
@@ -250,9 +255,9 @@
           }
           @if (item.extensionId === ExtensionId.Page || item.extensionId === ExtensionId.Flow) {
             @if (item.extensionId === ExtensionId.Page) {
-              <ntm-page-card [item]="item" [tags]="tagsOf(item)" />
+              <ntm-page-card [item]="item" />
             } @else {
-              <ntm-flow-card [item]="item" [tags]="tagsOf(item)" />
+              <ntm-flow-card [item]="item" />
             }
             <!-- The card is one link, so its buttons sit beside it, in the tile's top-right corner. -->
             <c2-icon-button
@@ -305,7 +310,6 @@
           } @else if (item.extensionId === ExtensionId.TodoList) {
             <ntm-todo-card
               [item]="item"
-              [tags]="tagsOf(item)"
               [pinned]="!!item.starred"
               [autofocus]="item.id === focusItemId()"
               (archive)="archive(item)"
@@ -316,7 +320,6 @@
           } @else if (item.extensionId === ExtensionId.Sheet) {
             <ntm-sheet-card
               [item]="item"
-              [tags]="tagsOf(item)"
               [pinned]="!!item.starred"
               [autofocus]="item.id === focusItemId()"
               (archive)="archive(item)"
@@ -328,7 +331,6 @@
           } @else {
             <ntm-note-card
               [item]="item"
-              [tags]="tagsOf(item)"
               [pinned]="!!item.starred"
               [autofocus]="item.id === focusItemId()"
               (archive)="archive(item)"
@@ -416,8 +418,9 @@
                   class="older__paper"
                   readonly
                   [attr.aria-label]="note.label"
-                  [attr.pad]="note.item.properties['pad'] ?? 'notebook'"
-                  [attr.paper]="note.item.properties['paper'] ?? 'lined'"
+                  [attr.pad]="notePaper(note.item).pad"
+                  [attr.paper]="notePaper(note.item).paper"
+                  [attr.paper-icon]="notePaper(note.item).paperIcon"
                   [attr.paper-color]="paperColor(note.item)"
                   [imageResolver]="images.resolve"
                   [value]="olderText(note.id)"

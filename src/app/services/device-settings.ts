@@ -26,7 +26,7 @@ export interface DeviceSettings {
 export const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
   language: 'auto',
   clock: '24h',
-  plan: false,
+  plan: true,
   reminders: false,
   reminderLead: 10,
 };
@@ -48,7 +48,7 @@ export function parseDeviceSettings(raw: unknown): DeviceSettings {
         ? (language as LanguageSetting)
         : DEFAULT_DEVICE_SETTINGS.language,
     clock: stored['clock'] === '12h' ? '12h' : '24h',
-    plan: stored['plan'] === true,
+    plan: typeof stored['plan'] === 'boolean' ? stored['plan'] : DEFAULT_DEVICE_SETTINGS.plan,
     reminders: stored['reminders'] === true,
     reminderLead: REMINDER_LEADS.includes(lead as ReminderLead)
       ? (lead as ReminderLead)

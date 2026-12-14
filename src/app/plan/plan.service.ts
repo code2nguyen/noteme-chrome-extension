@@ -3,7 +3,7 @@ import { INSTANCE_ID } from '../services/instance-id';
 import { STORAGE_API } from '../services/storage.api';
 import { PLAN_KEY } from '../services/storage-keys';
 import { uuid } from '../services/utils';
-import { parsePlans, PlanItem } from './plan';
+import { findPlan, parsePlans, PlanItem, PlanOccurrence } from './plan';
 
 export { PLAN_KEY };
 
@@ -55,8 +55,63 @@ export class PlanService {
     this.change((items) => items.filter((item) => item.id !== id));
   }
 
-  find(id: string | undefined): PlanItem | undefined {
-    return this.state().find((item) => item.id === id);
+  /** One instance becomes an exception; the rest of the series keeps its schedule. */
+  replaceOccurrence(occurrence: PlanOccurrence, changed: Omit<PlanItem, 'id'>): void {
+    if (!occurrence.seriesId || !occurrence.occurrenceDate) return;
+    const seriesId = occurrence.seriesId;
+    const date = occurrence.occurrenceDate;
+    this.change((items) => {
+      const updated = items.map((item) =>
+        item.id === seriesId && item.repeat
+          ? {
+              ...item,
+              repeat: { ...item.repeat, skipped: [...new Set([...(item.repeat.skipped ?? []), date])].sort() },
+            }
+          : item,
+      );
+      const {
+        id: _id,
+        repeat: _repeat,
+        seriesId: _seriesId,
+        occurrenceDate: _date,
+        virtual: _virtual,
+        ...fields
+      } = changed as PlanOccurrence;
+      const saved = { ...fields, seriesId, occurrenceDate: date };
+      return occurrence.virtual
+        ? [...updated, { ...saved, id: uuid() }]
+        : updated.map((item) => (item.id === occurrence.id ? { ...saved, id: item.id } : item));
+    });
+  }
+
+  removeOccurrence(occurrence: PlanOccurrence): void {
+    if (!occurrence.seriesId || !occurrence.occurrenceDate) {
+      this.remove(occurrence.id);
+      return;
+    }
+    if (!occurrence.virtual) {
+      this.remove(occurrence.id);
+      return;
+    }
+    const date = occurrence.occurrenceDate;
+    this.change((items) =>
+      items.map((item) =>
+        item.id === occurrence.seriesId && item.repeat
+          ? {
+              ...item,
+              repeat: { ...item.repeat, skipped: [...new Set([...(item.repeat.skipped ?? []), date])].sort() },
+            }
+          : item,
+      ),
+    );
+  }
+
+  removeSeries(id: string): void {
+    this.change((items) => items.filter((item) => item.id !== id && item.seriesId !== id));
+  }
+
+  find(id: string | undefined): PlanOccurrence | undefined {
+    return findPlan(this.state(), id);
   }
 
   private change(apply: (items: PlanItem[]) => PlanItem[]): void {

@@ -4,7 +4,17 @@
  */
 import { formatTime } from '../settings/settings';
 import type { ClockSetting } from '../settings/settings';
-import { addDays, fromIsoDay, isTimed, minutesOf, PlanItem } from './plan';
+import {
+  addDays,
+  expandPlans,
+  findPlan,
+  fromIsoDay,
+  isTimed,
+  isoDay,
+  minutesOf,
+  PlanItem,
+  PlanOccurrence,
+} from './plan';
 
 /** An alarm of a plan is named `plan:<id>`, and so is its notification. */
 export const REMINDER_PREFIX = 'plan:';
@@ -14,6 +24,11 @@ export const ALL_DAY_REMINDER_MINUTES = 9 * 60;
 
 /** Chrome keeps 500 alarms at most; the nearest plans get theirs, the next ones as these go off. */
 export const MAX_REMINDERS = 200;
+
+/** An event may override the device default, or opt out without changing other events. */
+export function reminderLead(item: PlanItem, defaultLead: number): number | null {
+  return item.alertMinutes === null ? null : (item.alertMinutes ?? defaultLead);
+}
 
 function at(day: string, minutes: number): number {
   const date = fromIsoDay(day);
@@ -69,26 +84,34 @@ export function upcomingReminders(
   limit = MAX_REMINDERS,
   reminded: ReadonlySet<string> = new Set(),
 ): Reminder[] {
+  const today = isoDay(new Date(now));
   return items
     .flatMap((item): Reminder[] => {
-      const name = REMINDER_PREFIX + item.id;
-      const when = reminderAt(item, lead);
-      if (when > now) {
-        return [{ name, when }];
-      }
-      return isTimed(item) && startsAt(item) > now && !reminded.has(reminderKey(item))
-        ? [{ name, when: startsAt(item) }]
-        : [];
+      const horizon = addDays(today, 62);
+      const last =
+        item.date > horizon ? (item.repeat?.frequency === 'weekly' ? addDays(item.date, 6) : item.date) : horizon;
+      const next = expandPlans([item], addDays(today, -1), last).find((occurrence) => {
+        const minutes = reminderLead(occurrence, lead);
+        if (minutes === null) return false;
+        const when = reminderAt(occurrence, minutes);
+        return (
+          when > now || (isTimed(occurrence) && startsAt(occurrence) > now && !reminded.has(reminderKey(occurrence)))
+        );
+      });
+      if (!next) return [];
+      const minutes = reminderLead(next, lead)!;
+      const at = reminderAt(next, minutes);
+      return [
+        { name: REMINDER_PREFIX + next.id, when: at > now ? at : startsAt(next as PlanItem & { start: string }) },
+      ];
     })
     .sort((a, b) => a.when - b.when)
     .slice(0, limit);
 }
 
 /** The plan an alarm or a notification is about, if it is one of ours and the plan is still there. */
-export function reminderPlan(name: string, items: readonly PlanItem[]): PlanItem | undefined {
-  return name.startsWith(REMINDER_PREFIX)
-    ? items.find((item) => item.id === name.slice(REMINDER_PREFIX.length))
-    : undefined;
+export function reminderPlan(name: string, items: readonly PlanItem[]): PlanOccurrence | undefined {
+  return name.startsWith(REMINDER_PREFIX) ? findPlan(items, name.slice(REMINDER_PREFIX.length)) : undefined;
 }
 
 /** Under the plan's title in its notification: "19:00 – 20:00", or `allDay` in the app's language. */

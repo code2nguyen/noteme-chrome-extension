@@ -1,14 +1,15 @@
 <div class="note__body" [class.note__body--tearing]="tearing()">
   <c2-notepad
     class="note__text"
+    [class.note__text--memo-title]="pad() === 'memo' && value().startsWith('# ')"
     [attr.aria-label]="t('common.note')"
     [attr.placeholder]="t('board.note.placeholder')"
     paper-picker
     actions-placement="end"
     tearable
-    [attr.floating-controls]="tags().length > 0 ? '' : null"
     [attr.pad]="pad()"
     [attr.paper]="paper()"
+    [attr.paper-icon]="paperIcon()"
     [attr.paper-color]="paperColor()"
     [style.--c2-notepad__sheet--rotate]="tilt()"
     [imageResolver]="images.resolve"
@@ -19,10 +20,6 @@
     (paper-change)="onPaperChange($event)"
     (page-tear)="onPageTear($event)"
   >
-    @if (tags().length > 0) {
-      <!-- The note's tags, printed at the top of the sheet; more than fit collapse into "+N". -->
-      <ntm-tag-row slot="header" class="note__tags" [tags]="tags()" />
-    }
     <!-- Moves the note's tile: its c2-masonry-item names this button in move-handle. -->
     <c2-icon-button
       slot="actions"

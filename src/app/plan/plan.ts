@@ -4,6 +4,29 @@
  */
 import type { MonthPlannerEvent } from '@c2n/components/month-planner';
 import type { WeekPlannerEvent } from '@c2n/components/week-planner';
+import { REMINDER_LEADS } from '../services/device-settings';
+
+export type RepeatFrequency = 'daily' | 'weekly' | 'monthly';
+
+export const PLAN_COLORS = [
+  { id: 'blue', value: '#3268b8', label: 'plan.color.blue' },
+  { id: 'teal', value: '#187b70', label: 'plan.color.teal' },
+  { id: 'coral', value: '#b94f58', label: 'plan.color.coral' },
+  { id: 'amber', value: '#96620f', label: 'plan.color.amber' },
+  { id: 'violet', value: '#7452a8', label: 'plan.color.violet' },
+  { id: 'slate', value: '#526174', label: 'plan.color.slate' },
+] as const;
+export type PlanColor = (typeof PLAN_COLORS)[number]['id'];
+
+export interface PlanRepeat {
+  frequency: RepeatFrequency;
+  /** Weekly days as JavaScript weekdays (Sunday 0 through Saturday 6); absent means the first event's weekday. */
+  weekdays?: number[];
+  /** Last occurrence, inclusive; absent means the series continues. */
+  until?: string;
+  /** Original dates removed or replaced by an edited occurrence. */
+  skipped?: string[];
+}
 
 export interface PlanItem {
   id: string;
@@ -15,6 +38,18 @@ export interface PlanItem {
   /** `HH:MM`; absent for an all-day plan. */
   start?: string;
   end?: string;
+  repeat?: PlanRepeat;
+  /** Undefined uses the device default; null turns this event's alert off. */
+  alertMinutes?: number | null;
+  color?: PlanColor;
+  /** A saved exception still belongs to its series, even if it moves to another day. */
+  seriesId?: string;
+  occurrenceDate?: string;
+}
+
+/** Expanded occurrences are shown in planners, but never stored as individual plans. */
+export interface PlanOccurrence extends PlanItem {
+  virtual?: true;
 }
 
 /** The end of the day: a plan may end at 24:00, never start there. */
@@ -77,6 +112,24 @@ export function parsePlans(raw: unknown): PlanItem[] {
     const timed =
       isValidTime(item.start ?? '') && isValidTime(item.end ?? '') && minutesOf(item.end!) > minutesOf(item.start!);
     const endDate = isValidDay(item.endDate ?? '') && item.endDate! > item.date! ? item.endDate : undefined;
+    const frequency = item.repeat?.frequency;
+    const weekdays = Array.isArray(item.repeat?.weekdays)
+      ? [...new Set(item.repeat.weekdays.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))].sort()
+      : [];
+    const repeat: PlanRepeat | undefined =
+      frequency === 'daily' || frequency === 'weekly' || frequency === 'monthly'
+        ? {
+            frequency,
+            ...(frequency === 'weekly' && weekdays.length ? { weekdays } : {}),
+            ...(isValidDay(item.repeat?.until ?? '') ? { until: item.repeat!.until } : {}),
+            ...(Array.isArray(item.repeat?.skipped)
+              ? { skipped: [...new Set(item.repeat.skipped.filter((day) => isValidDay(day)))].sort() }
+              : {}),
+          }
+        : undefined;
+    const alertMinutes = item.alertMinutes;
+    const linked =
+      typeof item.seriesId === 'string' && item.seriesId.length > 0 && isValidDay(item.occurrenceDate ?? '');
     return [
       {
         id: item.id,
@@ -84,9 +137,81 @@ export function parsePlans(raw: unknown): PlanItem[] {
         date: item.date!,
         ...(endDate ? { endDate } : {}),
         ...(timed ? { start: item.start, end: item.end } : {}),
+        ...(repeat ? { repeat } : {}),
+        ...(alertMinutes === null || REMINDER_LEADS.includes(alertMinutes as (typeof REMINDER_LEADS)[number])
+          ? { alertMinutes }
+          : {}),
+        ...(PLAN_COLORS.some((color) => color.id === item.color) ? { color: item.color } : {}),
+        ...(linked ? { seriesId: item.seriesId, occurrenceDate: item.occurrenceDate } : {}),
       },
     ];
   });
+}
+
+/** A monthly event on the 31st falls on the last day of shorter months. */
+function monthOccurrence(day: string, offset: number): string {
+  const first = fromIsoDay(day);
+  const month = new Date(first.getFullYear(), first.getMonth() + offset, 1);
+  month.setDate(Math.min(first.getDate(), new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()));
+  return isoDay(month);
+}
+
+/** Dates of a series beginning in the requested interval, without walking through its entire past. */
+function repeatDates(item: PlanItem & { repeat: PlanRepeat }, from: string, to: string): string[] {
+  const { frequency, until, skipped = [] } = item.repeat;
+  const last = until && until < to ? until : to;
+  if (last < item.date) return [];
+  const dates: string[] = [];
+  if (frequency === 'monthly') {
+    const [year, month] = from.split('-').map(Number);
+    const [startYear, startMonth] = item.date.split('-').map(Number);
+    let offset = Math.max(0, (year - startYear) * 12 + month - startMonth - 1);
+    for (let day = monthOccurrence(item.date, offset); day <= last; day = monthOccurrence(item.date, ++offset)) {
+      if (day >= item.date && day >= from && !skipped.includes(day)) dates.push(day);
+    }
+  } else if (frequency === 'weekly') {
+    const weekdays = item.repeat.weekdays?.length ? item.repeat.weekdays : [fromIsoDay(item.date).getDay()];
+    const selected = new Set(weekdays);
+    for (let day = from > item.date ? from : item.date; day <= last; day = addDays(day, 1)) {
+      if (selected.has(fromIsoDay(day).getDay()) && !skipped.includes(day)) dates.push(day);
+    }
+  } else {
+    for (let day = from > item.date ? from : item.date; day <= last; day = addDays(day, 1)) {
+      if (!skipped.includes(day)) dates.push(day);
+    }
+  }
+  return dates;
+}
+
+/** Materialize only the requested calendar window; a repeating series stays one stored record. */
+export function expandPlans(items: readonly PlanItem[], from: string, to: string): PlanOccurrence[] {
+  if (!isValidDay(from) || !isValidDay(to) || to < from) return [];
+  return items.flatMap((item): PlanOccurrence[] => {
+    if (!item.repeat) return item.date <= to && (item.endDate ?? item.date) >= from ? [item] : [];
+    const span = item.endDate ? daysBetween(item.date, item.endDate) : 0;
+    const { repeat: _repeat, ...base } = item;
+    return repeatDates(item as PlanItem & { repeat: PlanRepeat }, addDays(from, -span), to).map((day) => ({
+      ...base,
+      id: `${item.id}@${day}`,
+      date: day,
+      ...(span ? { endDate: addDays(day, span) } : {}),
+      seriesId: item.id,
+      occurrenceDate: day,
+      virtual: true,
+    }));
+  });
+}
+
+/** Resolve a clicked or alarmed occurrence back to its series only while it still exists. */
+export function findPlan(items: readonly PlanItem[], id: string | undefined): PlanOccurrence | undefined {
+  if (!id) return undefined;
+  const stored = items.find((item) => item.id === id);
+  if (stored) return stored;
+  const at = id.lastIndexOf('@');
+  if (at < 0) return undefined;
+  const master = items.find((item) => item.id === id.slice(0, at) && item.repeat);
+  const day = id.slice(at + 1);
+  return master && isValidDay(day) ? expandPlans([master], day, day).find((item) => item.id === id) : undefined;
 }
 
 /** Plans of one day, all-day ones first, then by time. */
@@ -106,9 +231,14 @@ export function allDayInWeek(items: readonly PlanItem[], first: string): PlanIte
 
 /** The timed plans, as c2-week-planner events (it shows each in the dated week that holds it). */
 export function toWeekEvents(items: readonly PlanItem[]): WeekPlannerEvent[] {
-  return items
-    .filter(isTimed)
-    .map((item) => ({ id: item.id, title: item.title, date: item.date, start: item.start, end: item.end }));
+  return items.filter(isTimed).map((item) => ({
+    id: item.id,
+    title: item.title,
+    date: item.date,
+    start: item.start,
+    end: item.end,
+    ...(item.color ? { color: PLAN_COLORS.find((color) => color.id === item.color)!.value, textColor: '#ffffff' } : {}),
+  }));
 }
 
 /** Every plan as a c2-month-planner bar; a timed one says its time first. */
@@ -118,6 +248,7 @@ export function toMonthEvents(items: readonly PlanItem[]): MonthPlannerEvent[] {
     title: isTimed(item) ? `${item.start} ${item.title}` : item.title,
     start: item.date,
     ...(item.endDate ? { end: item.endDate } : {}),
+    ...(item.color ? { color: PLAN_COLORS.find((color) => color.id === item.color)!.value, textColor: '#ffffff' } : {}),
   }));
 }
 

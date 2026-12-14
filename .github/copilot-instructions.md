@@ -1,21 +1,13 @@
 <!-- c2n:start (managed by `npx c2n-skill install`, edits inside are replaced) -->
 
-## UI components: use c2n (`c2-*` elements from `@c2n/*`)
+## UI: use the c2n components (`c2-*`)
 
-This project builds its UI from the c2n web components. **Before writing any UI markup, use a `c2-*` element instead of a native element or a hand-rolled widget**, even when the task does not mention c2n:
+Refresh this block and the c2n skills with the project's installed `@c2n/skill`, through its package manager (`npx @c2n/skill install`, `pnpm exec c2n-skill install`, `yarn c2n-skill install`, `bun run c2n-skill install`), never the unscoped `npx c2n-skill` the marker above names (an older installer looks for that marker).
 
-- `<button>` → `c2-button` / `c2-icon-button`; `<input>` → `c2-text-field`, `c2-number-input`, `c2-date-input`, `c2-checkbox`, `c2-radio`, `c2-switch`, `c2-slider`; `<textarea>` → `c2-textarea`; `<select>` → `c2-select` / `c2-autocomplete`
-- `<dialog>` → `c2-modal` / `c2-sheet`; `<details>` → `c2-details` / `c2-accordion`; `<progress>` → `c2-progress`; a data grid (sorting, selection, many rows) → `c2-table` (a short static `<table>` can stay native); tabs, menus, tooltips, toasts, cards, badges, pagination → their `c2-*` element
-- Not listed here? Call the c2n MCP tool `search_components` before concluding none fits. Write plain HTML only when nothing fits, and say so.
-
-Then:
-
-- Never write a `c2-*` tag, attribute, slot, event or `--c2-*` variable from memory. Before using a component, call `get_component` for its API and `get_examples` for markup; call `get_theme` before writing CSS. Without the MCP tools, read `node_modules/@c2n/components/custom-elements.json`.
-- Build the child elements a container expects: `get_component` lists them under "Children" (`c2-dashboard` holds `c2-dash-card`, `c2-tabs` holds `c2-tab`).
-- Restyle a component only through its documented CSS variables, `--c2-<component>__<part>[__<state>]--<property>`, set on a class or the element. Do not put `border`, `padding`, `background`, `color` or size rules on a `c2-*` host, do not reach into its shadow DOM, and use `::part()` only for parts `get_component` lists.
-- Theme once: import `@c2n/components/theme.css` at the app root and set `--c2-theme--*` tokens on `:root`.
-- Before finishing, check what you wrote with the MCP tool `validate_markup` (or `npx -y @c2n/mcp validate src`) and fix what it reports. Mark a deliberate native element with a `c2n-ignore` comment.
-- When you notice c2n itself could be better (a component bug, a missing feature or component, a workaround or hack you had to write, docs or an MCP answer that is wrong), mark any workaround with a `c2n-workaround: <reason>` comment and ask the developer whether to report it: once per problem, at the end of the task unless it blocks you. If they agree, draft the issue with the MCP tool `report_issue`. Never submit an issue yourself: the developer reviews and submits it.
-- The `c2n-components` skill (`.github/skills/c2n-components/SKILL.md`) has the full workflow. To move the app to a newer c2n version, follow the `c2n-upgrade` skill beside it: it migrates breaking changes and retires the `c2n-workaround`s the new version fixes.
+- For any UI work, even when the task does not mention c2n, use a `c2-*` element instead of a native control (`<button>`, `<input>`, `<select>`, `<textarea>`, `<dialog>`, `<details>`, `<progress>`) or a hand-rolled widget. Find the right one with the c2n MCP tool `search_components` (without it, in the skill's `references/component-catalog.md`). Write plain HTML only when nothing fits, and say so.
+- Before writing UI, follow the `c2n-components` skill (`.github/skills/c2n-components/SKILL.md`); to move the app to a newer c2n version, the `c2n-upgrade` skill beside it.
+- Never write a `c2-*` tag, attribute, slot, event or `--c2-*` variable from memory: read it with the c2n MCP tool `get_component` (without it, from `node_modules/@c2n/components/custom-elements.json` of the package that depends on `@c2n/components` (under Yarn Plug'n'Play, which has no `node_modules`, load `@c2n/components/custom-elements.json` with `yarn node` from that package)).
+- Before finishing, check the files you wrote with the c2n MCP tool `validate_markup` (or `node node_modules/@c2n/mcp/dist/cli.js validate <files or folders>`), fix what it reports, and mark a deliberate native element with a `c2n-ignore` comment.
+- Before writing a `c2n-workaround` comment or reporting a c2n bug, reproduce it against the real element (a test or the page): reading the built code is not a reproduction. The skill says how to report.
 
 <!-- c2n:end -->

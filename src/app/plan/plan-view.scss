@@ -38,6 +38,16 @@
   font-weight: 600;
 }
 
+.plan-bar__views {
+  --c2-button-group__segmented--padding: 1px;
+}
+
+.plan-bar__views c2-button {
+  --c2-button__container--padding-left: 10px;
+  --c2-button__container--padding-right: 10px;
+  --c2-button__container--font-size: calc(14px * var(--ntm-text-scale));
+}
+
 .plan {
   flex: 1;
   display: flex;
@@ -76,13 +86,6 @@
   --c2-button__container--height: 28px;
   --c2-button__container--font-size: calc(13px * var(--ntm-text-scale));
   --c2-button__container--border-radius: 999px;
-}
-
-.plan__hint {
-  margin: 0;
-  text-align: center;
-  font-size: calc(13px * var(--ntm-text-scale));
-  color: var(--c2-theme--color-on-surface-variant);
 }
 
 .plan__day {
@@ -161,6 +164,53 @@
   margin-top: 12px;
 }
 
+.plan__dialog-options {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.plan__dialog-field {
+  display: grid;
+  gap: 5px;
+  font-size: calc(13px * var(--ntm-text-scale));
+  color: var(--c2-theme--color-on-surface-variant);
+}
+
+.plan__color-swatch {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+
+.plan__weekdays {
+  --c2-button-group--border: 1px solid var(--c2-theme--color-outline);
+  --c2-button-group__divider--color: var(--c2-theme--color-outline);
+  --c2-button__container--background-color: transparent;
+  --c2-button__container--color: var(--c2-theme--color-on-surface);
+  --c2-button__container__hover--background-color: var(--c2-theme--color-surface-container);
+  --c2-button__container__hover--color: var(--c2-theme--color-on-surface);
+  --c2-button__container__selected--background-color: var(--c2-theme--color-primary-container);
+  --c2-button__container__selected--color: var(--c2-theme--color-primary);
+}
+
+.plan__dialog-series,
+.plan__dialog-reminder-off {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: calc(13px * var(--ntm-text-scale));
+  color: var(--c2-theme--color-on-surface-variant);
+}
+
+.plan__dialog-alert-hint {
+  margin: -4px 0 0;
+  font-size: calc(12px * var(--ntm-text-scale));
+  color: var(--c2-theme--color-on-surface-variant);
+}
+
 .plan__dialog-actions {
   display: flex;
   align-items: center;
@@ -173,7 +223,34 @@
 }
 
 .plan__dialog-delete {
+  --c2-button__container--background-color: transparent;
+  --c2-button__container--border: 1px solid var(--c2-theme--color-error, #c0392b);
   --c2-button__container--color: var(--c2-theme--color-error, #c0392b);
+  --c2-button__container__hover--background-color: color-mix(
+    in srgb,
+    var(--c2-theme--color-error, #c0392b) 8%,
+    transparent
+  );
+  --c2-button__container__hover--color: var(--c2-theme--color-error, #c0392b);
+  --c2-button__container__hover--border: 1px solid var(--c2-theme--color-error, #c0392b);
+  --c2-button__icon--color: var(--c2-theme--color-error, #c0392b);
+}
+
+.plan__dialog-delete-menu {
+  --c2-menu--min-width: 240px;
+  --c2-menu--padding-top: 6px;
+  --c2-menu--padding-right: 6px;
+  --c2-menu--padding-bottom: 6px;
+  --c2-menu--padding-left: 6px;
+  --c2-menu-item--min-height: 48px;
+  --c2-menu-item--padding-top: 8px;
+  --c2-menu-item--padding-bottom: 8px;
+  --c2-menu-item__description--color: var(--c2-theme--color-on-surface-variant);
+  --c2-menu-item__destructive__hover--background: color-mix(
+    in srgb,
+    var(--c2-theme--color-error, #c0392b) 8%,
+    transparent
+  );
 }
 
 @media (max-width: 640px) {

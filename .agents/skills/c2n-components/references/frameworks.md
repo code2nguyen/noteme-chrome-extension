@@ -155,11 +155,51 @@ binding on a tag that has not upgraded yet silently falls back to an attribute.
   editor at `@c2n/framework-types`' `dist/html-custom-data.json` for attribute completion, and take event detail
   types from each package's event map.
 
+### Button activation in Svelte
+
+Svelte cannot see the native button inside `c2-button`. If `onclick` triggers accessibility warnings, put this
+action in `activate.ts`. It listens once for pointer and keyboard clicks. Keep compiler warnings enabled and
+avoid a second role, tab stop or key handler. For submission, use `type="submit"` and handle the form's
+`onsubmit` once.
+
+```ts
+/** A c2-button's inner button already turns Enter and Space into clicks. */
+export function activate(node: HTMLElement, handler: (event: MouseEvent) => void) {
+  const click = (event: MouseEvent) => {
+    const disabledAttribute = node.getAttribute('disabled');
+    const disabled =
+      node.matches(':disabled') ||
+      (disabledAttribute !== null && disabledAttribute !== 'false' && disabledAttribute !== '0') ||
+      node.getAttribute('aria-disabled') === 'true';
+    if (!disabled) handler(event);
+  };
+  node.addEventListener('click', click);
+  return {
+    update(next: typeof handler) {
+      handler = next;
+    },
+    destroy() {
+      node.removeEventListener('click', click);
+    },
+  };
+}
+```
+
+```svelte
+<script lang="ts">
+  import { activate } from './activate'
+  let count = $state(0)
+</script>
+
+<c2-button use:activate={() => count++}>Add one ({count})</c2-button>
+```
+
 ## Table cells
 
 `renderCell` cannot return framework markup (it is handed to Lit). To build one with a Lit template, take `html`
-from `@c2n/core/lit-helper.js` rather than adding `lit` to the application: it is the same instance the
-components render with, so there is no version to pin by hand and no second copy of Lit in the bundle.
+from `@c2n/core/lit-helper.js` rather than importing `lit`: it is the same instance the components render with, so
+there is no second copy of Lit in the bundle. Add `@c2n/core` to the application's dependencies at the version of
+`@c2n/components` (pnpm and Yarn Plug'n'Play refuse an import the package does not declare).
 Mark the column `cell-slot` and render light-DOM children into `slot="cell:<line>:<field>"`, where `line` is the display line (after sort, filter and grouping, page offset included). Render them only for the lines `range-change` reports: `detail.rows` is one `{ line, key, row }` per rendered data row; a child whose line is outside the window is left unassigned, and after a sort, filter or page change the same line holds another row, so re-render from the next `range-change`. The children stay in the document, so ordinary CSS reaches them; `renderCell`/the column format is the fallback.
 
 Do not hand-write that subscription: `@c2n/components/table` ships it as `useRenderedRows`. React: `useRenderedRows(ref)` from

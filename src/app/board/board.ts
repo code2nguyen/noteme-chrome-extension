@@ -13,7 +13,7 @@ import {
   viewChildren,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Actions, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
 import type { Autocomplete, AutocompleteSelectEventDetail } from '@c2n/components/autocomplete';
@@ -26,7 +26,7 @@ import { distinctUntilChanged, filter, map, startWith, switchMap, take } from 'r
 
 import './board-elements';
 import { ExtensionId } from '../extension-id';
-import { latestNotePaper, noteDefaultProperties, paperColorFor } from '../note-config';
+import { latestNotePaper, noteDefaultProperties, notePaperFor } from '../note-config';
 import { DataService } from '../services/data.service';
 import { DeviceSyncService } from '../services/device-sync.service';
 import { FULL_SCREEN, SearchSuggestion, searchShortcut, searchSuggestions } from '../services/search-results';
@@ -52,6 +52,7 @@ import { PageCard } from './page-card';
 import { NotePreview } from './note-preview';
 import { SheetCard } from './sheet-card';
 import { TodoCard } from './todo-card';
+import { TodayAgenda } from './today-agenda';
 import { bringIntoView } from './bring-into-view';
 import { hasTag, matchingTags, tagsInUse, tagTone } from '../tags/tags';
 import {
@@ -108,7 +109,7 @@ const NO_TAGS: string[] = [];
   selector: 'ntm-board',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [ArchiveView, NoteCard, NotePreview, PageCard, FlowCard, TodoCard, SheetCard, RouterLink, SettingsPanel],
+  imports: [ArchiveView, NoteCard, NotePreview, PageCard, FlowCard, TodoCard, SheetCard, TodayAgenda, SettingsPanel],
   templateUrl: './board.html',
   styleUrl: './board.scss',
   host: {
@@ -529,7 +530,8 @@ export class Board {
   }
 
   changeView(event: Event): void {
-    const view = (event as CustomEvent<{ value: string }>).detail.value === 'archive' ? 'archive' : 'notes';
+    const value = (event as CustomEvent<{ value: string }>).detail.value;
+    const view = value === 'archive' ? 'archive' : 'notes';
     this.showView(view);
   }
 
@@ -744,7 +746,7 @@ export class Board {
     const paper = kind === ExtensionId.TextNote ? latestNotePaper(this.boardItems()) : undefined;
     if (paper) {
       defaults.colorIndex = paper.colorIndex;
-      for (const key of ['pad', 'paper'] as const) {
+      for (const key of ['pad', 'paper', 'paperIcon', 'paperColor'] as const) {
         if (paper.properties[key] !== undefined) {
           defaults.properties[key] = paper.properties[key];
         }
@@ -946,8 +948,12 @@ export class Board {
     });
   }
 
+  notePaper(item: ArtBoardItem) {
+    return notePaperFor(item);
+  }
+
   paperColor(item: ArtBoardItem): string {
-    return paperColorFor(item.colorIndex);
+    return this.notePaper(item).paperColor;
   }
 
   /** A note's markdown, for the sheet to show it on its paper. */

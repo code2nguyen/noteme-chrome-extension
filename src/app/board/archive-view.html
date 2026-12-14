@@ -148,8 +148,9 @@
         class="archive__paper"
         readonly
         [attr.aria-label]="note.label"
-        [attr.pad]="note.item.properties['pad'] ?? 'notebook'"
-        [attr.paper]="note.item.properties['paper'] ?? 'lined'"
+        [attr.pad]="notePaper(note.item).pad"
+        [attr.paper]="notePaper(note.item).paper"
+        [attr.paper-icon]="notePaper(note.item).paperIcon"
         [attr.paper-color]="paperColor(note.item)"
         [imageResolver]="images.resolve"
         [value]="markdown(note.id)"

@@ -79,6 +79,10 @@
   }
 }
 
+.home__link--plan {
+  --c2-phosphor-icon--size: 19px;
+}
+
 .home__search {
   // The glass is the wrapper's: the field inside it is see-through, so the blur shows through it.
   @extend %glass;
@@ -110,6 +114,7 @@
 
 .home__search-field {
   flex: 1;
+  --c2-autocomplete--font-size: calc(14px * var(--ntm-text-scale));
   --c2-autocomplete--min-height: 44px;
   --c2-autocomplete--padding: 0 16px;
   --c2-autocomplete--gap: 10px;

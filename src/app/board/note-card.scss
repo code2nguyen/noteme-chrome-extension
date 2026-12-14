@@ -65,6 +65,7 @@
 .note__body {
   flex: 1;
   min-height: 0;
+  border-radius: inherit;
   // Text wraps, so a note only ever scrolls down: anything decorative that pokes out sideways is clipped, rather than
   // giving a horizontal scrollbar whose height then forces a vertical one.
   overflow: hidden auto;
@@ -98,6 +99,11 @@
   --c2-notepad__controls--opacity: 0;
 }
 
+// Match the memo sheet to its tile so the layer behind rounded corners cannot show at the edges.
+.note__text[pad='memo'] {
+  --c2-notepad__sheet--border-radius: var(--c2-theme--radius-lg, 8px);
+}
+
 // Dark papers: the theme's coloured papers are bright enough there that the ink, and the caret, which is drawn in it,
 // fell to 2.5–3.5:1. A deeper paper (38% of its hue: at 22% it read as mud) and an ink near white
 // keep every one above 4.7:1, and deep highlighters keep highlighted text readable.
@@ -125,6 +131,12 @@
 // other pads, which then line up with the cards beside them) and below it for the sheets of a tear-off pad.
 .note__text::part(sheet) {
   min-height: calc(100cqh - var(--c2-notepad__pad--padding-top, 12px) - var(--c2-notepad__pad--padding-bottom, 0px));
+}
+
+// A titled memo makes its controls float over the heading and sizes the writing to its text. Fill the board-sized
+// sheet with that writing surface too, so its rules continue all the way down an otherwise short memo.
+.note__text--memo-title::part(writing) {
+  min-height: calc(100cqh - var(--c2-notepad__pad--padding-top, 0px) - var(--c2-notepad__pad--padding-bottom, 0px));
 }
 
 // A sticky note leans by 1–1.5deg: its sheet sits 8px inside the tile, room for the corners of a tile up to ~600px wide.

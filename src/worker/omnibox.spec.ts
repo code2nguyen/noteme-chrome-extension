@@ -249,12 +249,12 @@ describe('newNoteRecords', () => {
     ]);
   });
 
-  it('starts a sticky note first in an empty Noteme', () => {
+  it('starts a blank memo first in an empty Noteme', () => {
     const fresh = newNoteRecords({}, 'hello', 'one', NOW);
     expect(JSON.parse(fresh['ART_BOARD_ITEM__one'])).toMatchObject({
       gridPosition: { order: -1 },
       colorIndex: 0,
-      properties: { pad: 'sticky' },
+      properties: { pad: 'memo', paper: 'blank' },
     });
     expect(JSON.parse(fresh['_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard'])).toEqual(['one']);
   });

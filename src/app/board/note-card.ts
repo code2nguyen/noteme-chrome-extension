@@ -16,7 +16,7 @@ import type { MenuSelectEventDetail } from '@c2n/components/menu';
 import type { Notepad, NotepadPaperChangeEventDetail } from '@c2n/components/notepad';
 import { filter } from 'rxjs/operators';
 
-import { colorIndexFor, paperColorFor } from '../note-config';
+import { colorIndexFor, notePaperFor } from '../note-config';
 import { getCurrentDate } from '../services/utils';
 import { I18n } from '../i18n/i18n.service';
 import { ImageStore } from '../services/image-store';
@@ -25,7 +25,6 @@ import { INSTANCE_ID } from '../services/instance-id';
 import { ArtBoardItem } from '../store/models';
 import { DataType } from '../store/models/data-type';
 import { bringIntoView } from './bring-into-view';
-import { TagRow } from '../tags/tag-row';
 
 /**
  * A quick note: a c2-notepad written right on the board, with its actions menu (pin, archive, delete) in the
@@ -36,7 +35,6 @@ import { TagRow } from '../tags/tag-row';
   selector: 'ntm-note-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [TagRow],
   templateUrl: './note-card.html',
   styleUrl: './note-card.scss',
   host: {
@@ -71,11 +69,11 @@ export class NoteCard {
   readonly tearing = signal(false);
 
   private readonly itemId = computed(() => this.item().id);
-  /** Its hashtags, read from its words by the board. */
-  readonly tags = input<string[]>([]);
-  readonly paperColor = computed(() => paperColorFor(this.item().colorIndex));
-  readonly pad = computed(() => (this.item().properties['pad'] as string | undefined) ?? 'notebook');
-  readonly paper = computed(() => (this.item().properties['paper'] as string | undefined) ?? 'lined');
+  readonly paperSettings = computed(() => notePaperFor(this.item()));
+  readonly paperColor = computed(() => this.paperSettings().paperColor);
+  readonly pad = computed(() => this.paperSettings().pad);
+  readonly paper = computed(() => this.paperSettings().paper);
+  readonly paperIcon = computed(() => this.paperSettings().paperIcon);
   /**
    * A sticky note leans by 1–1.5deg either way, the same each time for a note (picked from its id), and less than the
    * notepad's own 1–4deg, which would not fit its tile. Other pads stand straight.
@@ -163,15 +161,22 @@ export class NoteCard {
     });
   }
 
-  /** The paper picker sets pad, ruling and colour together; the colour keeps living in `colorIndex` as in 2.x. */
+  /** The paper picker sets pad, ruling and colour together; extended colours are stored by name for old sync clients. */
   onPaperChange(event: Event): void {
-    const { pad, paper, paperColor } = (event as CustomEvent<NotepadPaperChangeEventDetail>).detail;
+    const { pad, paper, paperColor, paperIcon } = (event as CustomEvent<NotepadPaperChangeEventDetail>).detail;
     const item = this.item();
     this.dataService.updateArtBoardItem({
       ...item,
       colorIndex: colorIndexFor(paperColor),
       // Dated apart from the note, whose date every layout change moves: a new note starts on the paper picked last.
-      properties: { ...item.properties, pad, paper, paperModifiedDate: getCurrentDate() },
+      properties: {
+        ...item.properties,
+        pad,
+        paper,
+        ...(paperIcon !== undefined ? { paperIcon } : {}),
+        paperColor,
+        paperModifiedDate: getCurrentDate(),
+      },
     });
   }
 

@@ -361,10 +361,7 @@ test('settings are kept in chrome.storage.sync once sync is on', async ({ newTab
     page.evaluate(() =>
       chrome.storage.sync.get('NOTEME_SETTINGS').then((r) => JSON.parse(String(r['NOTEME_SETTINGS'] ?? '{}'))),
     );
-  // Plan is off until chosen under Features; its week settings come with it.
-  await page.locator('ntm-settings-panel c2-select.settings__features').click();
-  await page.locator('c2-list-item', { hasText: 'A week and month calendar' }).click();
-  await page.keyboard.press('Escape');
+  // Plan is on by default, and its week settings sync with the rest of the profile.
   await expect.poll(async () => (await synced()).features).toEqual(['plan']);
   await page.locator('ntm-settings-panel c2-button', { hasText: 'Sunday' }).click();
   await expect.poll(async () => (await synced()).weekStart).toBe('sunday');
@@ -447,11 +444,8 @@ test('a plan has a reminder alarm while reminders are on', async ({ context, new
     background.evaluate(async () =>
       (await chrome.alarms.getAll()).map((alarm) => ({ name: alarm.name, when: alarm.scheduledTime })),
     );
-  // Plan on, as Settings › Features switches it.
+  // Plan is on by default on a new install.
   await page.goto(page.url().split('#')[0] + '#/?settings=1');
-  await page.locator('ntm-settings-panel .settings__features').click();
-  await page.locator('ntm-settings-panel .settings__features c2-list-item', { hasText: 'Plan' }).click();
-  await page.keyboard.press('Escape');
   await expect(page.locator('ntm-settings-panel').getByRole('switch', { name: 'Reminders' })).toBeVisible();
   await shot(page, 'extension-settings-reminders');
 
@@ -483,6 +477,32 @@ test('a plan has a reminder alarm while reminders are on', async ({ context, new
     PLAN__ITEMS: { items: [{ id: 'dentist', title: 'Dentist', date: day, start: '15:00', end: '16:00' }] },
   });
   await expect.poll(alarms).toEqual([{ name: 'plan:dentist', when: at(14, 45) }]);
+
+  // A skipped occurrence is silent; the next weekly date uses its own five-minute lead.
+  const nextWeek = new Date(tomorrow);
+  nextWeek.setDate(nextWeek.getDate() + 7);
+  const nextWeekDay = [nextWeek.getFullYear(), nextWeek.getMonth() + 1, nextWeek.getDate()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join('-');
+  await seed(page, 'local', {
+    PLAN__ITEMS: {
+      items: [
+        {
+          id: 'weekly',
+          title: 'Team sync',
+          date: day,
+          start: '10:00',
+          end: '11:00',
+          repeat: { frequency: 'weekly', skipped: [day] },
+          alertMinutes: 5,
+        },
+        { id: 'silent', title: 'No alert', date: day, start: '12:00', end: '13:00', alertMinutes: null },
+      ],
+    },
+  });
+  await expect
+    .poll(alarms)
+    .toEqual([{ name: `plan:weekly@${nextWeekDay}`, when: new Date(nextWeek).setHours(9, 55, 0, 0) }]);
 
   await seed(page, 'local', { DEVICE__SETTINGS: { ...device, reminders: false } });
   await expect.poll(alarms).toEqual([]);
@@ -714,14 +734,16 @@ test('a hashtag written in a note of any kind tags it, and the board shows the n
   const tiles = page.locator('c2-masonry-item');
   await expect(tiles).toHaveCount(3);
   const list = page.locator('ntm-todo-card');
-  await expect(list.locator('ntm-tag-row c2-chip')).toHaveText(['Groceries']);
+  await expect(list).toContainText('#Groceries');
+  await expect(list.locator('ntm-tag-row')).toHaveCount(0);
 
   // A note: a hashtag typed in it, and it has the tag. Nothing else to fill in.
   const note = page.locator('ntm-note-card', { hasText: 'Pho broth' });
   await notepadSurface(note).click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type(' #groceries');
-  await expect(note.locator('ntm-tag-row c2-chip')).toHaveText(['groceries']);
+  await expect(note).toContainText('#groceries');
+  await expect(note.locator('ntm-tag-row')).toHaveCount(0);
 
   // The tags filter in the bar: one tag whatever its case. Picked, the board shows its notes; several, the notes of
   // any of them; none, every note.
@@ -775,7 +797,8 @@ test('a hashtag written in a note of any kind tags it, and the board shows the n
     await page.keyboard.press('Backspace');
   }
   await page.keyboard.type('doctor');
-  await expect(dentist.locator('ntm-tag-row c2-chip')).toHaveText(['doctor']);
+  await expect(dentist).toContainText('#doctor');
+  await expect(dentist.locator('ntm-tag-row')).toHaveCount(0);
   // No note has #dentist any more, so it filters nothing: the board shows every note, not none, and the note being
   // written in keeps its card and the keys typed.
   await expect(tiles).toHaveCount(4);
@@ -851,7 +874,7 @@ test("a page's tags are written in its bar, and the board shows them", async ({ 
   await expect(field.locator('.tags-field__tag')).toHaveText(['#travel', '#ideas', '#food']);
 
   await page.goto(page.url().split('#')[0] + '#/main-board');
-  await expect(page.locator('ntm-page-card ntm-tag-row c2-chip')).toHaveText(['travel', 'ideas', 'food']);
+  await expect(page.locator('ntm-page-card ntm-tag-row')).toHaveCount(0);
   await page.locator('ntm-board .navbar__tags').click();
   await expect(page.locator('#tags-picker c2-chip')).toHaveCount(3);
   await page.locator('#tags-picker c2-chip', { hasText: 'travel' }).click();

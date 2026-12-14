@@ -10,7 +10,6 @@ import { FlowIcons, flowNodes } from '../flow/flow-nodes';
 import { I18n } from '../i18n/i18n.service';
 import { DataService } from '../services/data.service';
 import { ArtBoardItem } from '../store/models';
-import { TagRow } from '../tags/tag-row';
 
 /**
  * A flow on the board: its title over the flow itself, drawn small and still (fitted to the card, its boxes in their
@@ -21,19 +20,17 @@ import { TagRow } from '../tags/tag-row';
   selector: 'ntm-flow-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [RouterLink, TagRow],
+  imports: [RouterLink],
   template: `
     <a class="flow-card" [routerLink]="['/flow', item().id]" [queryParams]="item().boardId ? {} : { from: 'archive' }">
-      <span class="flow-card__kind">
-        <c2-feather-share-2 aria-hidden="true"></c2-feather-share-2>
-        <span>{{ t('common.flow') }} · <c2-relative-time min-unit="minute" [date]="edited()"></c2-relative-time></span>
+      <span class="flow-card__header">
+        <span class="flow-card__kind" role="img" [attr.aria-label]="t('common.flow')">
+          <c2-feather-share-2 aria-hidden="true"></c2-feather-share-2>
+        </span>
+        <span class="flow-card__title" [class.flow-card__title--untitled]="!title()">{{
+          title() || t('common.untitled.flow')
+        }}</span>
       </span>
-      <span class="flow-card__title" [class.flow-card__title--untitled]="!title()">{{
-        title() || t('common.untitled.flow')
-      }}</span>
-      @if (tags().length > 0) {
-        <ntm-tag-row class="flow-card__tags" [tags]="tags()" />
-      }
       @if (nodes().length > 0) {
         <c2-flow
           class="flow-card__flow"
@@ -55,8 +52,6 @@ export class FlowCard {
   private readonly dataService = inject(DataService);
 
   readonly item = input.required<ArtBoardItem>();
-  /** Its hashtags, read from its words by the board. */
-  readonly tags = input<string[]>([]);
 
   private readonly data = toSignal(
     toObservable(computed(() => this.item().id)).pipe(switchMap((id) => this.dataService.getItemData(id))),
@@ -68,10 +63,4 @@ export class FlowCard {
   private readonly icons: FlowIcons = new Map();
   readonly nodes = computed(() => flowNodes(this.doc(), this.icons));
   readonly edges = computed(() => this.doc().edges);
-  readonly edited = computed(() => {
-    const item = this.item();
-    const data = this.data();
-    // An empty placeholder (no data stored yet) carries the time it was made, not when the note was edited.
-    return (data?.empty ? undefined : data?.modifiedDate) ?? item.dataModifiedDate ?? item.modifiedDate;
-  });
 }

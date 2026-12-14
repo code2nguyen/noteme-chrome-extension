@@ -17,7 +17,7 @@ export type WeekStart = 'monday' | 'sunday';
  */
 export type HomeNotesSetting = 'off' | 'auto' | 'pinned' | 'edited';
 
-/** Optional parts of Noteme, switched on or off in Settings. Plan is the first; more will join it. */
+/** Parts of Noteme that can be switched on or off in Settings. Plan is the first; more will join it. */
 export type Feature = 'plan';
 
 /** The optional features, in the order Settings lists them; their names are messages (`settings.feature.<id>`). */
@@ -71,8 +71,8 @@ export const DEFAULT_SETTINGS: Settings = {
   shortcuts: true,
   homeNotes: 'auto',
   weekStart: 'monday',
-  // Every feature is opt-in: switched on in Settings.
-  features: [],
+  // Plan is ready on a new install; a saved empty list still keeps it off by choice.
+  features: ['plan'],
   // Quick notes, to-do lists and settings follow the Chrome profile, until switched off in Settings.
   sync: true,
 };

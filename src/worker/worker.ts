@@ -16,6 +16,7 @@ import {
   isReminderDue,
   REMINDER_PREFIX,
   reminderKey,
+  reminderLead,
   reminderPlan,
   reminderText,
   upcomingReminders,
@@ -317,13 +318,15 @@ async function reminded(): Promise<string[]> {
 async function remind(name: string): Promise<void> {
   const [settings, items] = await Promise.all([deviceSettings(), plans()]);
   const item = reminderPlan(name, items);
+  const lead = item ? reminderLead(item, settings.reminderLead) : null;
   // Switched off, deleted or moved since the alarm was set: nothing to say (a moved plan has its new alarm).
   if (
     item &&
     settings.plan &&
     settings.reminders &&
     chrome.notifications &&
-    isReminderDue(item, settings.reminderLead, Date.now())
+    lead !== null &&
+    isReminderDue(item, lead, Date.now())
   ) {
     const language = resolveLanguage(settings.language);
     await chrome.notifications.create(name, {
@@ -332,10 +335,9 @@ async function remind(name: string): Promise<void> {
       title: item.title,
       message: reminderText(item, settings.clock, localeTag(language), message(language, 'plan.allDay')),
     });
-    // Only the plans still there are kept, so the list stays as short as the plans are few.
-    const current = new Set(items.map(reminderKey));
-    const announced = [...(await reminded()).filter((key) => current.has(key)), reminderKey(item)];
-    await chrome.storage.session.set({ [REMINDED_KEY]: [...new Set(announced)] });
+    // Keep a bounded session history, including virtual occurrences, so an already announced instance cannot return.
+    const announced = [...new Set([...(await reminded()), reminderKey(item)])].slice(-1000);
+    await chrome.storage.session.set({ [REMINDED_KEY]: announced });
   }
   await scheduleReminders();
 }

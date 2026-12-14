@@ -94,19 +94,38 @@
   }
 
   &[data-paper='yellow'] {
-    --ntm-note-paper: color-mix(in srgb, #f5d547 30%, var(--c2-theme--color-surface));
+    --ntm-note-paper: color-mix(in srgb, var(--ntm-paper-yellow-hue) 30%, var(--c2-theme--color-surface));
   }
 
   &[data-paper='green'] {
-    --ntm-note-paper: color-mix(in srgb, #bddcb2 30%, var(--c2-theme--color-surface));
+    --ntm-note-paper: color-mix(in srgb, var(--ntm-paper-green-hue) 30%, var(--c2-theme--color-surface));
   }
 
   &[data-paper='blue'] {
-    --ntm-note-paper: color-mix(in srgb, #b8ceee 30%, var(--c2-theme--color-surface));
+    --ntm-note-paper: color-mix(in srgb, var(--ntm-paper-blue-hue) 30%, var(--c2-theme--color-surface));
   }
 
   &[data-paper='pink'] {
-    --ntm-note-paper: color-mix(in srgb, #f4b8c3 30%, var(--c2-theme--color-surface));
+    --ntm-note-paper: color-mix(in srgb, var(--ntm-paper-pink-hue) 30%, var(--c2-theme--color-surface));
+  }
+
+  &[data-paper='orange'] {
+    --ntm-note-paper: color-mix(in srgb, var(--ntm-paper-orange-hue) 30%, var(--c2-theme--color-surface));
+  }
+  &[data-paper='violet'] {
+    --ntm-note-paper: color-mix(in srgb, var(--ntm-paper-violet-hue) 30%, var(--c2-theme--color-surface));
+  }
+  &[data-paper='red'] {
+    --ntm-note-paper: color-mix(in srgb, var(--ntm-paper-red-hue) 30%, var(--c2-theme--color-surface));
+  }
+  &[data-paper='teal'] {
+    --ntm-note-paper: color-mix(in srgb, var(--ntm-paper-teal-hue) 30%, var(--c2-theme--color-surface));
+  }
+  &[data-paper='mint'] {
+    --ntm-note-paper: color-mix(in srgb, var(--ntm-paper-mint-hue) 30%, var(--c2-theme--color-surface));
+  }
+  &[data-paper='lavender'] {
+    --ntm-note-paper: color-mix(in srgb, var(--ntm-paper-lavender-hue) 30%, var(--c2-theme--color-surface));
   }
 
   &[data-paper='night'] {

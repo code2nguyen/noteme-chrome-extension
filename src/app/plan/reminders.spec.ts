@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanItem } from './plan';
-import { isReminderDue, reminderAt, reminderKey, reminderPlan, reminderText, upcomingReminders } from './reminders';
+import {
+  isReminderDue,
+  reminderAt,
+  reminderKey,
+  reminderLead,
+  reminderPlan,
+  reminderText,
+  upcomingReminders,
+} from './reminders';
 
 const at = (year: number, month: number, day: number, hour = 0, minute = 0) =>
   new Date(year, month - 1, day, hour, minute).getTime();
@@ -79,6 +87,61 @@ describe('reminderPlan', () => {
     expect(reminderPlan('plan:trip', [dinner, trip])).toBe(trip);
     expect(reminderPlan('plan:gone', [dinner, trip])).toBeUndefined();
     expect(reminderPlan('trip', [dinner, trip])).toBeUndefined();
+  });
+});
+
+describe('series and event alert choices', () => {
+  const series: PlanItem = {
+    id: 'class',
+    title: 'Class',
+    date: '2026-11-20',
+    start: '19:00',
+    end: '20:00',
+    repeat: { frequency: 'weekly' },
+    alertMinutes: 5,
+  };
+
+  it('uses the event lead and excludes an event with alerts off', () => {
+    expect(reminderLead(series, 15)).toBe(5);
+    expect(reminderLead({ ...dinner, alertMinutes: null }, 15)).toBeNull();
+    expect(upcomingReminders([series, { ...dinner, alertMinutes: null }], 15, at(2026, 11, 20, 18, 30))).toEqual([
+      { name: 'plan:class@2026-11-20', when: at(2026, 11, 20, 18, 55) },
+    ]);
+  });
+
+  it('schedules the next occurrence after one fires, skipping an excluded date', () => {
+    const next = at(2026, 11, 20, 19, 1);
+    expect(upcomingReminders([series], 15, next)).toEqual([
+      { name: 'plan:class@2026-11-27', when: at(2026, 11, 27, 18, 55) },
+    ]);
+    const skipped = { ...series, repeat: { frequency: 'weekly' as const, skipped: ['2026-11-27'] } };
+    expect(upcomingReminders([skipped], 15, next)).toEqual([
+      { name: 'plan:class@2026-12-04', when: at(2026, 12, 4, 18, 55) },
+    ]);
+    expect(reminderPlan('plan:class@2026-11-27', [series])).toMatchObject({ date: '2026-11-27' });
+    expect(reminderPlan('plan:class@2026-11-27', [skipped])).toBeUndefined();
+  });
+
+  it('looks past the normal horizon for the next selected weekday of a distant weekly series', () => {
+    const distant: PlanItem = {
+      ...series,
+      date: '2027-01-30',
+      repeat: { frequency: 'weekly', weekdays: [1] },
+    };
+    expect(upcomingReminders([distant], 5, at(2026, 11, 20, 19, 1))).toEqual([
+      { name: 'plan:class@2027-02-01', when: at(2027, 2, 1, 18, 55) },
+    ]);
+  });
+
+  it('schedules the next chosen weekday when a weekly series uses several days', () => {
+    const weekdays: PlanItem = {
+      ...series,
+      repeat: { frequency: 'weekly', weekdays: [1, 5] },
+    };
+    expect(upcomingReminders([weekdays], 15, at(2026, 11, 20, 19, 1))).toEqual([
+      { name: 'plan:class@2026-11-23', when: at(2026, 11, 23, 18, 55) },
+    ]);
+    expect(reminderPlan('plan:class@2026-11-24', [weekdays])).toBeUndefined();
   });
 });
 

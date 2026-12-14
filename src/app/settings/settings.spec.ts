@@ -5,6 +5,7 @@ import { startupSettingsAction } from './settings.service';
 describe('parseSettings', () => {
   it('gives the defaults for nothing stored', () => {
     expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
+    expect(parseSettings(null).features).toEqual(['plan']);
     expect(parseSettings('garbage')).toEqual(DEFAULT_SETTINGS);
   });
 
@@ -16,10 +17,10 @@ describe('parseSettings', () => {
   });
 
   it('keeps the features switched on, known ones only, none included', () => {
-    expect(parseSettings({}).features).toEqual([]);
+    expect(parseSettings({}).features).toEqual(['plan']);
     expect(parseSettings({ features: [] }).features).toEqual([]);
     expect(parseSettings({ features: ['plan', 'teleport'] }).features).toEqual(['plan']);
-    expect(parseSettings({ features: 'plan' }).features).toEqual([]);
+    expect(parseSettings({ features: 'plan' }).features).toEqual(['plan']);
   });
 
   it('keeps a known text size only', () => {
