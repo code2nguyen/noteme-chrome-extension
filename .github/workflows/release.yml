@@ -47,6 +47,7 @@ jobs:
       - run: npm ci
         env:
           HUSKY: '0' # no pre-commit hook on the version commit
+          C2N_SKIP_SKILL_INSTALL: '1' # preserve checked-in agent guidance so npm version sees a clean tree
 
       # The version script syncs src/manifest.json and files the commits since the last release in CHANGELOG.md.
       - name: Bump the version
