@@ -2,6 +2,7 @@
   "name": "noteme-chrome-extension",
   "version": "3.0.8",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": "^22.22.2 || >=24.15.0"
