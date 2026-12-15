@@ -237,3 +237,7 @@ Version 3 is a Manifest V3 extension and reads the data 2.x stored, unchanged:
   format when you edit it.
 - Vocabulary notes are gone; existing ones open as JSON code notes.
 - The 13 note colours map onto the notepad's six paper colours.
+
+## License
+
+Noteme is licensed under the [MIT License](LICENSE).
