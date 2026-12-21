@@ -38,15 +38,6 @@
 
 .navbar__views {
   flex: none;
-  --c2-button-group__segmented--padding: 1px;
-  --c2-button__icon--size: 14px;
-  --c2-button__container--gap: 6px;
-}
-
-.navbar__views c2-button {
-  --c2-button__container--padding-left: 10px;
-  --c2-button__container--padding-right: 10px;
-  --c2-button__container--font-size: calc(14px * var(--ntm-text-scale));
 }
 
 .navbar__search {
@@ -248,6 +239,7 @@
 .navbar__new {
   flex: none;
   --c2-menu--min-width: 260px;
+  --c2-menu-item__icon--size: var(--ntm-note-type-icon-size);
 }
 
 .navbar__new-button {
@@ -305,6 +297,16 @@
   --c2-masonry-item__handle--background: var(--c2-theme--color-surface-container, #3d4046);
   --c2-masonry-item__handle--color: var(--ntm-accent);
   --c2-masonry-item__resize-edge__hover--color: transparent;
+}
+
+// Let each grid's column handles own the right edge of its header. The card still resizes below it.
+.board__tile--table::part(resize-edge),
+.board__tile--sheet::part(resize-edge) {
+  top: calc(62px + 26px * var(--ntm-text-scale));
+}
+
+.board__tile--sheet:has(ntm-sheet-card.sheet--formula-bar)::part(resize-edge) {
+  top: calc(100px + 26px * var(--ntm-text-scale));
 }
 
 // A flow keeps the built-in handle, in the top left corner. A note has its own move button among its actions, and a
@@ -526,7 +528,7 @@
   border-radius: 8px;
   background: var(--c2-theme--color-surface-container);
   color: var(--c2-theme--color-on-surface);
-  --c2-feather-icon--size: 14px;
+  --c2-phosphor-icon--size: var(--ntm-note-type-icon-size);
 }
 
 // A quick note on its paper's colour, as on the board.

@@ -20,6 +20,7 @@ import * as spinner from './spinner';
 import * as splitPanel from './split-panel';
 import * as spreadsheet from './spreadsheet';
 import * as switchField from './switch';
+import * as table from './table';
 import * as textField from './text-field';
 import * as timeInput from './time-input';
 import * as toast from './toast';
@@ -52,6 +53,7 @@ export function registerComponentTranslations(): void {
       'split-panel': splitPanel.fr,
       spreadsheet: spreadsheet.fr,
       switch: switchField.fr,
+      table: table.fr,
       'text-field': textField.fr,
       'time-input': timeInput.fr,
       toast: toast.fr,
@@ -78,6 +80,7 @@ export function registerComponentTranslations(): void {
       'split-panel': splitPanel.vi,
       spreadsheet: spreadsheet.vi,
       switch: switchField.vi,
+      table: table.vi,
       'text-field': textField.vi,
       'time-input': timeInput.vi,
       toast: toast.vi,

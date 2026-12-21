@@ -1,6 +1,5 @@
 import { inject } from '@angular/core';
 import { Router, Routes } from '@angular/router';
-import { Home } from './home/home';
 import { hasFeature } from './settings/settings';
 import { SettingsService } from './settings/settings.service';
 
@@ -19,7 +18,7 @@ const planOn = async () => {
 };
 
 export const routes: Routes = [
-  { path: '', component: Home, pathMatch: 'full' },
+  { path: '', loadComponent: () => import('./home/home').then((m) => m.Home), pathMatch: 'full' },
   { path: 'main-board', loadComponent: () => import('./board/board').then((m) => m.Board) },
   { path: 'page/:id', loadComponent: () => import('./page/page-view').then((m) => m.PageView) },
   {

@@ -51,7 +51,7 @@ async function captureScreens(theme: Theme, dir: string): Promise<void> {
     await shootHome(page, join(dir, `home-${theme}.png`));
 
     await page.goto(`${app}#/main-board`);
-    await ready(page, 'ntm-tag-row c2-chip', 1500);
+    await ready(page, 'ntm-board .navbar__search-field', 1500);
     await shoot('board');
 
     await page.goto(`${app}#/main-board?tag=travel`);

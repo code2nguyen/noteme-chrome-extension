@@ -49,12 +49,20 @@ describe('card rows', () => {
 
   it('a new sheet card is as tall as its rows, up to twelve, until it is resized', () => {
     const sheet = newItem(ExtensionId.Sheet);
-    expect(cardRows(sheet, () => 3)).toBe(8);
-    expect(cardRows(sheet, () => 12)).toBe(16);
-    expect(cardRows(sheet, () => 40)).toBe(16);
-    expect(storedRows(sheet, 8, () => 3)).toBe(0);
+    expect(cardRows(sheet, () => 3)).toBe(6);
+    expect(cardRows(sheet, () => 12)).toBe(14);
+    expect(cardRows(sheet, () => 40)).toBe(14);
+    expect(storedRows(sheet, 6, () => 3)).toBe(0);
     expect(storedRows(sheet, 11, () => 3)).toBe(11);
     expect(cardRows(newItem(ExtensionId.Sheet, 11), () => 3)).toBe(11);
+  });
+
+  it('a table card follows its rows until resized', () => {
+    const table = newItem(ExtensionId.Table);
+    expect(cardRows(table, () => 3)).toBe(6);
+    expect(cardRows(table, () => 12)).toBe(14);
+    expect(storedRows(table, 6, () => 3)).toBe(0);
+    expect(cardRows(newItem(ExtensionId.Table, 11), () => 3)).toBe(11);
   });
 
   it('reads a page text only for a card that follows its excerpt', () => {

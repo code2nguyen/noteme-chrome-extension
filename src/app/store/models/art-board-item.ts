@@ -5,6 +5,8 @@ export interface ArtBoardItem {
   id: string;
   extensionId: ExtensionId;
   boardId?: string;
+  /** Absent on pre-workspace notes: they belong to the default workspace, including in the Archive. */
+  workspaceId?: string;
   gridPosition: GridPosition;
   starred?: boolean;
   /** When it was last pinned (ISO date), for the order of Home's notes; unset on notes pinned before it was recorded. */

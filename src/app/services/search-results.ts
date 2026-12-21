@@ -26,6 +26,7 @@ export function searchSuggestions(
   data: Dictionary<ItemData>,
   t: Translate,
   locale: string,
+  workspaceName?: (item: ArtBoardItem) => string,
 ): SearchSuggestion[] {
   return items.map((item) => {
     const itemData = data[item.id];
@@ -39,7 +40,14 @@ export function searchSuggestions(
     return {
       id: item.id,
       label,
-      description: `${t(shortKindKey(kind))} · ${edited}`,
+      description: [
+        workspaceName?.(item),
+        t(shortKindKey(kind)),
+        !item.boardId && workspaceName ? t('common.archive') : undefined,
+        edited,
+      ]
+        .filter(Boolean)
+        .join(' · '),
     };
   });
 }

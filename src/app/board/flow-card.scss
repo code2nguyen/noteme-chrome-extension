@@ -42,7 +42,7 @@
   align-items: center;
   flex: none;
   color: var(--c2-theme--color-on-surface-variant);
-  --c2-feather-icon--size: 16px;
+  --c2-phosphor-icon--size: var(--ntm-note-type-icon-size);
 }
 
 .flow-card__title {

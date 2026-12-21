@@ -39,6 +39,9 @@ import { INSTANCE_ID } from '../services/instance-id';
 import { pageMarkdownToText } from '../services/utils';
 import { TagsField } from '../tags/tags-field';
 import { cleanTags } from '../tags/tags';
+import { WorkspaceService } from '../workspace/workspace.service';
+import { workspaceQuery } from '../workspace/workspace';
+import { WorkspaceMove } from '../workspace/workspace-move';
 import { ArtBoardItem, ItemData } from '../store/models';
 import { DataType } from '../store/models/data-type';
 
@@ -53,7 +56,7 @@ const SAVING_DELAY = 700;
   selector: 'ntm-page-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [RouterLink, TagsField],
+  imports: [WorkspaceMove, RouterLink, TagsField],
   templateUrl: './page-view.html',
   styleUrl: './page-view.scss',
 })
@@ -61,6 +64,7 @@ export class PageView {
   private readonly dataService = inject(DataService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly workspaces = inject(WorkspaceService);
   private readonly instanceId = inject(INSTANCE_ID);
   private readonly injector = inject(Injector);
   private readonly titleField = viewChild<ElementRef<InlineEdit>>('titleField');
@@ -89,6 +93,18 @@ export class PageView {
   readonly modified = signal<string | undefined>(undefined);
   private readonly createdDate = signal<string | undefined>(undefined);
   private item: ArtBoardItem | undefined;
+  readonly currentItem = signal<ArtBoardItem | undefined>(undefined);
+  private readonly openedWorkspace = toSignal(this.route.queryParamMap.pipe(map((params) => params.get('workspace'))), {
+    initialValue: null,
+  });
+  readonly boardQuery = computed(() => ({
+    workspace: workspaceQuery(
+      this.workspaces.resolve(
+        this.inArchive() ? this.openedWorkspace() : (this.currentItem()?.workspaceId ?? this.openedWorkspace()),
+      ),
+    ),
+    view: this.inArchive() ? 'archive' : null,
+  }));
   /** The page shown: Angular reuses this view from one page to the next. */
   private shownId: string | undefined;
   /** Whether the shown page's stored title and text are bound: until then the view holds nothing of it. */
@@ -132,6 +148,7 @@ export class PageView {
       )
       .subscribe(([item, data]) => {
         this.item = item;
+        this.currentItem.set(item);
         this.found.set(!!item);
         this.archived.set(!!item && !item.boardId);
         this.modified.set(data.empty ? undefined : data.modifiedDate);
@@ -240,7 +257,11 @@ export class PageView {
     } else {
       this.dataService.removeArtBoardItem(item);
     }
-    this.router.navigate(['/main-board']);
+    this.router.navigate(['/main-board'], {
+      queryParams: {
+        workspace: workspaceQuery(this.workspaces.resolve(this.currentItem()?.workspaceId ?? this.openedWorkspace())),
+      },
+    });
   }
 
   private save(changes: { data?: string; properties?: { title?: string; tags?: string[] } }): void {

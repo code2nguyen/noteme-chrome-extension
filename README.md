@@ -17,8 +17,9 @@ a photo behind it all.
 
 ### Notes on a board
 
-The board (`main-board`) holds every kind of note as a card, laid out by `c2-masonry`. **New** (or a key on the board:
-<kbd>N</kbd> a note, <kbd>P</kbd> a page, <kbd>F</kbd> a flow, <kbd>T</kbd> a to-do list) adds one:
+Each workspace on the board (`main-board`) holds notes as cards, laid out by `c2-masonry`. **New** (or a key on the board:
+<kbd>N</kbd> a note, <kbd>P</kbd> a page, <kbd>F</kbd> a flow, <kbd>T</kbd> a to-do list, <kbd>S</kbd> a sheet,
+<kbd>B</kbd> a table) adds one:
 
 - **Note**: a quick thought on ruled paper (`c2-notepad`): bold, italic, underline, strike, inks, highlighters and
   checklists; pads, rulings and paper colours from its Paper button.
@@ -33,18 +34,25 @@ The board (`main-board`) holds every kind of note as a card, laid out by `c2-mas
 - **To-do list**: tasks checked off right on the card (`c2-todo-list`): drag to reorder, swipe to archive, a progress
   ring, renamed in its heading.
 - **Sheet**: rows, columns and formulas worked on its card (`c2-spreadsheet`), with the totals of the selection;
-  copied cells paste into a page as a table.
+  copied cells paste into a page as a table. Right-click a cell or header to manage rows and columns.
+- **Table**: a simple, editable table (`c2-table`) with named columns, gentle horizontal dividers, and controls to
+  add and remove rows and columns in its right-click menu. Click a header to rename it and double-click cells to edit them.
+  The card's Style menu toggles a tinted header and alternating row backgrounds. Both sheets and tables fill their cards,
+  adapt when the card is resized, and support double-clicking a column divider to fit its contents.
 
+- **Workspaces**: My notes is the default and contains all existing notes after an upgrade. Click the workspace name to
+  open its board, or its chevron to switch, create or edit workspaces with a name, icon and color. Move a note from its
+  actions menu. Deleting a workspace returns its notes to My notes.
 - Arrange the board: move cards by their handle, resize them by their edges, pin one so it stays in place.
 - Notes you have not edited lately move to **Older notes**, filtered by kind; pin one to bring it back to the board.
-- **Archive** clears notes off the board and keeps them, as a list with a preview of each; select several to restore or
-  delete them together from the action bar.
+- **Archive** is shared by every workspace. It keeps notes with their workspace membership, so restoring one puts it
+  back in its workspace; select several to restore or delete them together from the action bar.
 - **Search** (<kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>K</kbd>) finds words anywhere: in notes, pages and their tables,
-  flows, lists and the archive.
-- **Tags**: write a hashtag anywhere in a note, a list (its title or a task) or a sheet (its title or a cell):
+  flows, lists, sheets, tables and the archive, across workspaces. Choosing an active note opens its workspace.
+- **Tags**: write a hashtag anywhere in a note, a list (its title or a task), a sheet or table (its title or a cell):
   `#work`, `#vinh`. The note has that tag; erase it and the tag goes. A page or a flow has its tags in its bar instead:
   click there and write them (`#work #travel`, or `work, travel`). Tags go wherever the note goes (a quick note's
-  or a list's sync with it), and each card shows its own. The **Tags** button in the bar opens every tag: tap some to show their notes (a note with any of them). The
+  or a list's sync with it), and each card shows its own. The **Tags** button in the bar opens the current workspace’s tags: tap some to show their notes (a note with any of them). The
   search reads hashtags too: `#work bilan report` looks for "bilan report" in the notes tagged work, here and from the
   address bar.
 - **From the address bar**: type `nm`, a space, then words, in any tab. The notes that hold them are listed under the
@@ -71,7 +79,7 @@ notifications permission. A click on a reminder opens the plan's week.
 - Language: English, French or Vietnamese, the c2n components included.
 - What Home shows: clock, date, quote, site shortcuts, photos and their themes.
 - **Sync** with your Chrome profile (`chrome.storage.sync`), on unless you switch it off. Settings says when the notes
-  were last synced, has a button to sync now, and says what went wrong when Chrome refuses a note. Quick notes and to-do lists sync; pages,
+  were last synced, has a button to sync now, and says what went wrong when Chrome refuses a note. Quick notes, to-do lists and tables sync; pages,
   flows and sheets stay on the device, as does a note too long for Chrome sync (8 KB an item, about 100 KB in all).
   Notes refused by a full sync storage are sent again once room is freed.
 - **Storage**: how much room the notes take on the computer, the images and photos kept with them, and, with sync on,
@@ -86,8 +94,8 @@ web address and loads from that site. Images no note refers to any more are dele
 ## Stack
 
 Angular 22 (standalone, zoneless, signals) with NgRx 22 for the store, and the [c2n web components](https://code2nguyen.github.io/web-components/)
-1.0.34 (`@c2n/components`, `@c2n/core`, `@c2n/feather-icons`, `@c2n/phosphor-icons`, `@c2n/symbols`) for every piece
-of UI: `c2-masonry` for the board; `c2-notepad`, `c2-page-editor`, `c2-flow`, `c2-todo-list` and `c2-spreadsheet` for
+1.0.43 (`@c2n/components`, `@c2n/core`, `@c2n/feather-icons`, `@c2n/phosphor-icons`, `@c2n/symbols`) for every piece
+of UI: `c2-masonry` for the board; `c2-notepad`, `c2-page-editor`, `c2-flow`, `c2-todo-list`, `c2-spreadsheet` and `c2-table` for
 the notes; `c2-week-planner` and `c2-month-planner` for Plan; `c2-split-panel` and `c2-action-bar` for the archive;
 `c2-carousel` on Home; `c2-skip-link`, `c2-modal`, `c2-sheet`, `c2-menu`, `c2-search-field`, `c2-select`,
 `c2-toast-region` and the rest of the controls. The theme is c2n's: its tokens (`@c2n/components/tokens.css`),

@@ -125,6 +125,8 @@ describe('normalizeArtBoardItem', () => {
     expect(isSupportedNote(kind(ExtensionId.Page))).toBe(true);
     expect(isSupportedNote(kind(ExtensionId.Flow))).toBe(true);
     expect(isSupportedNote(kind(ExtensionId.TodoList))).toBe(true);
+    expect(isSupportedNote(kind(ExtensionId.Sheet))).toBe(true);
+    expect(isSupportedNote(kind(ExtensionId.Table))).toBe(true);
     expect(isSupportedNote(kind('ntm-code-note-element'))).toBe(false);
     expect(isSupportedNote(kind('vocabulary-extension'))).toBe(false);
   });

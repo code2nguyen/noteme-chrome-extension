@@ -52,6 +52,9 @@ import { I18n } from '../i18n/i18n.service';
 import { DataService } from '../services/data.service';
 import { INSTANCE_ID } from '../services/instance-id';
 import { uuid } from '../services/utils';
+import { WorkspaceService } from '../workspace/workspace.service';
+import { workspaceQuery } from '../workspace/workspace';
+import { WorkspaceMove } from '../workspace/workspace-move';
 import { ArtBoardItem, ItemData } from '../store/models';
 import { DataType } from '../store/models/data-type';
 import { arrowMenu, readArrowMenuValue } from './arrow-menu';
@@ -89,7 +92,7 @@ import { FlowIcons, flowNodes } from './flow-nodes';
   selector: 'ntm-flow-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [RouterLink, FieldsSheet, TagsField],
+  imports: [WorkspaceMove, RouterLink, FieldsSheet, TagsField],
   templateUrl: './flow-view.html',
   styleUrl: './flow-view.scss',
 })
@@ -97,6 +100,7 @@ export class FlowView {
   private readonly dataService = inject(DataService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly workspaces = inject(WorkspaceService);
   private readonly instanceId = inject(INSTANCE_ID);
   private readonly injector = inject(Injector);
   private readonly titleField = viewChild<ElementRef<InlineEdit>>('titleField');
@@ -119,6 +123,18 @@ export class FlowView {
   /** Whether the way back leads to the Archive and the menu offers Restore. */
   readonly inArchive = computed(() => (this.found() === null ? this.openedFromArchive() : this.archived()));
   private item: ArtBoardItem | undefined;
+  readonly currentItem = signal<ArtBoardItem | undefined>(undefined);
+  private readonly openedWorkspace = toSignal(this.route.queryParamMap.pipe(map((params) => params.get('workspace'))), {
+    initialValue: null,
+  });
+  readonly boardQuery = computed(() => ({
+    workspace: workspaceQuery(
+      this.workspaces.resolve(
+        this.inArchive() ? this.openedWorkspace() : (this.currentItem()?.workspaceId ?? this.openedWorkspace()),
+      ),
+    ),
+    view: this.inArchive() ? 'archive' : null,
+  }));
   /** The flow shown: Angular reuses this view from one flow to the next. */
   private shownId: string | undefined;
   /** Whether the shown flow's stored title and boxes are bound: until then the view holds nothing of it. */
@@ -169,6 +185,7 @@ export class FlowView {
       )
       .subscribe(([item, data]) => {
         this.item = item;
+        this.currentItem.set(item);
         this.found.set(!!item);
         this.archived.set(!!item && !item.boardId);
         // Bind the stored flow once, then only changes made elsewhere (another tab).
@@ -374,7 +391,11 @@ export class FlowView {
     } else {
       this.dataService.removeArtBoardItem(item);
     }
-    this.router.navigate(['/main-board']);
+    this.router.navigate(['/main-board'], {
+      queryParams: {
+        workspace: workspaceQuery(this.workspaces.resolve(this.currentItem()?.workspaceId ?? this.openedWorkspace())),
+      },
+    });
   }
 
   private change(doc: FlowDoc): void {

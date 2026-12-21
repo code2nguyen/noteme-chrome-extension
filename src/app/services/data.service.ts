@@ -118,6 +118,10 @@ export class DataService {
     this.store.dispatch(ArtBoardItemActions.updateArtBoardItem({ artBoardItem }));
   }
 
+  moveArtBoardItem(artBoardItemId: string, workspaceId: string): void {
+    this.store.dispatch(ArtBoardItemActions.moveArtBoardItem({ artBoardItemId, workspaceId }));
+  }
+
   removeArtBoardItem(artBoardItem: ArtBoardItem): void {
     this.store.dispatch(
       ArtBoardItemActions.deleteArtBoardItem({ boardId: artBoardItem.boardId, artBoardItemId: artBoardItem.id }),

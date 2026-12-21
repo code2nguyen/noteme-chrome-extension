@@ -16,11 +16,49 @@ export interface SheetDoc {
   /** The formula bar and the totals of the selection, shown or not. */
   formulaBar: boolean;
   summary: boolean;
+  /** Absent on sheets created before responsive column sizing. */
+  fitColumns?: boolean;
 }
 
 /** A new sheet: three columns to name and three rows to fill. */
 export function newSheet(): SheetDoc {
-  return { columns: [{}, {}, {}], data: [], rows: 3, styles: {}, formulaBar: false, summary: false };
+  return { columns: [{}, {}, {}], data: [], rows: 3, styles: {}, formulaBar: false, summary: false, fitColumns: true };
+}
+
+const DEFAULT_COLUMN_MINIMUM = 96;
+const minimumWidth = (column: SpreadsheetColumn) =>
+  Math.max(column.minWidth ?? 32, column.width === undefined ? DEFAULT_COLUMN_MINIMUM : 0);
+const preferredWidth = (column: SpreadsheetColumn) => Math.max(minimumWidth(column), column.width ?? 0);
+
+export function sheetMinWidth(columns: readonly SpreadsheetColumn[]): number {
+  return columns.reduce((total, column) => total + preferredWidth(column), 0);
+}
+
+/** Use the available space without changing the saved column widths. Unresized columns share the spare space;
+ * when all have a preferred width, the last column fills the remainder. */
+export function sheetColumnWidths(columns: readonly SpreadsheetColumn[], available: number, fit: boolean): number[] {
+  const widths = columns.map(preferredWidth);
+  if (!widths.length || available <= 0) return widths;
+  const total = sheetMinWidth(columns);
+  const budget = Math.floor(available);
+  if (total > budget) {
+    if (!fit) return widths;
+    const minimums = columns.map(minimumWidth);
+    const minimum = minimums.reduce((sum, width) => sum + width, 0);
+    const scale = total > minimum ? Math.max(0, (budget - minimum) / (total - minimum)) : 0;
+    const fitted = widths.map((width, index) => Math.floor(minimums[index] + (width - minimums[index]) * scale));
+    fitted[fitted.length - 1] += Math.max(0, budget - fitted.reduce((sum, width) => sum + width, 0));
+    return fitted;
+  }
+  const flexible = columns.flatMap((column, index) => (column.width === undefined ? [index] : []));
+  const recipients = flexible.length ? flexible : [columns.length - 1];
+  let spare = budget - total;
+  recipients.forEach((index, position) => {
+    const extra = Math.floor(spare / (recipients.length - position));
+    widths[index] += extra;
+    spare -= extra;
+  });
+  return widths;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -55,6 +93,7 @@ export function parseSheet(data: string | null | undefined): SheetDoc {
     styles: isObject(raw['styles']) ? (raw['styles'] as Record<string, SpreadsheetCellStyle>) : {},
     formulaBar: raw['formulaBar'] === true,
     summary: raw['summary'] === true,
+    fitColumns: typeof raw['fitColumns'] === 'boolean' ? raw['fitColumns'] : undefined,
   };
 }
 

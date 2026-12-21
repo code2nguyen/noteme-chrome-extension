@@ -880,3 +880,96 @@ test("a page's tags are written in its bar, and the board shows them", async ({ 
   await page.locator('#tags-picker c2-chip', { hasText: 'travel' }).click();
   await expect(page.locator('c2-masonry-item')).toHaveCount(1);
 });
+
+test('a Table note syncs its named columns and cells to the Chrome profile and other tabs', async ({ newTab }) => {
+  const first = await newTab();
+  const second = await newTab();
+  await openBoard(second);
+  await first.bringToFront();
+  await openBoard(first);
+  await first.keyboard.press('b');
+  const table = first.locator('ntm-table-card');
+  const title = table.getByRole('textbox', { name: 'Table title' });
+  await title.fill('Shared inventory');
+  await title.press('Enter');
+  const grid = table.locator('c2-table');
+  await grid.locator('c2-inline-edit').first().click();
+  const name = grid.locator('c2-inline-edit').first().getByRole('textbox');
+  await name.fill('Item');
+  await name.press('Enter');
+  await grid.getByRole('gridcell').first().dblclick();
+  const editor = grid.getByRole('gridcell').first().getByRole('textbox');
+  await expect(editor).toBeFocused();
+  await first.keyboard.type('Shared books');
+  await editor.press('Enter');
+  await expect(grid.getByRole('gridcell').first()).toHaveText('Shared books');
+  const id = await table.evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  await expect
+    .poll(() => stored(first, 'sync', `ART_BOARD_ITEM__${id}`), { timeout: 15_000 })
+    .toMatchObject({
+      extensionId: 'ntm-table',
+      workspaceId: 'default',
+    });
+  await expect
+    .poll(() => stored(first, 'sync', `ITEM_DATA__${id}`), { timeout: 15_000 })
+    .toMatchObject({
+      dataType: 'table',
+      properties: { title: 'Shared inventory' },
+      data: expect.stringContaining('Shared books'),
+    });
+  await second.bringToFront();
+  const shared = second.locator('ntm-table-card c2-table');
+  await expect(shared.getByRole('columnheader').first()).toContainText('Item');
+  await expect(shared.getByRole('gridcell').first()).toHaveText('Shared books');
+});
+
+test('workspace metadata and note membership sync, and a second open tab sees workspace changes', async ({
+  newTab,
+}) => {
+  const first = await newTab();
+  await openBoard(first);
+  const second = await newTab();
+  await openBoard(second);
+  await first.bringToFront();
+
+  const firstSwitcher = first.locator('.navbar__workspace');
+  await firstSwitcher.getByRole('button', { name: 'Switch or manage workspaces' }).click();
+  await firstSwitcher.locator('c2-menu-item[value="new"]').click();
+  const editor = first.locator('ntm-workspace-editor');
+  await editor.locator('c2-text-field input').fill('Work');
+  await editor.locator('c2-icon-button[value="work"]').click();
+  await editor.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(firstSwitcher.locator('.navbar__workspace-name')).toHaveText('Work');
+  const workspaceId = await first.evaluate(() => new URLSearchParams(location.hash.split('?')[1]).get('workspace'));
+  expect(workspaceId).toBeTruthy();
+  await newNote(first);
+  await first.keyboard.type('Shared project');
+  const noteId = await card(first).evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  await expect
+    .poll(() => stored(first, 'sync', `WORKSPACE__${workspaceId}`), { timeout: 15_000 })
+    .toMatchObject({ name: 'Work', icon: 'work', color: 'blue' });
+  await expect
+    .poll(() => stored(first, 'sync', `ART_BOARD_ITEM__${noteId}`), { timeout: 15_000 })
+    .toMatchObject({ workspaceId });
+
+  await second.bringToFront();
+  const secondSwitcher = second.locator('.navbar__workspace');
+  await secondSwitcher.getByRole('button', { name: 'Switch or manage workspaces' }).click();
+  await secondSwitcher.locator(`c2-menu-item[value="workspace:${workspaceId}"]`).click();
+  await expect(notepadSurface(card(second))).toHaveText('Shared project');
+
+  const original = await stored(first, 'local', `WORKSPACE__${workspaceId}`);
+  await seed(first, 'sync', {
+    [`WORKSPACE__${workspaceId}`]: {
+      ...original,
+      name: 'Projects',
+      color: 'green',
+      modifiedDate: new Date(Date.now() + 1000).toISOString(),
+      sourceId: 'other-device',
+    },
+  });
+  await expect(secondSwitcher.locator('.navbar__workspace-name')).toHaveText('Projects');
+  await expect
+    .poll(() => stored(second, 'local', `WORKSPACE__${workspaceId}`))
+    .toMatchObject({ name: 'Projects', color: 'green' });
+});

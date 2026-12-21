@@ -65,7 +65,8 @@ export const settingsVi: Translation<typeof settingsEn> = {
     minutes === 0 ? 'Khi bắt đầu' : minutes === 60 ? 'Trước 1 giờ' : `Trước ${minutes} phút`,
   'settings.sync': 'Đồng bộ',
   'settings.sync.switch': 'Đồng bộ với hồ sơ Chrome của bạn',
-  'settings.sync.description': 'Ghi chú, việc cần làm và cài đặt theo bạn đến mọi máy tính mà bạn đăng nhập Chrome',
+  'settings.sync.description':
+    'Ghi chú, việc cần làm, bảng và cài đặt theo bạn đến mọi máy tính mà bạn đăng nhập Chrome',
   'settings.sync.status.synced': (when: string) => `Đã đồng bộ ${when}`,
   'settings.sync.status.never': 'Chưa đồng bộ',
   'settings.sync.status.syncing': 'Đang đồng bộ…',

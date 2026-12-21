@@ -17,6 +17,8 @@ export interface StorageApi {
   set(key: string, value: unknown): Observable<void>;
   get<T = unknown>(key: string): Observable<T | undefined>;
   get<T = unknown>(key: string[]): Observable<T[]>;
+  /** All locally stored records with this prefix. */
+  getByPrefix<T = unknown>(prefix: string): Observable<T[]>;
   syncRemoteToLocal(): Promise<void>;
   remove(key: string | string[]): Observable<void>;
   getRemoteSyncStatus(): Observable<boolean>;

@@ -17,6 +17,7 @@ const KIND_KEYS: Record<NoteKind, MessageKey> = {
   Flow: 'common.flow',
   List: 'common.list',
   Sheet: 'common.sheet',
+  Table: 'common.table',
 };
 
 const UNTITLED_KEYS: Record<NoteKind, MessageKey> = {
@@ -25,4 +26,5 @@ const UNTITLED_KEYS: Record<NoteKind, MessageKey> = {
   Flow: 'common.untitled.flow',
   List: 'common.untitled.list',
   Sheet: 'common.untitled.sheet',
+  Table: 'common.untitled.table',
 };

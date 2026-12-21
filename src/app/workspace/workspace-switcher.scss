@@ -1,0 +1,134 @@
+// A single segmented surface with a split workspace action and the shared Archive.
+:host {
+  --nav-track: var(--c2-theme--color-surface-container);
+  --nav-selected: light-dark(
+    var(--c2-theme--color-surface-container-low),
+    color-mix(in srgb, var(--nav-track) 90%, var(--c2-theme--color-on-surface))
+  );
+  --nav-hover: color-mix(in srgb, var(--nav-track) 93%, var(--c2-theme--color-on-surface));
+  --nav-pressed: color-mix(in srgb, var(--nav-track) 85%, var(--c2-theme--color-on-surface));
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--nav-track);
+}
+
+.navbar__workspace,
+.navbar__archive {
+  --nav-fill: transparent;
+  --nav-ink: color-mix(in srgb, var(--c2-theme--color-on-surface-variant) 82%, var(--c2-theme--color-on-surface));
+  --nav-hover-fill: var(--nav-hover);
+  --nav-press-fill: var(--nav-pressed);
+
+  @media (hover: hover) {
+    &:hover {
+      --nav-fill: var(--nav-hover-fill);
+      --nav-ink: var(--c2-theme--color-on-surface);
+    }
+  }
+
+  &:active {
+    --nav-fill: var(--nav-press-fill);
+    --nav-ink: var(--c2-theme--color-on-surface);
+  }
+}
+
+.navbar__workspace {
+  --c2-split-button--height: 32px;
+  --c2-split-button--font-size: calc(14px * var(--ntm-text-scale));
+  --c2-split-button--border-radius: 6px;
+  --c2-split-button__main--padding-left: 9px;
+  --c2-split-button__main--padding-right: 7px;
+  --c2-split-button__main--gap: 6px;
+  --c2-split-button__main--background-color: var(--nav-fill);
+  --c2-split-button__main--color: var(--nav-ink);
+  --c2-split-button__main__hover--background-color: var(--nav-fill);
+  --c2-split-button__main__hover--color: var(--nav-ink);
+  --c2-split-button__main__active--background-color: var(--nav-fill);
+  --c2-split-button__main__selected--background-color: var(--nav-fill);
+  --c2-split-button__main__selected--color: var(--nav-ink);
+  --c2-split-button__caret--background-color: var(--nav-fill);
+  --c2-split-button__caret--color: var(--nav-ink);
+  --c2-split-button__caret--min-width: 30px;
+  --c2-split-button__caret--padding: 0 6px;
+  --c2-split-button__caret__hover--background-color: var(--nav-fill);
+  --c2-split-button__caret__active--background-color: var(--nav-fill);
+  --c2-split-button__caret__open--background-color: var(--nav-fill);
+  --c2-split-button__icon--size: 15px;
+  --c2-split-button__caret__icon--size: 15px;
+  --c2-split-button__divider--color: color-mix(in srgb, var(--nav-ink) 24%, transparent);
+  --c2-split-button__divider--inset: 8px;
+  --c2-split-button__focus--outline: var(--c2-theme--focus-ring);
+  --c2-split-button__focus--outline-offset: -2px;
+  --c2-split-button__menu--min-width: 230px;
+  --c2-menu__heading--font-size: calc(11px * var(--ntm-text-scale));
+  --c2-menu__heading--font-weight: 500;
+  --c2-menu__heading--text-transform: none;
+  --c2-menu__heading--letter-spacing: 0;
+  --c2-menu__heading--color: var(--ntm-muted);
+
+  @media (hover: hover) {
+    &::part(caret):hover {
+      color: var(--workspace-color);
+    }
+  }
+}
+
+.navbar__workspace--active {
+  --nav-fill: color-mix(in srgb, var(--workspace-color) 12%, var(--nav-selected));
+  --nav-hover-fill: color-mix(in srgb, var(--workspace-color) 20%, var(--nav-selected));
+  --nav-press-fill: color-mix(in srgb, var(--workspace-color) 28%, var(--nav-selected));
+  --nav-ink: var(--c2-theme--color-on-surface);
+}
+
+.navbar__workspace[open] {
+  --nav-fill: var(--nav-hover-fill);
+  --nav-ink: var(--c2-theme--color-on-surface);
+  --c2-split-button__caret--color: var(--workspace-color);
+
+  &:active {
+    --nav-fill: var(--nav-press-fill);
+  }
+}
+
+.navbar__workspace-name {
+  display: block;
+  max-width: 140px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.navbar__archive {
+  --c2-button__container--height: 32px;
+  --c2-button__container--font-size: calc(14px * var(--ntm-text-scale));
+  --c2-button__container--padding-left: 10px;
+  --c2-button__container--padding-right: 10px;
+  --c2-button__container--gap: 6px;
+  --c2-button__icon--size: 15px;
+  --c2-button__container--border-radius: 6px;
+  --c2-button__container--background-color: var(--nav-fill);
+  --c2-button__container--color: var(--nav-ink);
+  --c2-button__container__hover--background-color: var(--nav-fill);
+  --c2-button__container__hover--color: var(--nav-ink);
+  --c2-button__container__active--background-color: var(--nav-fill);
+  --c2-button__container__selected--background-color: var(--nav-fill);
+  --c2-button__container__selected--color: var(--nav-ink);
+  --c2-button__container__focus--outline: var(--c2-theme--focus-ring);
+  --c2-button__container__focus--outline-offset: -2px;
+}
+.navbar__archive--active {
+  --nav-fill: var(--nav-selected);
+  --nav-hover-fill: color-mix(in srgb, var(--nav-selected) 93%, var(--c2-theme--color-on-surface));
+  --nav-press-fill: color-mix(in srgb, var(--nav-selected) 85%, var(--c2-theme--color-on-surface));
+  --nav-ink: var(--c2-theme--color-on-surface);
+}
+
+@media (max-width: 640px) {
+  .navbar__workspace-name {
+    max-width: 100px;
+  }
+}

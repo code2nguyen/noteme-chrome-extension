@@ -25,7 +25,7 @@ import { ArtBoardItem } from '../store/models';
     <a class="flow-card" [routerLink]="['/flow', item().id]" [queryParams]="item().boardId ? {} : { from: 'archive' }">
       <span class="flow-card__header">
         <span class="flow-card__kind" role="img" [attr.aria-label]="t('common.flow')">
-          <c2-feather-share-2 aria-hidden="true"></c2-feather-share-2>
+          <c2-phosphor-share-network aria-hidden="true"></c2-phosphor-share-network>
         </span>
         <span class="flow-card__title" [class.flow-card__title--untitled]="!title()">{{
           title() || t('common.untitled.flow')

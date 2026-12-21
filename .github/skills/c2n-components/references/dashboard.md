@@ -16,6 +16,22 @@ A page of figures someone watches: KPIs, charts and short tables over a time ran
 | Numbers and dates               | `c2-format-number`, `c2-format-date`, `c2-relative-time` ("updated 2 minutes ago")                                                     |
 | Loading, empty and error states | `c2-skeleton` while a panel loads, `c2-status-panel` for no data or a failed request                                                   |
 
+## Actual versus target
+
+For completion against an 85% goal, use a bullet chart. The series draws the actual value, the target field places the marker and the band thresholds give the scale. Use the same units for all three. For a ranking without a target, use a bar list. For a comparison across multiple series, use a bar chart.
+
+```html
+<c2-bullet-chart
+  aria-label="Completion against goal"
+  label-field="metric"
+  target-field="goal"
+  bands-field="bands"
+  data='[{"metric":"Completion (%)","actual":78,"goal":85,"bands":[60,85,100]}]'
+>
+  <c2-chart-series field="actual" label="Actual"></c2-chart-series>
+</c2-bullet-chart>
+```
+
 ## Build it
 
 1. Lay out the page first: a `c2-page-header` with the title and the `c2-time-range-picker` in its actions, then one `c2-dashboard`. Give the dashboard a height (or `min-height`) when its rows use `fr`; use its `layouts` for narrow screens instead of your own media queries.
@@ -23,6 +39,17 @@ A page of figures someone watches: KPIs, charts and short tables over a time ran
 3. Start a KPI row from `c2-stat` cards, not hand-built boxes: the value through `c2-format-number` in its `value` slot, and a `c2-delta` (it picks the good or bad colour) or a `c2-sparkline` in its `trend` slot.
 4. Feed every panel from the same time range: reload each panel's data on the picker's `change` (a new range) and on its `refresh` (the refresh button and each auto-refresh tick, shown once `refresh-intervals` is set), showing `c2-skeleton` meanwhile.
 5. Take the series colours from the theme's chart tokens (`--c2-theme--chart-series-1` to `-8`, `get_theme`), not hex literals, so dark mode works.
+
+## Layout
+
+- Order by the question the page answers. The KPI row comes first (three to five `c2-stat`, not eight), then the one chart that explains them in the widest pane, then breakdowns and short tables.
+- One figure per `c2-stat`, with its comparison in `trend`. A stat with no comparison or target says little: add the period it is compared with in `description`.
+- Every pane has a title that says what it shows and in which unit ("Revenue, EUR per day"), so a chart reads without its neighbours.
+- Give panes one surface style on one class, and no second box inside. Panes in a row share a height; the grid does that when they are in the same row.
+- The time range is set once, in the page header. Do not repeat a range control per pane unless a pane really has its own.
+- A loading pane keeps its size (`c2-skeleton` filling it), so the grid does not jump when data arrives. An empty or failed pane says so inside itself with a `c2-status-panel`; the other panes stay.
+
+For the decisions that are the same on every screen (emphasis, space, colour, states, wording), see `references/design.md` (`get_workflow_guide` `design`).
 
 ## Start from
 

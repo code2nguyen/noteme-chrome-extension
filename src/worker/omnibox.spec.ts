@@ -103,6 +103,22 @@ describe('omniboxSuggestions', () => {
     expect(omniboxSuggestions(index, 'milk', BASE, 'fr')[0].description).toBe('oat milk <dim>Note</dim>');
   });
 
+  it('shows a named workspace and opens its board, with a safe fallback after deletion', () => {
+    const work = { id: 'work', name: 'Work', icon: 'work', color: 'blue', modifiedDate: dates.modifiedDate };
+    const records = {
+      ...stored,
+      WORKSPACE__work: record(work),
+      ART_BOARD_ITEM__note: record({ ...JSON.parse(stored.ART_BOARD_ITEM__note as string), workspaceId: 'work' }),
+    };
+    const index = omniboxIndex(omniboxNotes(records));
+    expect(omniboxSuggestions(index, 'milk', BASE, 'en')[0]).toMatchObject({
+      content: `${BASE}#/main-board?show=note&workspace=work`,
+      description: 'oat milk <dim>Note · Work</dim>',
+    });
+    const deleted = omniboxIndex(omniboxNotes({ ...records, WORKSPACE__work: record({ ...work, deleted: true }) }));
+    expect(omniboxSuggestions(deleted, 'milk', BASE, 'en')[0].content).toBe(`${BASE}#/main-board?show=note`);
+  });
+
   it('has nothing for no words, or words no note holds', () => {
     expect(omniboxSuggestions(index, '  ', BASE, 'en')).toEqual([]);
     expect(omniboxSuggestions(index, 'zeppelin', BASE, 'en')).toEqual([]);

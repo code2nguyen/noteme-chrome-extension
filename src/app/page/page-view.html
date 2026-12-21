@@ -1,5 +1,5 @@
 <header class="page-bar">
-  <a class="page-bar__back" routerLink="/main-board" [queryParams]="inArchive() ? { view: 'archive' } : {}">
+  <a class="page-bar__back" routerLink="/main-board" [queryParams]="boardQuery()">
     <c2-feather-arrow-left aria-hidden="true"></c2-feather-arrow-left>
     {{ inArchive() ? t('common.archive') : t('common.notes') }}
   </a>
@@ -24,6 +24,10 @@
         {{ t('page.restore') }}
       </c2-menu-item>
     } @else {
+      @if (currentItem(); as item) {
+        <!-- c2n-ignore: Angular component on the direct c2-menu-item host. -->
+        <c2-menu-item ntmWorkspaceMove [item]="item"></c2-menu-item>
+      }
       <c2-menu-item value="archive">
         <c2-feather-archive slot="prefix-icon"></c2-feather-archive>
         {{ t('page.archive') }}

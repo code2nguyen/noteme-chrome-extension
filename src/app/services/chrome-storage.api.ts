@@ -6,7 +6,13 @@ import { StoreSyncService } from './store-sync.service';
 import { withIdListsLock } from './id-lists-lock';
 import { INSTANCE_ID } from './instance-id';
 import { fitsChromeSyncItem, SYNC_ENABLED, syncsWithChromeProfile } from './sync-policy';
-import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX, SYNC_RETRY_PREFIX, WORKER_SOURCE_ID } from './storage-keys';
+import {
+  ART_BOARD_ITEM_PREFIX,
+  ITEM_DATA_PREFIX,
+  SYNC_RETRY_PREFIX,
+  WORKER_SOURCE_ID,
+  WORKSPACE_PREFIX,
+} from './storage-keys';
 import { parseSyncStatus, SYNC_STATUS_KEY, syncError, SyncStatus } from './sync-status';
 import { getTime } from './utils';
 
@@ -71,6 +77,10 @@ export class ChromeStorageApi implements StorageApi {
       for (const key of Object.keys(changes)) {
         const change = changes[key];
         const newValue = this.jsonParse(change.newValue);
+        if (areaName === 'sync' && key.startsWith(WORKSPACE_PREFIX)) {
+          void this.takeInWorkspace(key, newValue).catch(console.error);
+          continue;
+        }
         const oldValue = this.jsonParse(change.oldValue);
         if (!newValue || newValue.sourceId !== this.id) {
           this.storeSync.sync(key, newValue, oldValue);
@@ -228,6 +238,22 @@ export class ChromeStorageApi implements StorageApi {
   get<T = unknown>(key: string[]): Observable<T[]>;
   get(key: string | string[]): Observable<unknown> {
     return from(this.getPromise(key));
+  }
+
+  getByPrefix<T = unknown>(prefix: string): Observable<T[]> {
+    const read = async () => {
+      const area = this.localStorageApi;
+      return typeof area.getKeys === 'function'
+        ? area.get((await area.getKeys()).filter((key) => key.startsWith(prefix)))
+        : area.get(null);
+    };
+    return from(read()).pipe(
+      map((records) =>
+        Object.entries(records)
+          .filter(([key]) => key.startsWith(prefix))
+          .map(([, value]) => this.jsonParse(value) as T),
+      ),
+    );
   }
 
   getPromise(key: string | string[] | null): Promise<unknown> {
@@ -459,6 +485,23 @@ export class ChromeStorageApi implements StorageApi {
     return pass;
   }
 
+  /** Workspaces sync as individual records, including deletions, independently of the notes they contain. */
+  private async takeInWorkspace(key: string, value: unknown): Promise<void> {
+    const remote = value as StoredRecord | null;
+    const modifiedDate = remote?.modifiedDate;
+    if (!remote || !modifiedDate || key !== WORKSPACE_PREFIX + remote['id']) return;
+    await withIdListsLock(async () => {
+      const local = (await this.getPromise(key)) as StoredRecord | null;
+      if (
+        !local?.modifiedDate ||
+        modifiedDate > local.modifiedDate ||
+        (modifiedDate === local.modifiedDate && remote['deleted'] && !local['deleted'])
+      ) {
+        await this.setPromise(key, remote, 'remote');
+      }
+    });
+  }
+
   private async takeInRemote(): Promise<void> {
     if (!this.syncEnabled) {
       return;
@@ -470,6 +513,10 @@ export class ChromeStorageApi implements StorageApi {
     // Notes taken in from the profile: updated, added or removed here.
     let received = 0;
     for (const remoteKey of remoteKeys) {
+      if (remoteKey.startsWith(WORKSPACE_PREFIX)) {
+        await this.takeInWorkspace(remoteKey, this.jsonParse(remoteItems[remoteKey]));
+        continue;
+      }
       if (!remoteKey.startsWith('ITEM_DATA__') && !remoteKey.startsWith('ART_BOARD_ITEM__')) {
         continue;
       }

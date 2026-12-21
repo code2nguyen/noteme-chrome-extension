@@ -1,0 +1,85 @@
+<article class="table-note__paper" [attr.aria-label]="title() || t('common.untitled.table')">
+  <header class="table-note__head">
+    <c2-phosphor-list-dashes class="table-note__icon" aria-hidden="true"></c2-phosphor-list-dashes>
+    <c2-inline-edit
+      #titleEdit
+      class="table-note__title"
+      [value]="title()"
+      [attr.placeholder]="t('common.untitled.table')"
+      [attr.label]="t('board.table.title')"
+      (change)="onTitleChange($event)"
+    ></c2-inline-edit>
+    <c2-icon-button
+      class="table-note__action table-note__move"
+      [id]="'move-' + item().id"
+      [attr.aria-label]="t('board.move')"
+      [tooltip]="t('board.move')"
+    >
+      <c2-feather-move></c2-feather-move>
+    </c2-icon-button>
+    <c2-menu class="table-note__action" placement="bottom-end" (menu-select)="onMenu($event)">
+      <c2-icon-button slot="trigger" [attr.aria-label]="t('board.table.actions')" [tooltip]="t('board.more')">
+        <c2-feather-more-vertical></c2-feather-more-vertical>
+      </c2-icon-button>
+      <c2-menu-item value="rename"
+        ><c2-feather-edit-2 slot="prefix-icon"></c2-feather-edit-2>{{ t('board.rename') }}</c2-menu-item
+      >
+      <c2-menu-item value="style">
+        <c2-feather-sliders slot="prefix-icon"></c2-feather-sliders>
+        {{ t('board.table.style') }}
+        <c2-menu slot="submenu" [attr.aria-label]="t('board.table.style')" (menu-select)="onStyleMenu($event)">
+          <c2-menu-item type="checkbox" value="header-background" keep-open [checked]="style().headerBackground">
+            {{ t('board.table.headerBackground') }}
+          </c2-menu-item>
+          <c2-menu-item type="checkbox" value="alternating-rows" keep-open [checked]="style().alternatingRows">
+            {{ t('board.table.alternatingRows') }}
+          </c2-menu-item>
+        </c2-menu>
+      </c2-menu-item>
+      <hr />
+      @if (pinned()) {
+        <c2-menu-item value="unpin"
+          ><c2-phosphor-push-pin-slash slot="prefix-icon"></c2-phosphor-push-pin-slash
+          >{{ t('board.unpin') }}</c2-menu-item
+        >
+      } @else {
+        <c2-menu-item value="pin"
+          ><c2-phosphor-push-pin slot="prefix-icon"></c2-phosphor-push-pin>{{ t('board.pin') }}</c2-menu-item
+        >
+      }
+      <!-- c2n-ignore: Angular component on the direct c2-menu-item host. -->
+      <c2-menu-item ntmWorkspaceMove [item]="item()"></c2-menu-item>
+      <c2-menu-item value="archive"
+        ><c2-feather-archive slot="prefix-icon"></c2-feather-archive>{{ t('board.toArchive') }}</c2-menu-item
+      >
+      <c2-menu-item value="delete" destructive
+        ><c2-feather-trash-2 slot="prefix-icon"></c2-feather-trash-2>{{ t('board.table.delete') }}</c2-menu-item
+      >
+    </c2-menu>
+  </header>
+  <div class="table-note__grid">
+    <c2-context-menu
+      [attr.menu-label]="t('board.table.actions')"
+      [renderContextMenu]="renderContextMenu"
+      (context-menu-select)="onContextAction($event)"
+    >
+      <c2-table
+        #grid
+        class="table-note__table"
+        [class.ntm-table--tinted-header]="style().headerBackground"
+        [stripe]="style().alternatingRows"
+        editable
+        row-key="id"
+        [attr.aria-label]="title() || t('common.untitled.table')"
+        [rows]="rows()"
+        [columns]="tableColumns()"
+        [columnState]="tableColumnState()"
+        (rows-change)="onRowsChange($event)"
+        (column-state-change)="onColumnStateChange($event)"
+      ></c2-table>
+    </c2-context-menu>
+  </div>
+</article>
+@if (blinking()) {
+  <span class="table-note__beam" (animationend)="blinking.set(false)"></span>
+}

@@ -101,6 +101,12 @@ export const noteDefaultProperties: Record<ExtensionId, DefaultNoteProperties> =
   },
   // A sheet is worked on right on its card too, twice a note's width for its columns; it is as tall as its rows
   // (board/card-rows.ts) until it is resized.
+  [ExtensionId.Table]: {
+    extensionId: ExtensionId.Table,
+    gridPosition: { order: -1, rows: 0, screenColumns: { Large: 6, Medium: 6, Small: 6, XSmall: 1 } },
+    colorIndex: 0,
+    properties: {},
+  },
   [ExtensionId.Sheet]: {
     extensionId: ExtensionId.Sheet,
     gridPosition: {

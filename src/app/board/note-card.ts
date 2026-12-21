@@ -25,6 +25,7 @@ import { INSTANCE_ID } from '../services/instance-id';
 import { ArtBoardItem } from '../store/models';
 import { DataType } from '../store/models/data-type';
 import { bringIntoView } from './bring-into-view';
+import { WorkspaceMove } from '../workspace/workspace-move';
 
 /**
  * A quick note: a c2-notepad written right on the board, with its actions menu (pin, archive, delete) in the
@@ -35,6 +36,7 @@ import { bringIntoView } from './bring-into-view';
   selector: 'ntm-note-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  imports: [WorkspaceMove],
   templateUrl: './note-card.html',
   styleUrl: './note-card.scss',
   host: {

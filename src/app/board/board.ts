@@ -51,9 +51,17 @@ import { cardRows, MIN_CARD_COLUMNS, minCardRows, storedRows } from './card-rows
 import { PageCard } from './page-card';
 import { NotePreview } from './note-preview';
 import { SheetCard } from './sheet-card';
+import { TableCard } from './table-card';
+import { parseTable } from '../table/table-doc';
 import { TodoCard } from './todo-card';
 import { TodayAgenda } from './today-agenda';
 import { bringIntoView } from './bring-into-view';
+import type { ConfirmDialog } from '@c2n/components/confirm-dialog';
+import { WorkspaceEditor } from '../workspace/workspace-editor';
+import { WorkspaceMove } from '../workspace/workspace-move';
+import { WorkspaceSwitcher } from '../workspace/workspace-switcher';
+import { WorkspaceService } from '../workspace/workspace.service';
+import { DEFAULT_WORKSPACE_ID, Workspace, workspaceQuery } from '../workspace/workspace';
 import { hasTag, matchingTags, tagsInUse, tagTone } from '../tags/tags';
 import {
   countKinds,
@@ -77,6 +85,7 @@ const NEW_KEYS: Record<string, ExtensionId> = {
   f: ExtensionId.Flow,
   t: ExtensionId.TodoList,
   s: ExtensionId.Sheet,
+  b: ExtensionId.Table,
 };
 
 const TILE_LABELS: Record<ExtensionId, MessageKey> = {
@@ -85,6 +94,7 @@ const TILE_LABELS: Record<ExtensionId, MessageKey> = {
   [ExtensionId.Flow]: 'common.flow',
   [ExtensionId.TodoList]: 'common.list',
   [ExtensionId.Sheet]: 'common.sheet',
+  [ExtensionId.Table]: 'common.table',
 };
 
 /** The New menu's values. */
@@ -94,6 +104,7 @@ const NEW_KINDS: Record<string, ExtensionId> = {
   flow: ExtensionId.Flow,
   todo: ExtensionId.TodoList,
   sheet: ExtensionId.Sheet,
+  table: ExtensionId.Table,
 };
 
 /** A tag among the search results: its row's id is this, then the tag. */
@@ -109,7 +120,21 @@ const NO_TAGS: string[] = [];
   selector: 'ntm-board',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [ArchiveView, NoteCard, NotePreview, PageCard, FlowCard, TodoCard, SheetCard, TodayAgenda, SettingsPanel],
+  imports: [
+    ArchiveView,
+    NoteCard,
+    NotePreview,
+    PageCard,
+    FlowCard,
+    TodoCard,
+    SheetCard,
+    TableCard,
+    TodayAgenda,
+    SettingsPanel,
+    WorkspaceEditor,
+    WorkspaceMove,
+    WorkspaceSwitcher,
+  ],
   templateUrl: './board.html',
   styleUrl: './board.scss',
   host: {
@@ -132,10 +157,17 @@ export class Board {
   readonly planOn = computed(() => hasFeature(this.settings(), 'plan'));
   private readonly store = inject(Store);
   private readonly dataService = inject(DataService);
+  readonly workspaces = inject(WorkspaceService);
+  private readonly workspaceList$ = toObservable(this.workspaces.workspaces);
+  readonly defaultWorkspaceId = DEFAULT_WORKSPACE_ID;
+  readonly editingWorkspace = signal<Workspace | 'new' | null>(null);
+  readonly deletingWorkspace = signal<Workspace | null>(null);
+  private readonly deleteWorkspaceDialog = viewChild<ElementRef<ConfirmDialog>>('deleteWorkspaceDialog');
   private readonly deviceSync = inject(DeviceSyncService);
   private readonly cards = viewChildren(NoteCard);
   private readonly todoCards = viewChildren(TodoCard);
   private readonly sheetCards = viewChildren(SheetCard);
+  private readonly tableCards = viewChildren(TableCard);
   private readonly searchField = viewChild<ElementRef<Autocomplete>>('searchField');
   private readonly toasts = inject(Toasts);
   private readonly newMenu = viewChild<ElementRef<Menu>>('newMenu');
@@ -176,6 +208,12 @@ export class Board {
     { initialValue: 'notes' as BoardView },
   );
   readonly inNotesView = computed(() => this.view() === 'notes');
+  private readonly requestedWorkspace = toSignal(
+    this.route.queryParamMap.pipe(map((params) => params.get('workspace'))),
+    { initialValue: this.route.snapshot.queryParamMap.get('workspace') },
+  );
+  readonly workspaceId = computed(() => this.workspaces.resolve(this.requestedWorkspace()));
+  readonly workspace = computed(() => this.workspaces.get(this.workspaceId()));
   /** The archived note the address bar picked (`?view=archive&note=<id>`): the Archive opens on it. */
   readonly archiveNote = toSignal(this.route.queryParamMap.pipe(map((params) => params.get('note'))), {
     initialValue: null,
@@ -198,12 +236,24 @@ export class Board {
   readonly searching = toSignal(this.dataService.selectArtBoardItemSearchLoading(), { initialValue: false });
 
   /** The notes of the board in their stored order: a new note goes first. */
-  private readonly boardItems = toSignal(
+  private readonly allBoardItems = toSignal(
     this.dataService
       .getArtBoardItems(DEFAULT_BOARD_ID)
       .pipe(map((items) => [...items].sort((a, b) => a.gridPosition.order - b.gridPosition.order))),
     { initialValue: [] as ArtBoardItem[] },
   );
+
+  private readonly boardItems = computed(() =>
+    this.allBoardItems().filter((item) => this.workspaces.resolve(item.workspaceId) === this.workspaceId()),
+  );
+  readonly workspaceCounts = computed(() => {
+    const counts = new Map<string, number>();
+    for (const item of this.allBoardItems()) {
+      const id = this.workspaces.resolve(item.workspaceId);
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return counts;
+  });
 
   /**
    * What the Archive view shows: everything archived, oldest edit first, or what matches the search; `null` while it is
@@ -251,7 +301,9 @@ export class Board {
    * gives up waiting when they cannot be read); the Archive waits for what is archived.
    */
   readonly ready = computed(() =>
-    this.inNotesView() ? this.dataLoaded() || this.dataFailed() : this.archivedItems() !== null,
+    this.inNotesView()
+      ? this.workspaces.loaded() && (this.dataLoaded() || this.dataFailed())
+      : this.archivedItems() !== null,
   );
 
   /** The notes shown under the tags picked (`key`), kept on the board while those tags stay picked. */
@@ -261,6 +313,7 @@ export class Board {
     if (!this.inNotesView()) {
       return this.archivedItems() ?? [];
     }
+    if (!this.workspaces.loaded()) return [];
     // Tags picked: every note on the board that has one of them, older ones included. Only tags still in use count,
     // as the Tags button shows them: a tag no note has any more leaves the board whole rather than empty.
     const tags = this.pickedTags();
@@ -272,7 +325,7 @@ export class Board {
     } else {
       // A note shown under these tags stays while they are picked, even once its own change: one being written in,
       // or one just made, is never taken from under the user's hands.
-      const key = tags.join('\n').toLowerCase();
+      const key = this.workspaceId() + '\n' + tags.join('\n').toLowerCase();
       if (this.keptUnderTags.key !== key) {
         this.keptUnderTags = { key, ids: new Set() };
       }
@@ -350,7 +403,7 @@ export class Board {
    * leaves once its own panel says it closed, at the end of the slide, so it never vanishes mid-way.
    */
   readonly olderRendered = signal<ReadonlySet<string>>(new Set());
-  readonly older = computed(() => (this.dataLoaded() ? this.split().older : []));
+  readonly older = computed(() => (this.workspaces.loaded() && this.dataLoaded() ? this.split().older : []));
   private readonly olderSummaries = computed(() => {
     const data = this.itemData();
     return this.older().map((item) => ({ item, ...summarize(item, data, this.t) }));
@@ -385,11 +438,14 @@ export class Board {
               this.dataService.selectArtBoardItemSearchLoading(),
               // In the language picked, again when it changes.
               this.locale$,
+              this.workspaceList$,
             ])
-          : of<[ArtBoardItem[], Dictionary<ItemData>, boolean, string]>([[], {}, false, '']),
+          : of<[ArtBoardItem[], Dictionary<ItemData>, boolean, string, Workspace[]]>([[], {}, false, '', []]),
       ),
       // None while a search is pending: a quick pick must never open a match of the previous query.
-      map(([items, data, loading, locale]) => (loading ? [] : searchSuggestions(items, data, this.t, locale))),
+      map(([items, data, loading, locale]) =>
+        loading ? [] : searchSuggestions(items, data, this.t, locale, (item) => this.workspaces.name(item.workspaceId)),
+      ),
     ),
     { initialValue: [] as SearchSuggestion[] },
   );
@@ -432,7 +488,11 @@ export class Board {
       return cached.size;
     }
     const size =
-      item.extensionId === ExtensionId.Sheet ? sheetLines(parseSheet(data)) : pageMarkdownToText(data).length;
+      item.extensionId === ExtensionId.Table
+        ? parseTable(data).rows.length
+        : item.extensionId === ExtensionId.Sheet
+          ? sheetLines(parseSheet(data))
+          : pageMarkdownToText(data).length;
     this.contentSizes.set(item.id, { data, size });
     return size;
   }
@@ -495,7 +555,9 @@ export class Board {
         this.muteNewHover();
         const kind = params.get('new') === 'page' ? ExtensionId.Page : ExtensionId.TextNote;
         // The new note goes before the first one, so wait until the board has read its notes.
-        this.boardLoaded.pipe(take(1)).subscribe(() => setTimeout(() => this.create(kind)));
+        this.boardLoaded.pipe(take(1)).subscribe(() => {
+          void this.workspaces.ready.then(() => setTimeout(() => this.create(kind)));
+        });
       }
       // The words typed in the address bar after "nm" and entered as they are (`?search=1&q=<words>`).
       const words = params.get('q');
@@ -520,29 +582,111 @@ export class Board {
       }
       const show = params.get('show');
       if (show) {
-        this.reveal(show);
-        this.boardLoaded.pipe(take(1)).subscribe(() => this.highlight(show));
-      }
-      if (params.has('new') || params.has('search') || words || show) {
-        this.router.navigate([], { queryParams: {}, replaceUrl: true });
+        this.boardLoaded.pipe(take(1), takeUntilDestroyed(destroyRef)).subscribe(() => {
+          void this.workspaces.ready.then(async () => {
+            const item = this.allBoardItems().find((candidate) => candidate.id === show);
+            const workspace = this.workspaces.resolve(item?.workspaceId ?? params.get('workspace'));
+            this.reveal(show);
+            await this.router.navigate([], { queryParams: { workspace: workspaceQuery(workspace) }, replaceUrl: true });
+            this.highlight(show);
+          });
+        });
+      } else if (params.has('new') || params.has('search') || words) {
+        this.router.navigate([], { queryParams: { workspace: workspaceQuery(this.workspaceId()) }, replaceUrl: true });
       }
     });
   }
 
-  changeView(event: Event): void {
-    const value = (event as CustomEvent<{ value: string }>).detail.value;
-    const view = value === 'archive' ? 'archive' : 'notes';
-    this.showView(view);
+  openCurrentWorkspace(event: Event): void {
+    // The main half is the Notes view selector; the caret owns the workspace menu.
+    event.preventDefault();
+    this.showView('notes');
+  }
+
+  openArchive(): void {
+    this.showView('archive');
+  }
+
+  async onWorkspaceMenu(event: Event): Promise<void> {
+    const value = (event as CustomEvent<MenuSelectEventDetail>).detail.value;
+    if (value === 'new') {
+      this.editingWorkspace.set('new');
+    } else if (value === 'edit') {
+      this.editingWorkspace.set(this.workspace());
+    } else if (value === 'delete') {
+      const workspace = this.workspace();
+      if (workspace.id === DEFAULT_WORKSPACE_ID) return;
+      this.deletingWorkspace.set(workspace);
+      const dialog = this.deleteWorkspaceDialog()?.nativeElement;
+      if (!dialog) return;
+      const confirmed = await dialog.show();
+      if (confirmed) {
+        try {
+          await this.workspaces.remove(workspace.id);
+          this.selectWorkspace(DEFAULT_WORKSPACE_ID);
+          this.workspaceToast('board.workspace.deleted');
+        } catch (error) {
+          console.error(error);
+          this.workspaceToast('board.workspace.deleteFailed', true);
+        }
+      }
+      this.deletingWorkspace.set(null);
+    } else if (value.startsWith('workspace:')) {
+      this.selectWorkspace(value.slice('workspace:'.length));
+    }
+  }
+
+  workspaceSaved(workspace: Workspace): void {
+    const created = this.editingWorkspace() === 'new';
+    this.editingWorkspace.set(null);
+    if (created) this.selectWorkspace(workspace.id);
+    this.workspaceToast(created ? 'board.workspace.created' : 'board.workspace.updated');
+  }
+
+  private workspaceToast(
+    key:
+      | 'board.workspace.created'
+      | 'board.workspace.updated'
+      | 'board.workspace.deleted'
+      | 'board.workspace.deleteFailed',
+    failed = false,
+  ): void {
+    this.toasts.show({
+      message: this.t(key),
+      duration: 4000,
+      ...(failed ? { variant: 'error' as const } : { noIcon: true }),
+    });
+  }
+
+  private selectWorkspace(id: string): void {
+    const workspace = this.workspaces.resolve(id);
+    if (
+      workspace === this.workspaceId() &&
+      this.inNotesView() &&
+      this.requestedWorkspace() === workspaceQuery(workspace)
+    )
+      return;
+    this.resetWorkspaceView();
+    void this.router.navigate([], { queryParams: { workspace: workspaceQuery(workspace) } });
+  }
+
+  private resetWorkspaceView(): void {
+    this.query.set('');
+    this.focusItemId.set(null);
+    this.olderOpen.set(false);
+    this.olderQuery.set('');
+    this.olderKind.set('all');
+    this.olderOpenId.set(null);
+    this.olderRendered.set(new Set());
   }
 
   private showView(view: BoardView): void {
-    if (view === this.view()) {
-      return;
-    }
-    this.query.set('');
-    // A new note takes focus once, when it is created: not when its card is drawn again later.
-    this.focusItemId.set(null);
-    this.router.navigate([], { queryParams: { view: view === 'archive' ? 'archive' : null }, replaceUrl: true });
+    if (view === this.view()) return;
+    this.resetWorkspaceView();
+    void this.router.navigate([], {
+      queryParams: { workspace: workspaceQuery(this.workspaceId()), view: view === 'archive' ? 'archive' : null },
+      replaceUrl: true,
+    });
   }
 
   search(event: Event): void {
@@ -562,18 +706,29 @@ export class Board {
     if (!found) {
       return;
     }
+    const workspace = this.workspaces.resolve(found.workspaceId);
     const route = FULL_SCREEN[found.extensionId];
     if (route) {
-      // An archived one says so before it is read, as when it is opened from the Archive.
-      this.router.navigate([route, id], found.boardId ? {} : { queryParams: { from: 'archive' } });
+      void this.router.navigate([route, id], {
+        queryParams: {
+          workspace: workspaceQuery(found.boardId ? workspace : this.workspaceId()),
+          from: found.boardId ? null : 'archive',
+        },
+      });
       return;
     }
-    // An archived note comes back to the board, first; an older one is shown on it.
     if (!found.boardId) {
-      this.dataService.restoreArtBoardItem(found);
+      this.resetWorkspaceView();
+      void this.router.navigate([], {
+        queryParams: { workspace: workspaceQuery(this.workspaceId()), view: 'archive', note: id },
+      });
+      return;
     }
+    this.resetWorkspaceView();
     this.reveal(id);
-    this.highlight(id);
+    void this.router
+      .navigate([], { queryParams: { workspace: workspaceQuery(workspace) } })
+      .then(() => this.highlight(id));
   }
 
   /**
@@ -720,7 +875,7 @@ export class Board {
   /** N for a note, P for a page, F for a flow, T for a to-do list, S for a sheet (on the Notes view, where they land), when the keyboard is not busy in a field or an editor. */
   onKey(event: KeyboardEvent): void {
     // The settings sheet has the keyboard: N in it must not start a note behind it.
-    if (this.settingsOpen()) {
+    if (this.settingsOpen() || this.editingWorkspace() || this.deletingWorkspace()) {
       return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -757,6 +912,7 @@ export class Board {
       id: uuid(),
       modifiedDate: getCurrentDate(),
       boardId: DEFAULT_BOARD_ID,
+      workspaceId: this.workspaceId(),
       gridPosition: { ...defaults.gridPosition, order: this.minOrder() - 1 },
     };
     // Made while tags are picked, it has none yet: it is shown all the same, to be written in.
@@ -770,7 +926,11 @@ export class Board {
       this.dataService
         .getArtBoardItemById(item.id)
         .pipe(filter(Boolean), take(1))
-        .subscribe(() => this.router.navigate([route, item.id], { queryParams: { new: 1 } }));
+        .subscribe(() =>
+          this.router.navigate([route, item.id], {
+            queryParams: { new: 1, workspace: workspaceQuery(item.workspaceId) },
+          }),
+        );
       return;
     }
     // It lands first on the board: lit up and brought into view, as a note picked from the search results is.
@@ -828,7 +988,9 @@ export class Board {
   openArchived(item: ArtBoardItem): void {
     const route = FULL_SCREEN[item.extensionId];
     if (route) {
-      this.router.navigate([route, item.id], { queryParams: { from: 'archive' } });
+      this.router.navigate([route, item.id], {
+        queryParams: { from: 'archive', workspace: workspaceQuery(this.workspaceId()) },
+      });
     }
   }
 
@@ -934,7 +1096,7 @@ export class Board {
   openOlder(item: ArtBoardItem): void {
     const route = FULL_SCREEN[item.extensionId];
     if (route) {
-      this.router.navigate([route, item.id]);
+      this.router.navigate([route, item.id], { queryParams: { workspace: workspaceQuery(this.workspaceId()) } });
     }
   }
 
@@ -981,22 +1143,24 @@ export class Board {
       ]),
     );
     this.dataService.changeAllArtBoardItemPosition(
-      layout.items.map((tile, index) => {
-        const item = items.get(tile.id);
-        return {
-          artBoardItemId: tile.id,
-          gridPosition: {
-            order: orders.get(tile.id) ?? index,
-            rows: item ? storedRows(item, tile.rows, () => this.contentSize(item)) : tile.rows,
-            screenColumns: {
-              Large: tile.columns.lg,
-              Medium: tile.columns.md,
-              Small: tile.columns.sm,
-              XSmall: tile.columns.xs,
+      layout.items
+        .filter((tile) => items.has(tile.id))
+        .map((tile, index) => {
+          const item = items.get(tile.id);
+          return {
+            artBoardItemId: tile.id,
+            gridPosition: {
+              order: orders.get(tile.id) ?? index,
+              rows: item ? storedRows(item, tile.rows, () => this.contentSize(item)) : tile.rows,
+              screenColumns: {
+                Large: tile.columns.lg,
+                Medium: tile.columns.md,
+                Small: tile.columns.sm,
+                XSmall: tile.columns.xs,
+              },
             },
-          },
-        };
-      }),
+          };
+        }),
     );
   }
 
@@ -1034,7 +1198,8 @@ export class Board {
           /^(input|textarea|select)$/i.test(target.localName) ||
           target.localName.startsWith('c2-menu') ||
           // A selected cell takes a letter as the start of its edit, with the focus on the grid, not on a field.
-          target.localName === 'c2-spreadsheet'),
+          target.localName === 'c2-spreadsheet' ||
+          target.localName === 'c2-table'),
     );
   }
 
@@ -1055,7 +1220,8 @@ export class Board {
     const card =
       this.cards().find((candidate) => candidate.item().id === id) ??
       this.todoCards().find((candidate) => candidate.item().id === id) ??
-      this.sheetCards().find((candidate) => candidate.item().id === id);
+      this.sheetCards().find((candidate) => candidate.item().id === id) ??
+      this.tableCards().find((candidate) => candidate.item().id === id);
     const tile = document.querySelector<HTMLElement>(`ntm-board c2-masonry-item[item-id="${CSS.escape(id)}"]`);
     if (card) {
       card.highlight();

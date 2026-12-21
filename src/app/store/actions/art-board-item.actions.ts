@@ -18,6 +18,11 @@ export const updateArtBoardItem = createAction(
   props<{ artBoardItem: ArtBoardItem }>(),
 );
 
+export const moveArtBoardItem = createAction(
+  '[Art Board Item] Move to workspace',
+  props<{ artBoardItemId: string; workspaceId: string }>(),
+);
+
 export const changeArtBoardItemType = createAction(
   '[Art Board Item] change Art Board Item type',
   props<{ artBoardItem: ArtBoardItem; changedDataType: DataType }>(),

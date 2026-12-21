@@ -138,7 +138,8 @@ export function isSupportedNote(artBoardItem: ArtBoardItem): boolean {
     artBoardItem.extensionId === ExtensionId.Page ||
     artBoardItem.extensionId === ExtensionId.Flow ||
     artBoardItem.extensionId === ExtensionId.TodoList ||
-    artBoardItem.extensionId === ExtensionId.Sheet
+    artBoardItem.extensionId === ExtensionId.Sheet ||
+    artBoardItem.extensionId === ExtensionId.Table
   );
 }
 

@@ -145,6 +145,31 @@ describe('ChromeStorageApi', () => {
     expect(status().at).toBe(sent);
   });
 
+  it('pulls workspace records and deletion markers without losing different workspaces or notes', async () => {
+    const { api, local, sync } = setUp({
+      WORKSPACE__personal: JSON.stringify({
+        id: 'personal',
+        name: 'Personal',
+        color: 'pink',
+        icon: 'heart',
+        modifiedDate: '2026-01-02T00:00:00.000Z',
+      }),
+    });
+    const remote = { id: 'work', name: 'Work', color: 'blue', icon: 'work', modifiedDate: '2026-01-02T00:00:00.000Z' };
+    sync.records.WORKSPACE__work = JSON.stringify(remote);
+    await api.syncRemoteToLocal();
+    expect(JSON.parse(local.records.WORKSPACE__work)).toMatchObject(remote);
+    expect(JSON.parse(local.records.WORKSPACE__personal)).toMatchObject({ name: 'Personal' });
+
+    const archived = { ...remote, deleted: true, modifiedDate: '2026-01-03T00:00:00.000Z' };
+    sync.records.WORKSPACE__work = JSON.stringify(archived);
+    await api.syncRemoteToLocal();
+    expect(JSON.parse(local.records.WORKSPACE__work)).toMatchObject({ deleted: true });
+    sync.records.WORKSPACE__work = JSON.stringify(remote);
+    await api.syncRemoteToLocal();
+    expect(JSON.parse(local.records.WORKSPACE__work)).toMatchObject({ deleted: true });
+  });
+
   it('takes a note of the profile in once, when two passes are asked for at the same moment', async () => {
     const { api, local, sync } = setUp();
     sync.records['ART_BOARD_ITEM__r'] = JSON.stringify({
