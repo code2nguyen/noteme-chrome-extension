@@ -24,6 +24,8 @@ import '@c2n/components/inline-edit';
 import '@c2n/components/relative-time';
 import '@c2n/feather-icons/icons/archive.js';
 import '@c2n/feather-icons/icons/arrow-left.js';
+import '@c2n/feather-icons/icons/columns.js';
+import '@c2n/feather-icons/icons/list.js';
 import '@c2n/feather-icons/icons/more-horizontal.js';
 import '@c2n/feather-icons/icons/rotate-ccw.js';
 import '@c2n/feather-icons/icons/trash-2.js';
@@ -48,6 +50,12 @@ import { DataType } from '../store/models/data-type';
 /** How long "Saving…" stays after the last keystroke: the store writes 300ms after typing stops. */
 const SAVING_DELAY = 700;
 
+interface PageHeading {
+  element: HTMLElement;
+  label: string;
+  level: number;
+}
+
 /**
  * A page, full screen: a title and a c2-page-editor. Everything saves as you type. A page left with no title and no
  * text is removed when you leave it, so "New page" never leaves empty cards behind.
@@ -69,6 +77,8 @@ export class PageView {
   private readonly injector = inject(Injector);
   private readonly titleField = viewChild<ElementRef<InlineEdit>>('titleField');
   private readonly editor = viewChild<ElementRef<PageEditor>>('editor');
+  private readonly bar = viewChild<ElementRef<HTMLElement>>('bar');
+  private readonly outline = viewChild<ElementRef<HTMLElement>>('outline');
   readonly i18n = inject(I18n);
   readonly t = this.i18n.t;
   /** Draws the notes' images (and saves those pasted into an editable one). */
@@ -78,6 +88,11 @@ export class PageView {
   readonly title = signal('');
   readonly value = signal('');
   readonly saving = signal(false);
+  readonly pageWidth = signal<'normal' | 'wide'>('normal');
+  readonly tocCollapsed = signal(false);
+  readonly headings = signal<PageHeading[]>([]);
+  readonly firstHeadingLevel = computed(() => Math.min(...this.headings().map((heading) => heading.level), 3));
+  readonly outlineOpen = computed(() => this.headings().length > 0 && !this.tocCollapsed());
   /** Its tags, written in the bar. */
   readonly tags = signal<string[]>([]);
   readonly found = signal<boolean | null>(null);
@@ -162,6 +177,8 @@ export class PageView {
           this.title.set(data.properties?.title ?? '');
           this.tags.set(cleanTags(data.properties?.tags));
           this.value.set(data.data ?? '');
+          this.pageWidth.set(data.properties?.pageWidth === 'wide' ? 'wide' : 'normal');
+          this.tocCollapsed.set(data.properties?.tocCollapsed === true);
           // The title field renders with the page, once it is found.
           if (first && item && this.isNew) {
             afterNextRender(() => void this.focusTitle(), { injector: this.injector });
@@ -187,6 +204,31 @@ export class PageView {
         field.addEventListener('keydown', listener, { capture: true });
         onCleanup(() => field.removeEventListener('keydown', listener, { capture: true }));
       }
+    });
+
+    // Read the rendered Markdown headings from the editor's open shadow root. This also handles formatting,
+    // duplicate names and edits to headings, without treating fenced code as document sections.
+    effect((onCleanup) => {
+      const id = this.id();
+      const editor = this.editor()?.nativeElement;
+      if (!editor) {
+        this.headings.set([]);
+        return;
+      }
+      let disposed = false;
+      const observer = new MutationObserver(() => this.readHeadings(editor));
+      void editor.updateComplete.then(() => {
+        if (disposed || id !== this.id()) return;
+        const surface = editor.shadowRoot?.querySelector('.ProseMirror');
+        if (surface) {
+          observer.observe(surface, { childList: true, characterData: true, subtree: true });
+          this.readHeadings(editor);
+        }
+      });
+      onCleanup(() => {
+        disposed = true;
+        observer.disconnect();
+      });
     });
 
     inject(DestroyRef).onDestroy(() => {
@@ -236,10 +278,55 @@ export class PageView {
     this.save({ data: value });
   }
 
+  private readHeadings(editor: PageEditor): void {
+    const headings = Array.from(editor.shadowRoot?.querySelectorAll<HTMLElement>('.ProseMirror :is(h1, h2, h3)') ?? [])
+      .map((element) => ({ element, label: element.textContent?.trim() ?? '', level: Number(element.tagName[1]) }))
+      .filter((heading) => heading.label.length > 0);
+    const previous = this.headings();
+    if (
+      headings.length !== previous.length ||
+      headings.some((heading, index) => {
+        const old = previous[index];
+        return heading.element !== old.element || heading.label !== old.label || heading.level !== old.level;
+      })
+    ) {
+      this.headings.set(headings);
+    }
+  }
+
+  toggleOutline(): void {
+    const tocCollapsed = !this.tocCollapsed();
+    this.tocCollapsed.set(tocCollapsed);
+    this.save({ properties: { tocCollapsed } });
+  }
+
+  goToHeading(heading: PageHeading): void {
+    const barHeight = this.bar()?.nativeElement.offsetHeight ?? 60;
+    const outlineHeight = window.matchMedia('(max-width: 860px)').matches
+      ? (this.outline()?.nativeElement.offsetHeight ?? 0)
+      : 0;
+    window.scrollBy({
+      top: heading.element.getBoundingClientRect().top - barHeight - outlineHeight - 16,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  }
+
   onMenu(event: Event): void {
     const value = (event as CustomEvent<MenuSelectEventDetail>).detail.value;
     const item = this.item;
     if (!item) {
+      return;
+    }
+    if (value === 'width-normal' || value === 'width-wide') {
+      const pageWidth = value === 'width-wide' ? 'wide' : 'normal';
+      if (pageWidth !== this.pageWidth()) {
+        this.pageWidth.set(pageWidth);
+        this.save({ properties: { pageWidth } });
+      }
+      return;
+    }
+    if (value === 'toggle-contents') {
+      this.toggleOutline();
       return;
     }
     if (value === 'restore') {
@@ -264,7 +351,7 @@ export class PageView {
     });
   }
 
-  private save(changes: { data?: string; properties?: { title?: string; tags?: string[] } }): void {
+  private save(changes: { data?: string; properties?: ItemData['properties'] }): void {
     this.dataService.updateDataItem({ id: this.id(), dataType: DataType.PAGE, ...changes });
     this.saving.set(true);
     this.unsaid = true;
@@ -312,6 +399,7 @@ export class PageView {
     this.unsaid = false;
     this.written = false;
     this.archived.set(false);
+    this.headings.set([]);
     this.found.set(null);
   }
 

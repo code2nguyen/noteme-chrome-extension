@@ -10,7 +10,7 @@
   z-index: 10;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   min-height: 60px;
   padding: 0 20px;
   background: var(--c2-theme--color-surface-container-low);
@@ -50,15 +50,77 @@
   flex: 1;
 }
 
-// A page reads like Notion's (the editor's own style): a 708px column of text past the + gutter, and a large title well
-// below the bar, in the editor's face.
+// The document and its optional reading outline share the available space.
 .page {
   --page-font:
     ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Display', 'Segoe UI', Helvetica,
     'Apple Color Emoji', Arial, sans-serif, 'Segoe UI Emoji', 'Segoe UI Symbol';
-  max-width: calc(708px + 40px + 48px);
+  --page-content-width: 880px;
+  --page-outline-width: 208px;
+  --page-outline-gap: 32px;
+  max-width: calc(var(--page-content-width) + 40px);
   margin: 0 auto;
   padding: 56px 24px 120px;
+}
+
+.page--wide {
+  --page-content-width: 1440px;
+}
+
+.page--outlined {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--page-outline-width);
+  gap: var(--page-outline-gap);
+  max-width: calc(var(--page-content-width) + 40px + var(--page-outline-width) + var(--page-outline-gap));
+}
+
+.page__outline {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: 76px;
+  align-self: start;
+  padding-top: 12px;
+  max-height: calc(100dvh - 100px);
+  overflow: auto;
+}
+
+.page__outline-title {
+  margin: 0 0 8px 10px;
+  font-size: calc(12px * var(--ntm-text-scale));
+  font-weight: 600;
+  color: var(--c2-theme--color-on-surface-variant);
+}
+
+.page__outline-links {
+  border-left: 1px solid var(--c2-theme--color-outline-variant);
+  padding-left: 3px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.page__outline-link {
+  --c2-button__container--width: 100%;
+  --c2-button__container--height: 30px;
+  --c2-button__container--justify-content: flex-start;
+  --c2-button__container--padding-left: calc(8px + var(--heading-indent));
+  --c2-button__container--padding-right: 8px;
+  --c2-button__container--background-color: transparent;
+  --c2-button__container--color: var(--c2-theme--color-on-surface-variant);
+  --c2-button__container--font-size: calc(13px * var(--ntm-text-scale));
+  --c2-button__container--font-weight: 500;
+  --c2-button__container__hover--background-color: var(--c2-theme--color-surface-container);
+  --c2-button__container__hover--color: var(--c2-theme--color-on-surface);
+  --c2-button__container__active--background-color: var(--c2-theme--color-outline-variant);
+
+  span {
+    display: block;
+    max-width: calc(var(--page-outline-width) - 24px - var(--heading-indent));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .page--missing {
@@ -71,6 +133,9 @@
 }
 
 .page__editor {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
   // The gutter on the left holds the editor's + button; the title lines up with the text.
   --c2-page-editor__content--padding: 8px 0 8px 40px;
   --c2-page-editor__content--min-height: 60vh;
@@ -107,6 +172,26 @@
   color: var(--c2-theme--color-on-surface-variant);
 }
 
+@media (max-width: 860px) {
+  .page--outlined {
+    display: block;
+  }
+
+  .page__outline {
+    top: 60px;
+    z-index: 1;
+    max-height: 28vh;
+    margin-bottom: 20px;
+    margin-left: 40px;
+    padding: 8px 0;
+    background: var(--c2-theme--color-surface-container-low);
+  }
+
+  .page__outline-link span {
+    max-width: calc(100vw - 120px - var(--heading-indent));
+  }
+}
+
 @media (max-width: 640px) {
   .page {
     padding: 24px 12px 80px;
@@ -122,6 +207,21 @@
 
   .page__header {
     padding-left: 28px;
+  }
+
+  .page__outline {
+    margin-left: 28px;
+  }
+
+  .page-bar {
+    gap: 4px;
+    padding: 0 12px;
+  }
+
+  .page-bar__status {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }
 

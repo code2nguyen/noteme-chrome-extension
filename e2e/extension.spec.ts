@@ -2,7 +2,17 @@ import { type BrowserContext, chromium, expect, type Page, test as base } from '
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { archivePreview, card, mockPhotoSources, newNote, newPage, notepadSurface, openBoard, shot } from './helpers';
+import {
+  archivePreview,
+  card,
+  mockPhotoSources,
+  newNote,
+  newPage,
+  notepadSurface,
+  openBoard,
+  pageSurface,
+  shot,
+} from './helpers';
 
 // The unpacked Manifest V3 build in Chromium, with the real chrome.storage.local and chrome.storage.sync.
 const test = base.extend<{ context: BrowserContext; newTab: () => Promise<Page> }>({
@@ -172,6 +182,108 @@ test('the extension replaces the new tab page', async ({ newTab }) => {
   // Chrome's extension-page stylesheet shrinks body text to 75%; the app sets it back.
   expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('16px');
   await shot(page, '10-extension-new-tab');
+});
+
+test('a Notepad selection spanning the whole editor remains valid on a key press', async ({ newTab }) => {
+  const page = await newTab();
+  const warnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('TextSelection endpoint not pointing into a node with inline content')) {
+      warnings.push(message.text());
+    }
+  });
+  await openBoard(page);
+  const note = await newNote(page);
+  await page.keyboard.type('First line');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Second line');
+  const surface = notepadSurface(note);
+  // Chrome can represent a selection of the whole editor as offsets on the editor element itself.
+  await surface.evaluate((element) => {
+    document.getSelection()!.setBaseAndExtent(element, 0, element, element.childNodes.length);
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, composed: true }));
+  });
+  await page.keyboard.press('ArrowRight');
+  await expect(surface).toContainText('Second line');
+  expect(warnings).toEqual([]);
+});
+
+test('resizing a table inside a Paper note keeps its dimensions after reloading the extension', async ({ newTab }) => {
+  const page = await newTab();
+  await openBoard(page);
+  await newPage(page);
+  await page.keyboard.type('Table widths');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  const sheet = page.locator('c2-page-editor c2-spreadsheet');
+  await expect(sheet.locator('.label-editor')).toBeFocused();
+  await page.keyboard.type('Item');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Cost');
+  await page.keyboard.press('Enter');
+  const column = sheet.locator('.column-header').first();
+  await expect(column).toContainText('Item');
+  const before = Math.round((await column.boundingBox())!.width);
+  const handle = (await column.locator('[part="resizer"]').boundingBox())!;
+  const x = handle.x + handle.width / 2;
+  const y = handle.y + handle.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 80, y, { steps: 6 });
+  await page.mouse.up();
+  const resized = before + 80;
+  await expect.poll(async () => Math.round((await column.boundingBox())!.width)).toBe(resized);
+  const id = page.url().match(/#\/page\/([\w-]+)/)![1];
+  await expect
+    .poll(async () => (await stored(page, 'local', `ITEM_DATA__${id}`))?.data)
+    .toContain(`widths=${resized},0,0`);
+  await page.reload();
+  await expect(column).toContainText('Item');
+  await expect.poll(async () => Math.round((await column.boundingBox())!.width)).toBe(resized);
+});
+
+test('Paper stores Markdown tables and explicit sheets as different blocks in Chrome', async ({ newTab }) => {
+  const page = await newTab();
+  await openBoard(page);
+  await newPage(page);
+  await page.keyboard.type('Tables and sheets');
+  await page.keyboard.press('Enter');
+  await pageSurface(page).evaluate((element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', '| Product | Code |\n| --- | --- |\n| Pen | 001 |');
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  const grids = page.locator('c2-page-editor c2-spreadsheet');
+  const table = grids.first();
+  await expect(table.locator('.column-header').first()).toHaveText('Product');
+  await expect(table.locator('.column-letter, .row-header')).toHaveCount(0);
+  await expect(table.locator('#cell-B1')).toHaveText('001');
+
+  await pageSurface(page).locator('p').last().click();
+  await page.keyboard.type('/sheet');
+  await page.keyboard.press('Enter');
+  const sheet = grids.nth(1);
+  await expect(sheet.locator('.label-editor')).toBeFocused();
+  await page.keyboard.type('Quantity');
+  await page.keyboard.press('Enter');
+  await sheet.locator('#cell-A1').click();
+  await page.keyboard.type('3');
+  await page.keyboard.press('Enter');
+  await sheet.locator('#cell-B1').click();
+  await page.keyboard.type('=A1*2');
+  await page.keyboard.press('Enter');
+  await expect(sheet.locator('#cell-B1')).toHaveText('6');
+  const id = page.url().match(/#\/page\/([\w-]+)/)![1];
+  await expect
+    .poll(async () => (await stored(page, 'local', `ITEM_DATA__${id}`))?.data)
+    .toContain('<!-- table: sheet -->');
+  await page.reload();
+  await expect(table.locator('.column-letter, .row-header')).toHaveCount(0);
+  await expect(table.locator('#cell-B1')).toHaveText('001');
+  await expect(sheet.locator('.column-letter')).toHaveCount(3);
+  await expect(sheet.locator('#cell-B1')).toHaveText('6');
+  await shot(page, 'page-table-and-sheet');
 });
 
 test('2.x text notes open migrated, and are only rewritten when edited', async ({ newTab }) => {

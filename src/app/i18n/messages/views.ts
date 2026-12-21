@@ -3,6 +3,12 @@ export const viewsEn = {
   // A page
   'page.actions': 'Paper actions',
   'page.more': 'More',
+  'page.width': 'Page width',
+  'page.width.normal': 'Normal',
+  'page.width.wide': 'Wide',
+  'page.contents': 'Table of contents',
+  'page.contents.show': 'Show table of contents',
+  'page.contents.hide': 'Hide table of contents',
   'page.restore': 'Restore to the board',
   'page.archive': 'Archive',
   'page.delete': 'Delete this paper',

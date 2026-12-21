@@ -113,6 +113,8 @@ test('the clock opens the notes, and only the clock: a click beside it stays hom
 test('a note is focused and lit up on creation, saved and restored after a reload', async ({ page }) => {
   await openBoard(page);
   const note = await newNote(page);
+  await expect(notepadSurface(note)).toHaveAttribute('autocorrect', 'off');
+  await expect(notepadSurface(note)).toHaveAttribute('spellcheck', 'false');
   await expect(note.locator('.note__beam')).toBeVisible();
   // Typing right away must land in the new note (spaces included), not on the button that created it.
   await page.keyboard.type('Buy milk and bread');
@@ -176,6 +178,8 @@ test('a page is written full screen, with markdown and code, and shows as a card
   await page.keyboard.type('Setting up the new laptop');
   await page.keyboard.press('Enter'); // from the title to the page
   await expect.poll(() => focusedTag(page)).toBe('c2-page-editor');
+  await expect(pageSurface(page)).toHaveAttribute('autocorrect', 'off');
+  await expect(pageSurface(page)).toHaveAttribute('spellcheck', 'false');
   await page.keyboard.type('## Install');
   await page.keyboard.press('Enter');
   await page.keyboard.type('[] Back up the old laptop');
@@ -186,6 +190,7 @@ test('a page is written full screen, with markdown and code, and shows as a card
   await page.keyboard.type('brew install node git');
   const surface = pageSurface(page);
   await expect(surface.locator('h2')).toHaveText('Install');
+  await expect(page.locator('.page__outline-link')).toHaveText('Install');
   await expect(surface.locator('pre')).toContainText('brew install node git');
   await expect(page.locator('.page-bar__status')).toHaveText(/^Saved/);
   // Said to a screen reader once the save ends, through the page's one live region.
@@ -217,6 +222,83 @@ test('a page is written full screen, with markdown and code, and shows as a card
   await shot(page, '05-board-with-page');
   await pageCard.click();
   await expect(pageSurface(page)).toContainText('Back up the old laptop');
+});
+
+test('a paper has a live collapsible outline and saves its own page width', async ({ page }) => {
+  await openBoard(page);
+  await newPage(page);
+  await page.keyboard.type('Long paper');
+  await page.keyboard.press('Enter');
+  await saved(page, 'Long paper');
+  // An older paper has Markdown and a title but no layout preferences.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((key) => key.startsWith('noteme-dev:ITEM_DATA__'))!;
+    const data = JSON.parse(localStorage.getItem(key)!);
+    data.data = [
+      '# Introduction',
+      ...Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1}`),
+      '## Details',
+      '```md\n# Inside code\n```',
+      '# Conclusion',
+      'Last paragraph',
+    ].join('\n\n');
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  const firstUrl = page.url().replace('?new=1', '');
+  await page.goto(firstUrl);
+  await page.reload();
+  const outline = page.locator('.page__outline');
+  const links = outline.locator('c2-button');
+  await expect(links).toHaveText(['Introduction', 'Details', 'Conclusion']);
+  const editor = page.locator('.page__editor');
+  const normalWidth = (await editor.boundingBox())!.width;
+  await links.nth(1).click();
+  await expect(pageSurface(page).locator('h2')).toBeInViewport();
+  await pageSurface(page).locator('h2').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' revised');
+  await expect(links.nth(1)).toHaveText('Details revised');
+
+  const actions = page.locator('ntm-page-view c2-icon-button[aria-label="Paper actions"]');
+  await actions.click();
+  await page.locator('c2-menu-item[value="width"]').hover();
+  await expect(page.locator('c2-menu-item[value="width-normal"]')).toHaveJSProperty('checked', true);
+  await page.locator('c2-menu-item[value="width-wide"]').click();
+  await expect(page.locator('.page')).toHaveClass(/page--wide/);
+  expect((await editor.boundingBox())!.width).toBeGreaterThan(normalWidth);
+  await page.locator('c2-icon-button[aria-label="Hide table of contents"]').click();
+  await expect(outline).toHaveCount(0);
+  await expect(page.locator('.page-bar__status')).toHaveText(/^Saved/);
+  await page.reload();
+  await expect(page.locator('.page')).toHaveClass(/page--wide/);
+  await expect(outline).toHaveCount(0);
+  await page.locator('c2-icon-button[aria-label="Show table of contents"]').click();
+  await expect(links).toHaveText(['Introduction', 'Details revised', 'Conclusion']);
+  await shot(page, 'page-wide-outline');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(outline).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('.page-bar__back').click();
+  await newPage(page);
+  await page.keyboard.type('Other paper');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('## Other section');
+  await page.keyboard.press('Enter');
+  await expect(links).toHaveText('Other section');
+  await expect(page.locator('.page')).not.toHaveClass(/page--wide/);
+  await expect(page.locator('.page-bar__status')).toHaveText(/^Saved/);
+  await page.goto(firstUrl);
+  await expect(page.locator('.page')).toHaveClass(/page--wide/);
+  await expect(links).toHaveText(['Introduction', 'Details revised', 'Conclusion']);
+  await actions.click();
+  await page.locator('c2-menu-item[value="width"]').hover();
+  await expect(page.locator('c2-menu-item[value="width-wide"]')).toHaveJSProperty('checked', true);
+  await page.locator('c2-menu-item[value="width-normal"]').click();
+  await expect(page.locator('.page')).not.toHaveClass(/page--wide/);
+  await expect(page.locator('.page-bar__status')).toHaveText(/^Saved/);
+  await page.reload();
+  await expect(page.locator('.page')).not.toHaveClass(/page--wide/);
 });
 
 test('a page left empty is not kept, and a page can be deleted', async ({ page }) => {
@@ -731,7 +813,12 @@ test('a new memo keeps its title, icon and expanded paper color after reload', a
   const notepad = note.locator('c2-notepad');
   await expect(notepad).toHaveAttribute('pad', 'memo');
   await expect(notepad).toHaveAttribute('paper', 'blank');
-  await page.keyboard.type('# Project ideas');
+  await expect(notepad.locator('.memo-icon')).toHaveText('💡');
+  await expect(notepad.getByRole('button', { name: 'Title' })).toBeVisible();
+  await shot(page, 'memo-default-title');
+  await notepad.getByRole('button', { name: 'Title' }).click();
+  await expect(notepad).toHaveJSProperty('value', '');
+  await page.keyboard.type('Project ideas');
   await expect(notepad.locator('h1')).toHaveText('Project ideas');
   await notepad.getByRole('button', { name: /paper/i }).first().click();
   await notepad.getByRole('radio', { name: 'Mint' }).click();
@@ -740,9 +827,9 @@ test('a new memo keeps its title, icon and expanded paper color after reload', a
   await shot(page, 'memo-mint-corners');
   await notepad.getByRole('button', { name: /paper/i }).first().click();
   await notepad.getByRole('radio', { name: 'Violet' }).click();
-  await notepad.getByRole('radio', { name: '💡' }).click();
+  await notepad.getByRole('radio', { name: '🚀' }).click();
   await expect(notepad).toHaveAttribute('paper-color', 'violet');
-  await expect(notepad).toHaveAttribute('paper-icon', '💡');
+  await expect(notepad).toHaveAttribute('paper-icon', '🚀');
   await shot(page, 'memo-note');
   await page.keyboard.press('Escape');
   const radii = await notepad.evaluate((element) => ({
@@ -767,7 +854,7 @@ test('a new memo keeps its title, icon and expanded paper color after reload', a
   await expect(restored).toHaveAttribute('pad', 'memo');
   await expect(restored).toHaveAttribute('paper', 'blank');
   await expect(restored).toHaveAttribute('paper-color', 'violet');
-  await expect(restored).toHaveAttribute('paper-icon', '💡');
+  await expect(restored).toHaveAttribute('paper-icon', '🚀');
   await expect(restored.locator('h1')).toHaveText('Project ideas');
 
   await card(page).getByRole('button', { name: 'Note actions' }).click();
@@ -776,8 +863,38 @@ test('a new memo keeps its title, icon and expanded paper color after reload', a
   await archiveRows(page).filter({ hasText: 'Project ideas' }).click();
   const archived = archivePreview(page).locator('c2-notepad');
   await expect(archived).toHaveAttribute('paper-color', 'violet');
-  await expect(archived).toHaveAttribute('paper-icon', '💡');
+  await expect(archived).toHaveAttribute('paper-icon', '🚀');
   await expect(archived.locator('h1')).toHaveText('Project ideas');
+});
+
+test('switching from a blank memo to an index card restores full ruling', async ({ page }) => {
+  await openBoard(page);
+  const note = await newNote(page);
+  const notepad = note.locator('c2-notepad');
+  await expect(notepad).toHaveAttribute('pad', 'memo');
+  await expect(notepad).toHaveAttribute('paper', 'blank');
+  await notepad.getByRole('button', { name: /paper/i }).first().click();
+  await notepad.getByRole('radio', { name: 'Index card', exact: true }).click();
+  await expect(notepad).toHaveAttribute('pad', 'index-card');
+  await expect(notepad).toHaveAttribute('paper', 'lined');
+  await expect(notepad.getByRole('radio', { name: 'Lined', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  const ruling = await notepad.evaluate((element) => {
+    const sheet = element.shadowRoot!.querySelector('.sheet')!;
+    const writing = element.shadowRoot!.querySelector('.writing')!;
+    return {
+      rule: getComputedStyle(writing).getPropertyValue('--_rule-c').trim(),
+      writingHeight: writing.getBoundingClientRect().height,
+      bottomGap: sheet.getBoundingClientRect().bottom - writing.getBoundingClientRect().bottom,
+    };
+  });
+  expect(ruling.rule).not.toBe('transparent');
+  expect(ruling.writingHeight).toBeGreaterThan(200);
+  expect(ruling.bottomGap).toBeLessThanOrEqual(1);
+  await shot(page, 'index-card-full-ruling');
+  await page.reload();
+  await openBoard(page);
+  await expect(card(page).locator('c2-notepad')).toHaveAttribute('paper', 'lined');
 });
 
 test('a titled memo keeps ruling across its whole page', async ({ page }) => {
@@ -1594,11 +1711,30 @@ test('a Table note edits named columns and cells, manages rows and columns, and 
   await expect(cell(2, 0)).toHaveText('Pens');
   await expect
     .poll(() =>
-      page.evaluate(() =>
-        Object.values(localStorage).some((value) => value.includes('Inventory') && value.includes('Office')),
-      ),
+      page.evaluate(() => {
+        const record = Object.entries(localStorage)
+          .filter(([key]) => key.startsWith('noteme-dev:ITEM_DATA__'))
+          .map(([, value]) => JSON.parse(value))
+          .find((item) => item.dataType === 'table' && item.properties?.title === 'Inventory');
+        if (!record) return null;
+        const { columns, rows } = JSON.parse(record.data) as {
+          columns: Array<{ id: string; label: string }>;
+          rows: Array<Record<string, string>>;
+        };
+        return {
+          columns: columns.map((column) => column.label),
+          rows: rows.map((row) => columns.map((column) => row[column.id] ?? '')),
+        };
+      }),
     )
-    .toBe(true);
+    .toEqual({
+      columns: ['Item', 'Location'],
+      rows: [
+        ['Books', 'Office'],
+        ['', ''],
+        ['Pens', ''],
+      ],
+    });
   await page.reload();
   await expect(card.locator('.table-note__title')).toContainText('Inventory');
   await expect(cell(0, 0)).toHaveText('Books');
@@ -2189,6 +2325,7 @@ test.describe('home', () => {
     await page.goto('/');
 
     // Ctrl K focuses the search on Home, which stays Home.
+    await expect(page.locator('ntm-home c2-autocomplete').getByRole('combobox')).toBeVisible();
     await page.keyboard.press('Control+k');
     await expect.poll(() => focusedTag(page)).toBe('c2-autocomplete');
     await expect(page.locator('ntm-home')).toBeVisible();

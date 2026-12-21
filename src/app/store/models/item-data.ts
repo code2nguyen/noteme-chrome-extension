@@ -9,6 +9,9 @@ export interface ItemData {
     title?: string;
     /** Tags of a page or a flow, written in its bar (the other kinds take theirs from the hashtags in their words). */
     tags?: string[];
+    /** Reading layout of a page. Older pages use the normal width and an open outline. */
+    pageWidth?: 'normal' | 'wide';
+    tocCollapsed?: boolean;
   };
   compressedData?: string;
   modifiedDate: string;

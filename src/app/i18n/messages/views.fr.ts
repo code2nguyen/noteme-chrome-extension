@@ -4,6 +4,12 @@ import type { Translation } from './types';
 export const viewsFr: Translation<typeof viewsEn> = {
   'page.actions': 'Actions de la feuille',
   'page.more': 'Plus',
+  'page.width': 'Largeur de la page',
+  'page.width.normal': 'Normale',
+  'page.width.wide': 'Large',
+  'page.contents': 'Table des matières',
+  'page.contents.show': 'Afficher la table des matières',
+  'page.contents.hide': 'Masquer la table des matières',
   'page.restore': 'Remettre sur le tableau',
   'page.archive': 'Archiver',
   'page.delete': 'Supprimer cette feuille',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ExtensionId } from './extension-id';
-import { colorIndexFor, latestNotePaper, noteDefaultProperties, paperColorFor } from './note-config';
+import { colorIndexFor, latestNotePaper, noteDefaultProperties, notePaperFor, paperColorFor } from './note-config';
 import { ArtBoardItem } from './store/models';
 
 const note = (id: string, colorIndex: number, properties: ArtBoardItem['properties'], kind = ExtensionId.TextNote) => ({
@@ -15,6 +15,9 @@ const note = (id: string, colorIndex: number, properties: ArtBoardItem['properti
 describe('latestNotePaper', () => {
   it('starts new notes as blank memos and preserves legacy paper colors', () => {
     expect(noteDefaultProperties[ExtensionId.TextNote].properties).toEqual({ pad: 'memo', paper: 'blank' });
+    expect(notePaperFor(note('new', 0, { pad: 'memo' })).paperIcon).toBe('💡');
+    expect(notePaperFor(note('custom', 0, { pad: 'memo', paperIcon: '📄' })).paperIcon).toBe('📄');
+    expect(notePaperFor(note('hidden', 0, { pad: 'memo', paperIcon: '' })).paperIcon).toBe('');
     expect(paperColorFor(6)).toBe('default');
     expect(paperColorFor(7)).toBe('yellow');
     for (const color of ['orange', 'violet', 'red', 'teal', 'mint', 'lavender']) {

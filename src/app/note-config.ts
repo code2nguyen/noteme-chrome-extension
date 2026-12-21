@@ -46,7 +46,7 @@ export function notePaperFor(item: Pick<ArtBoardItem, 'colorIndex' | 'properties
   return {
     pad,
     paper: (properties['paper'] as string | undefined) ?? (pad === 'memo' ? 'blank' : 'lined'),
-    paperIcon: (properties['paperIcon'] as string | undefined) ?? '📄',
+    paperIcon: (properties['paperIcon'] as string | undefined) ?? '💡',
     paperColor: paperColorFor(item.colorIndex, properties['paperColor']),
   };
 }

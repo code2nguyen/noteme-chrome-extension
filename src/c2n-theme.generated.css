@@ -1146,6 +1146,7 @@
     --c2-spreadsheet--font-size: var(--c2-theme--font-size-md, 14px);
     --c2-spreadsheet--border: var(--c2-theme--border, var(--c2-theme--border-width, 1px) solid var(--c2-theme--color-outline, #bcbcc6));
     --c2-spreadsheet--border-radius: var(--c2-theme--radius-lg, 8px);
+    --c2-spreadsheet__plain-table__header--font-weight: var(--c2-theme--font-weight-semibold, 600);
     --c2-spreadsheet__grid__focus--outline: var(--c2-theme--focus-ring, 2px solid rgba(2, 101, 220, 0.4));
     --c2-spreadsheet__cell--border-color: var(--c2-theme--color-outline-variant, #e4e4e7);
     --c2-spreadsheet__cell__selected--background-color: color-mix(in srgb, var(--c2-theme--color-primary, rgb(2, 101, 220)) 8%, transparent);
