@@ -2,6 +2,13 @@
 
 Generated from the commit history by `npm run changelog`; do not edit by hand.
 
+## 3.0.10
+
+### New
+
+- Organize notes into workspaces and add table notes
+- Improve page notes and upgrade c2n to 1.0.44
+
 ## 3.0.9
 
 ### New
