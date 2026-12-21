@@ -29,6 +29,7 @@
 // its own look. The page itself sits on --ntm-canvas, a step darker than the surface of notes, cards and fields, so
 // they stand out from it in both themes.
 :root {
+  --ntm-note-type-icon-size: 20px;
   --ntm-paper-yellow-hue: #f5d547;
   --ntm-paper-green-hue: #bddcb2;
   --ntm-paper-blue-hue: #b8ceee;

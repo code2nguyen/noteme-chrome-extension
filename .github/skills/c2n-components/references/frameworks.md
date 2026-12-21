@@ -166,12 +166,8 @@ avoid a second role, tab stop or key handler. For submission, use `type="submit"
 /** A c2-button's inner button already turns Enter and Space into clicks. */
 export function activate(node: HTMLElement, handler: (event: MouseEvent) => void) {
   const click = (event: MouseEvent) => {
-    const disabledAttribute = node.getAttribute('disabled');
-    const disabled =
-      node.matches(':disabled') ||
-      (disabledAttribute !== null && disabledAttribute !== 'false' && disabledAttribute !== '0') ||
-      node.getAttribute('aria-disabled') === 'true';
-    if (!disabled) handler(event);
+    if (!node.matches(':disabled, [disabled]:not([disabled="false"]):not([disabled="0"]), :state(disabled)'))
+      handler(event);
   };
   node.addEventListener('click', click);
   return {
@@ -193,6 +189,20 @@ export function activate(node: HTMLElement, handler: (event: MouseEvent) => void
 
 <c2-button use:activate={() => count++}>Add one ({count})</c2-button>
 ```
+
+### Testing a Svelte sign-in button
+
+Playwright role locators reach the native button inside the open shadow root. Match its accessible name.
+A text locator finds the slotted text or the `c2-button` host, not the button that takes focus and the click. If
+two buttons share the same name, scope the locator to the relevant region.
+
+```ts
+const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
+await signIn.click();
+```
+
+In a separate keyboard test, focus the same button and press Enter. Check the signed-in state after each
+activation. Avoid sending both a host click and a keyboard event for one submission.
 
 ## Table cells
 

@@ -1,5 +1,5 @@
-<header class="page-bar">
-  <a class="page-bar__back" routerLink="/main-board" [queryParams]="inArchive() ? { view: 'archive' } : {}">
+<header #bar class="page-bar">
+  <a class="page-bar__back" routerLink="/main-board" [queryParams]="boardQuery()">
     <c2-feather-arrow-left aria-hidden="true"></c2-feather-arrow-left>
     {{ inArchive() ? t('common.archive') : t('common.notes') }}
   </a>
@@ -14,16 +14,50 @@
     <ntm-tags-field class="page-bar__tags" [tags]="tags()" (tagsChange)="onTagsChange($event)" />
   }
   <span class="page-bar__spacer"></span>
+  @if (found() && headings().length > 0) {
+    <c2-icon-button
+      toggle
+      [selected]="outlineOpen()"
+      [attr.aria-label]="outlineOpen() ? t('page.contents.hide') : t('page.contents.show')"
+      [tooltip]="outlineOpen() ? t('page.contents.hide') : t('page.contents.show')"
+      (click)="toggleOutline()"
+    >
+      <c2-feather-list></c2-feather-list>
+    </c2-icon-button>
+  }
   <c2-menu placement="bottom-end" [attr.aria-label]="t('page.actions')" (menu-select)="onMenu($event)">
     <c2-icon-button slot="trigger" [attr.aria-label]="t('page.actions')" [attr.tooltip]="t('page.more')">
       <c2-feather-more-horizontal></c2-feather-more-horizontal>
     </c2-icon-button>
+    @if (found()) {
+      <c2-menu-item value="width">
+        <c2-feather-columns slot="prefix-icon"></c2-feather-columns>
+        {{ t('page.width') }}
+        <c2-menu slot="submenu" [attr.aria-label]="t('page.width')">
+          <c2-menu-item type="radio" name="page-width" value="width-normal" [checked]="pageWidth() === 'normal'">
+            {{ t('page.width.normal') }}
+          </c2-menu-item>
+          <c2-menu-item type="radio" name="page-width" value="width-wide" [checked]="pageWidth() === 'wide'">
+            {{ t('page.width.wide') }}
+          </c2-menu-item>
+        </c2-menu>
+      </c2-menu-item>
+      <c2-menu-item type="checkbox" value="toggle-contents" [checked]="!tocCollapsed()">
+        <c2-feather-list slot="prefix-icon"></c2-feather-list>
+        {{ t('page.contents') }}
+      </c2-menu-item>
+      <hr />
+    }
     @if (inArchive()) {
       <c2-menu-item value="restore">
         <c2-feather-rotate-ccw slot="prefix-icon"></c2-feather-rotate-ccw>
         {{ t('page.restore') }}
       </c2-menu-item>
     } @else {
+      @if (currentItem(); as item) {
+        <!-- c2n-ignore: Angular component on the direct c2-menu-item host. -->
+        <c2-menu-item ntmWorkspaceMove [item]="item"></c2-menu-item>
+      }
       <c2-menu-item value="archive">
         <c2-feather-archive slot="prefix-icon"></c2-feather-archive>
         {{ t('page.archive') }}
@@ -42,7 +76,26 @@
     <a routerLink="/main-board">{{ t('page.back') }}</a>
   </main>
 } @else if (found()) {
-  <main class="page">
+  <main class="page" [class.page--wide]="pageWidth() === 'wide'" [class.page--outlined]="outlineOpen()">
+    @if (outlineOpen()) {
+      <aside #outline class="page__outline">
+        <nav [attr.aria-label]="t('page.contents')">
+          <h2 class="page__outline-title">{{ t('page.contents') }}</h2>
+          <div class="page__outline-links">
+            @for (heading of headings(); track heading.element) {
+              <c2-button
+                class="page__outline-link"
+                [style.--heading-indent]="(heading.level - firstHeadingLevel()) * 12 + 'px'"
+                [attr.title]="heading.label"
+                (click)="goToHeading(heading)"
+              >
+                <span>{{ heading.label }}</span>
+              </c2-button>
+            }
+          </div>
+        </nav>
+      </aside>
+    }
     <c2-page-editor
       #editor
       class="page__editor"

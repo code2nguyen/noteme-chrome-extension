@@ -1,0 +1,51 @@
+<c2-split-button
+  class="navbar__workspace"
+  [class.navbar__workspace--active]="!archive()"
+  [style.--workspace-color]="workspaceColor(workspace().color)"
+  placement="bottom-start"
+  toggle
+  [selected]="!archive()"
+  [attr.label]="workspaces.name(workspaceId())"
+  [attr.caret-label]="t('board.workspace.switch')"
+  (action)="openWorkspace($event)"
+  (menu-select)="menuSelected.emit($event)"
+>
+  <ntm-workspace-icon slot="prefix-icon" [icon]="workspace().icon" [color]="workspaceColor(workspace().color)" />
+  <span class="navbar__workspace-name">{{ workspaces.name(workspaceId()) }}</span>
+  <h6 slot="menu">{{ t('board.workspace.heading') }}</h6>
+  @for (space of workspaces.workspaces(); track space.id) {
+    <c2-menu-item
+      slot="menu"
+      type="radio"
+      name="workspace"
+      [value]="'workspace:' + space.id"
+      [checked]="workspaceId() === space.id"
+    >
+      <ntm-workspace-icon slot="prefix-icon" [icon]="space.icon" [color]="workspaceColor(space.color)" />
+      {{ workspaces.name(space.id) }}
+      <span slot="shortcut">{{ counts().get(space.id) || 0 }}</span>
+    </c2-menu-item>
+  }
+  <hr slot="menu" />
+  <c2-menu-item slot="menu" value="new" [disabled]="!workspaces.loaded()">
+    <c2-feather-plus slot="prefix-icon"></c2-feather-plus>{{ t('board.workspace.new') }}
+  </c2-menu-item>
+  <c2-menu-item slot="menu" value="edit" [disabled]="!workspaces.loaded()">
+    <c2-feather-edit-2 slot="prefix-icon"></c2-feather-edit-2>{{ t('board.workspace.edit') }}
+  </c2-menu-item>
+  @if (workspaceId() !== defaultWorkspaceId) {
+    <c2-menu-item slot="menu" value="delete" destructive>
+      <c2-feather-trash-2 slot="prefix-icon"></c2-feather-trash-2>{{ t('board.workspace.delete') }}
+    </c2-menu-item>
+  }
+</c2-split-button>
+<c2-button
+  class="navbar__archive"
+  value="archive"
+  [class.navbar__archive--active]="archive()"
+  toggle
+  [selected]="archive()"
+  (click)="openArchive($event)"
+>
+  <c2-feather-archive slot="prefix-icon"></c2-feather-archive>{{ t('common.archive') }}
+</c2-button>

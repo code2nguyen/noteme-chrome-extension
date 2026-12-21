@@ -10,6 +10,8 @@ export enum ExtensionId {
   TodoList = 'ntm-todo-list',
   /** Rows, columns and formulas (c2-spreadsheet), worked on right on its card. */
   Sheet = 'ntm-sheet',
+  /** Simple editable rows and named columns (c2-table). */
+  Table = 'ntm-table',
 }
 
 /** The notes that open full screen, and their route; a quick note, a to-do list and a sheet are shown on the board. */

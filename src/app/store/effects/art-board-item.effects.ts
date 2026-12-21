@@ -29,7 +29,7 @@ import { normalizeArtBoardItem } from '../../services/migration';
 import { SearchService } from '../../services/search.service';
 import { INSTANCE_ID } from '../../services/instance-id';
 import { withIdListsLock } from '../../services/id-lists-lock';
-import { selectArtBoardItemById, selectIsAllLoadedArtBoardItems } from '../reducers';
+import { selectIsAllLoadedArtBoardItems } from '../reducers';
 
 @Injectable()
 export class ArtBoardItemEffects {
@@ -93,17 +93,54 @@ export class ArtBoardItemEffects {
     this.actions$.pipe(
       ofType(ArtBoardItemActions.updateArtBoardItem),
       mergeMap(({ artBoardItem }) =>
-        this.storageApi
-          .set(artBoardItemKey(artBoardItem.id), {
-            ...artBoardItem,
-            modifiedDate: getCurrentDate(),
-            silent: false,
-            sourceId: this.id,
-          })
-          .pipe(
-            map(() => ArtBoardItemApiActions.updateArtBoardItemSuccess({ artBoardItem })),
+        this.oneAtATime(() =>
+          this.storageApi.get<ArtBoardItem>(artBoardItemKey(artBoardItem.id)).pipe(
+            mergeMap((stored) => {
+              if (!stored) return EMPTY;
+              // A card open in another tab may still have the workspace it was in before a move.
+              const updated = {
+                ...artBoardItem,
+                workspaceId: stored.workspaceId,
+                boardId: stored.boardId,
+                archivedDate: stored.archivedDate,
+                restoredDate: stored.restoredDate,
+                modifiedDate: getCurrentDate(),
+                silent: false,
+                sourceId: this.id,
+              };
+              return this.storageApi
+                .set(artBoardItemKey(updated.id), updated)
+                .pipe(map(() => ArtBoardItemApiActions.updateArtBoardItemSuccess({ artBoardItem: updated })));
+            }),
             catchError((error) => of(ArtBoardItemApiActions.updateArtBoardItemFailure({ error }))),
           ),
+        ),
+      ),
+    ),
+  );
+
+  moveArtBoardItem$ = createEffect(() =>
+    this.actions$.pipe(
+      ofType(ArtBoardItemActions.moveArtBoardItem),
+      mergeMap(({ artBoardItemId, workspaceId }) =>
+        this.oneAtATime(() =>
+          this.storageApi.get<ArtBoardItem>(artBoardItemKey(artBoardItemId)).pipe(
+            mergeMap((stored) => {
+              if (!stored || stored.workspaceId === workspaceId) return EMPTY;
+              const artBoardItem = {
+                ...normalizeArtBoardItem(stored),
+                workspaceId,
+                modifiedDate: getCurrentDate(),
+                silent: false,
+                sourceId: this.id,
+              };
+              return this.storageApi
+                .set(artBoardItemKey(artBoardItemId), artBoardItem)
+                .pipe(map(() => ArtBoardItemApiActions.updateArtBoardItemSuccess({ artBoardItem })));
+            }),
+            catchError((error) => of(ArtBoardItemApiActions.updateArtBoardItemFailure({ error }))),
+          ),
+        ),
       ),
     ),
   );
@@ -112,36 +149,38 @@ export class ArtBoardItemEffects {
     this.actions$.pipe(
       ofType(ArtBoardItemActions.updateAllArtBoardItemLayout),
       mergeMap(({ itemLayouts }) =>
-        forkJoin(
-          itemLayouts.map((item) =>
-            this.store.select(selectArtBoardItemById(item.artBoardItemId)).pipe(
-              take(1),
-              mergeMap((artBoardItem) => {
-                if (!artBoardItem) {
-                  return of(null);
-                }
-                const updatedArtBoardItem: ArtBoardItem = {
-                  ...artBoardItem,
-                  gridPosition: item.gridPosition,
-                  modifiedDate: getCurrentDate(),
-                  silent: true,
-                  sourceId: this.id,
-                };
-                return this.storageApi
-                  .set(artBoardItemKey(artBoardItem.id), updatedArtBoardItem)
-                  .pipe(map(() => updatedArtBoardItem));
+        this.oneAtATime(() =>
+          forkJoin(
+            itemLayouts.map((item) =>
+              this.storageApi.get<ArtBoardItem>(artBoardItemKey(item.artBoardItemId)).pipe(
+                take(1),
+                mergeMap((artBoardItem) => {
+                  if (!artBoardItem) {
+                    return of(null);
+                  }
+                  const updatedArtBoardItem: ArtBoardItem = {
+                    ...artBoardItem,
+                    gridPosition: item.gridPosition,
+                    modifiedDate: getCurrentDate(),
+                    silent: true,
+                    sourceId: this.id,
+                  };
+                  return this.storageApi
+                    .set(artBoardItemKey(artBoardItem.id), updatedArtBoardItem)
+                    .pipe(map(() => updatedArtBoardItem));
+                }),
+              ),
+            ),
+          ).pipe(
+            // Notify the other tabs that the layout changed.
+            tap(() => this.storageApi.set(layoutSyncKey(), { time: new Date().getTime() }).subscribe()),
+            map((artBoardItems) =>
+              ArtBoardItemApiActions.updateAllArtBoardItemLayoutSuccess({
+                artBoardItems: artBoardItems.filter(isNotNullOrUndefined),
               }),
             ),
+            catchError((error) => of(ArtBoardItemApiActions.updateAllArtBoardItemLayoutFailure({ error }))),
           ),
-        ).pipe(
-          // Notify the other tabs that the layout changed.
-          tap(() => this.storageApi.set(layoutSyncKey(), { time: new Date().getTime() }).subscribe()),
-          map((artBoardItems) =>
-            ArtBoardItemApiActions.updateAllArtBoardItemLayoutSuccess({
-              artBoardItems: artBoardItems.filter(isNotNullOrUndefined),
-            }),
-          ),
-          catchError((error) => of(ArtBoardItemApiActions.updateAllArtBoardItemLayoutFailure({ error }))),
         ),
       ),
     ),

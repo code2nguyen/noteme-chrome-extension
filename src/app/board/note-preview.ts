@@ -15,6 +15,7 @@ import { I18n } from '../i18n/i18n.service';
 import { ImageStore } from '../services/image-store';
 import { pageMarkdownToText } from '../services/utils';
 import { parseSheet, sheetText } from '../sheet/sheet-doc';
+import { parseTable, TABLE_MIN_COLUMN_WIDTH, tableColumnTrack, tableText } from '../table/table-doc';
 import { ArtBoardItem, ItemData } from '../store/models';
 import { parseTasks } from '../todo/todo-doc';
 import { NoteKind } from './older-notes';
@@ -27,6 +28,7 @@ const ELEMENTS: Partial<Record<NoteKind, () => Promise<unknown>>> = {
   Page: () => import('@c2n/components/page-editor'),
   List: () => import('@c2n/components/todo-list'),
   Sheet: () => import('@c2n/components/spreadsheet'),
+  Table: () => import('@c2n/components/table'),
   Flow: () => import('@c2n/components/flow'),
 };
 
@@ -92,6 +94,18 @@ const ELEMENTS: Partial<Record<NoteKind, () => Promise<unknown>>> = {
             [summary]="sheet().summary"
           ></c2-spreadsheet>
         }
+        @case ('Table') {
+          <c2-table
+            class="preview__table"
+            [class.ntm-table--tinted-header]="table().style.headerBackground"
+            [stripe]="table().style.alternatingRows"
+            row-key="id"
+            resizable="false"
+            [attr.aria-label]="label()"
+            [rows]="table().rows"
+            [columns]="tableColumns()"
+          ></c2-table>
+        }
       }
     }
   `,
@@ -113,6 +127,15 @@ export class NotePreview {
   readonly tasks = computed(() => parseTasks(this.data()?.data));
   readonly look = computed(() => (this.item().properties['look'] as TodoListLook | undefined) ?? {});
   readonly sheet = computed(() => parseSheet(this.data()?.data));
+  readonly table = computed(() => parseTable(this.data()?.data));
+  readonly tableColumns = computed(() =>
+    this.table().columns.map((column, index, columns) => ({
+      field: column.id,
+      header: column.label || this.t('board.table.column'),
+      width: tableColumnTrack(column, index === columns.length - 1),
+      minWidth: TABLE_MIN_COLUMN_WIDTH,
+    })),
+  );
   /** Nothing to draw: said in words rather than shown as a blank page, canvas, list or grid. */
   readonly empty = computed(() => {
     switch (this.kind()) {
@@ -124,6 +147,8 @@ export class NotePreview {
         return this.tasks().length === 0;
       case 'Sheet':
         return !sheetText(this.sheet()).trim();
+      case 'Table':
+        return !tableText(this.table()).trim();
       default:
         return false;
     }

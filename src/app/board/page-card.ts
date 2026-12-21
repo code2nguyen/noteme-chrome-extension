@@ -19,7 +19,7 @@ import { PAGE_EXCERPT_LENGTH } from './card-rows';
     <a class="page-card" [routerLink]="['/page', item().id]" [queryParams]="item().boardId ? {} : { from: 'archive' }">
       <span class="page-card__header">
         <span class="page-card__kind" role="img" [attr.aria-label]="t('common.page')">
-          <c2-feather-file-text aria-hidden="true"></c2-feather-file-text>
+          <c2-phosphor-scroll aria-hidden="true"></c2-phosphor-scroll>
         </span>
         <span class="page-card__title" [class.page-card__title--untitled]="!title()">{{
           title() || t('board.page.untitled')

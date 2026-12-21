@@ -64,7 +64,8 @@ export const settingsEn = {
     minutes === 0 ? 'When it starts' : minutes === 60 ? '1 hour before' : `${minutes} minutes before`,
   'settings.sync': 'Sync',
   'settings.sync.switch': 'Sync with your Chrome profile',
-  'settings.sync.description': 'Notes, to dos and settings follow you to every computer where you sign in to Chrome',
+  'settings.sync.description':
+    'Notes, to dos, tables and settings follow you to every computer where you sign in to Chrome',
   'settings.sync.status.synced': (when: string) => `Synced ${when}`,
   'settings.sync.status.never': 'Not synced yet',
   'settings.sync.status.syncing': 'Syncing…',

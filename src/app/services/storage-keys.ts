@@ -3,6 +3,12 @@
  * worker (src/worker) read the same ones.
  */
 
+/** One small, independently synced record for each workspace. */
+export const WORKSPACE_PREFIX = 'WORKSPACE__';
+export function workspaceKey(id: string): string {
+  return WORKSPACE_PREFIX + id;
+}
+
 /** A note's card: `ART_BOARD_ITEM__<id>`. */
 export const ART_BOARD_ITEM_PREFIX = 'ART_BOARD_ITEM__';
 /** A note's text: `ITEM_DATA__<id>`. */

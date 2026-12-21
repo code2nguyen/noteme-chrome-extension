@@ -8,16 +8,18 @@
 }
 
 .sheet__paper {
+  --grid-paper: var(--c2-theme--color-surface-container-low);
+  --grid-rule: color-mix(in srgb, var(--ntm-muted) 17%, transparent);
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 10px;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
   box-sizing: border-box;
-  padding: 12px 14px;
   border: 1px solid var(--ntm-line);
   border-radius: inherit;
-  background: var(--c2-theme--color-surface);
+  background: var(--grid-paper);
   color: var(--c2-theme--color-on-surface);
 }
 
@@ -26,12 +28,13 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  padding: 12px 14px 8px;
 }
 
 .sheet__icon {
   flex: none;
-  --c2-phosphor-icon--size: 18px;
-  --c2-phosphor-icon--color: var(--ntm-accent);
+  --c2-phosphor-icon--size: var(--ntm-note-type-icon-size);
+  --c2-phosphor-icon--color: var(--ntm-muted);
 }
 
 .sheet__title {
@@ -77,30 +80,18 @@ c2-icon-button.sheet__action[id^='move-']::part(button) {
 
 .sheet__sheet {
   --c2-spreadsheet--max-height: 100%;
-  --c2-spreadsheet--border-radius: 6px;
+  --c2-spreadsheet--border: 1px solid var(--grid-rule);
+  --c2-spreadsheet--border-radius: 0px;
+  --c2-spreadsheet--background-color: var(--grid-paper);
+  --c2-spreadsheet__header--background-color: var(--grid-paper);
+  --c2-spreadsheet__header--color: var(--ntm-muted);
+  --c2-spreadsheet__header--font-size: calc(13px * var(--ntm-text-scale));
+  --c2-spreadsheet__cell--border-color: var(--grid-rule);
+  --c2-spreadsheet__formula-bar--background-color: var(--grid-paper);
+  --c2-spreadsheet__summary--background-color: var(--grid-paper);
   --c2-spreadsheet--font-size: calc(13px * var(--ntm-text-scale));
   --c2-spreadsheet__cell--height: 30px;
   --c2-spreadsheet__row-header--width: 36px;
-}
-
-.sheet__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.sheet__add {
-  --c2-button__container--height: 28px;
-  --c2-button__container--padding-left: 10px;
-  --c2-button__container--padding-right: 10px;
-  --c2-button__container--gap: 4px;
-  --c2-button__container--border-radius: 6px;
-  --c2-button__container--background-color: transparent;
-  --c2-button__container--color: var(--c2-theme--color-on-surface);
-  --c2-button__container--border: 1px solid var(--ntm-line);
-  --c2-button__container__hover--background-color: var(--c2-theme--color-surface-container);
-  --c2-button__icon--size: 13px;
 }
 
 // Picked from the search: a light runs twice around the sheet, as around a list (todo-card.scss).

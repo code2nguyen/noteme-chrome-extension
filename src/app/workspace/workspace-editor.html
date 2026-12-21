@@ -1,0 +1,74 @@
+<c2-modal class="workspace-dialog" open [attr.no-escape]="saving() ? '' : null" (close)="closed.emit()">
+  <span slot="title">{{ t(workspace() ? 'board.workspace.edit' : 'board.workspace.new') }}</span>
+  <div class="workspace-form">
+    <div class="workspace-form__name">
+      <span class="workspace-form__preview" [style.--workspace-color]="workspaceColor(color())">
+        <ntm-workspace-icon [icon]="icon()" [color]="workspaceColor(color())" />
+      </span>
+      <c2-form-field [attr.label]="t('board.workspace.name')" [attr.error-text]="error() || null" necessity="none">
+        <c2-text-field
+          required
+          [attr.maxlength]="maxLength"
+          [value]="name()"
+          [attr.placeholder]="t('board.workspace.placeholder')"
+          (input)="changeName($event)"
+          (keydown.enter)="save()"
+        ></c2-text-field>
+      </c2-form-field>
+    </div>
+    <div class="workspace-form__choices">
+      <div class="workspace-form__label">
+        <span>{{ t('board.workspace.icon') }}</span
+        ><span>{{ iconLabel(icon()) }}</span>
+      </div>
+      <c2-button-group
+        class="workspace-form__picker"
+        selection="single"
+        [value]="icon()"
+        [attr.aria-label]="t('board.workspace.icon')"
+        (change)="chooseIcon($event)"
+      >
+        @for (choice of icons; track choice) {
+          <c2-icon-button [value]="choice" [attr.aria-label]="iconLabel(choice)" [tooltip]="iconLabel(choice)">
+            <ntm-workspace-icon [icon]="choice" />
+          </c2-icon-button>
+        }
+      </c2-button-group>
+    </div>
+    <div class="workspace-form__choices">
+      <div class="workspace-form__label">
+        <span>{{ t('board.workspace.color') }}</span
+        ><span>{{ colorLabel(color()) }}</span>
+      </div>
+      <c2-button-group
+        class="workspace-form__picker"
+        selection="single"
+        [value]="color()"
+        [attr.aria-label]="t('board.workspace.color')"
+        (change)="chooseColor($event)"
+      >
+        @for (choice of colors; track choice) {
+          <c2-icon-button [value]="choice" [attr.aria-label]="colorLabel(choice)" [tooltip]="colorLabel(choice)">
+            <span
+              class="workspace-form__swatch"
+              [style.--workspace-color]="workspaceColor(choice)"
+              aria-hidden="true"
+            ></span>
+          </c2-icon-button>
+        }
+      </c2-button-group>
+    </div>
+  </div>
+  <c2-button slot="footer" class="workspace-form__cancel" [disabled]="saving()" (click)="closed.emit()">{{
+    t('common.cancel')
+  }}</c2-button>
+  <c2-button
+    slot="footer"
+    class="ntm-action workspace-form__save"
+    [disabled]="!name().trim()"
+    [running]="saving()"
+    (click)="save()"
+  >
+    {{ t(workspace() ? 'board.workspace.save' : 'board.workspace.create') }}
+  </c2-button>
+</c2-modal>

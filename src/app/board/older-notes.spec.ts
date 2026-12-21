@@ -141,6 +141,7 @@ describe('to-do lists', () => {
       Flow: 0,
       List: 2,
       Sheet: 0,
+      Table: 0,
     });
   });
 

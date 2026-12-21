@@ -24,6 +24,8 @@ import '@c2n/components/inline-edit';
 import '@c2n/components/relative-time';
 import '@c2n/feather-icons/icons/archive.js';
 import '@c2n/feather-icons/icons/arrow-left.js';
+import '@c2n/feather-icons/icons/columns.js';
+import '@c2n/feather-icons/icons/list.js';
 import '@c2n/feather-icons/icons/more-horizontal.js';
 import '@c2n/feather-icons/icons/rotate-ccw.js';
 import '@c2n/feather-icons/icons/trash-2.js';
@@ -39,11 +41,20 @@ import { INSTANCE_ID } from '../services/instance-id';
 import { pageMarkdownToText } from '../services/utils';
 import { TagsField } from '../tags/tags-field';
 import { cleanTags } from '../tags/tags';
+import { WorkspaceService } from '../workspace/workspace.service';
+import { workspaceQuery } from '../workspace/workspace';
+import { WorkspaceMove } from '../workspace/workspace-move';
 import { ArtBoardItem, ItemData } from '../store/models';
 import { DataType } from '../store/models/data-type';
 
 /** How long "Saving…" stays after the last keystroke: the store writes 300ms after typing stops. */
 const SAVING_DELAY = 700;
+
+interface PageHeading {
+  element: HTMLElement;
+  label: string;
+  level: number;
+}
 
 /**
  * A page, full screen: a title and a c2-page-editor. Everything saves as you type. A page left with no title and no
@@ -53,7 +64,7 @@ const SAVING_DELAY = 700;
   selector: 'ntm-page-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [RouterLink, TagsField],
+  imports: [WorkspaceMove, RouterLink, TagsField],
   templateUrl: './page-view.html',
   styleUrl: './page-view.scss',
 })
@@ -61,10 +72,13 @@ export class PageView {
   private readonly dataService = inject(DataService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly workspaces = inject(WorkspaceService);
   private readonly instanceId = inject(INSTANCE_ID);
   private readonly injector = inject(Injector);
   private readonly titleField = viewChild<ElementRef<InlineEdit>>('titleField');
   private readonly editor = viewChild<ElementRef<PageEditor>>('editor');
+  private readonly bar = viewChild<ElementRef<HTMLElement>>('bar');
+  private readonly outline = viewChild<ElementRef<HTMLElement>>('outline');
   readonly i18n = inject(I18n);
   readonly t = this.i18n.t;
   /** Draws the notes' images (and saves those pasted into an editable one). */
@@ -74,6 +88,11 @@ export class PageView {
   readonly title = signal('');
   readonly value = signal('');
   readonly saving = signal(false);
+  readonly pageWidth = signal<'normal' | 'wide'>('normal');
+  readonly tocCollapsed = signal(false);
+  readonly headings = signal<PageHeading[]>([]);
+  readonly firstHeadingLevel = computed(() => Math.min(...this.headings().map((heading) => heading.level), 3));
+  readonly outlineOpen = computed(() => this.headings().length > 0 && !this.tocCollapsed());
   /** Its tags, written in the bar. */
   readonly tags = signal<string[]>([]);
   readonly found = signal<boolean | null>(null);
@@ -89,6 +108,18 @@ export class PageView {
   readonly modified = signal<string | undefined>(undefined);
   private readonly createdDate = signal<string | undefined>(undefined);
   private item: ArtBoardItem | undefined;
+  readonly currentItem = signal<ArtBoardItem | undefined>(undefined);
+  private readonly openedWorkspace = toSignal(this.route.queryParamMap.pipe(map((params) => params.get('workspace'))), {
+    initialValue: null,
+  });
+  readonly boardQuery = computed(() => ({
+    workspace: workspaceQuery(
+      this.workspaces.resolve(
+        this.inArchive() ? this.openedWorkspace() : (this.currentItem()?.workspaceId ?? this.openedWorkspace()),
+      ),
+    ),
+    view: this.inArchive() ? 'archive' : null,
+  }));
   /** The page shown: Angular reuses this view from one page to the next. */
   private shownId: string | undefined;
   /** Whether the shown page's stored title and text are bound: until then the view holds nothing of it. */
@@ -132,6 +163,7 @@ export class PageView {
       )
       .subscribe(([item, data]) => {
         this.item = item;
+        this.currentItem.set(item);
         this.found.set(!!item);
         this.archived.set(!!item && !item.boardId);
         this.modified.set(data.empty ? undefined : data.modifiedDate);
@@ -145,6 +177,8 @@ export class PageView {
           this.title.set(data.properties?.title ?? '');
           this.tags.set(cleanTags(data.properties?.tags));
           this.value.set(data.data ?? '');
+          this.pageWidth.set(data.properties?.pageWidth === 'wide' ? 'wide' : 'normal');
+          this.tocCollapsed.set(data.properties?.tocCollapsed === true);
           // The title field renders with the page, once it is found.
           if (first && item && this.isNew) {
             afterNextRender(() => void this.focusTitle(), { injector: this.injector });
@@ -170,6 +204,31 @@ export class PageView {
         field.addEventListener('keydown', listener, { capture: true });
         onCleanup(() => field.removeEventListener('keydown', listener, { capture: true }));
       }
+    });
+
+    // Read the rendered Markdown headings from the editor's open shadow root. This also handles formatting,
+    // duplicate names and edits to headings, without treating fenced code as document sections.
+    effect((onCleanup) => {
+      const id = this.id();
+      const editor = this.editor()?.nativeElement;
+      if (!editor) {
+        this.headings.set([]);
+        return;
+      }
+      let disposed = false;
+      const observer = new MutationObserver(() => this.readHeadings(editor));
+      void editor.updateComplete.then(() => {
+        if (disposed || id !== this.id()) return;
+        const surface = editor.shadowRoot?.querySelector('.ProseMirror');
+        if (surface) {
+          observer.observe(surface, { childList: true, characterData: true, subtree: true });
+          this.readHeadings(editor);
+        }
+      });
+      onCleanup(() => {
+        disposed = true;
+        observer.disconnect();
+      });
     });
 
     inject(DestroyRef).onDestroy(() => {
@@ -219,10 +278,55 @@ export class PageView {
     this.save({ data: value });
   }
 
+  private readHeadings(editor: PageEditor): void {
+    const headings = Array.from(editor.shadowRoot?.querySelectorAll<HTMLElement>('.ProseMirror :is(h1, h2, h3)') ?? [])
+      .map((element) => ({ element, label: element.textContent?.trim() ?? '', level: Number(element.tagName[1]) }))
+      .filter((heading) => heading.label.length > 0);
+    const previous = this.headings();
+    if (
+      headings.length !== previous.length ||
+      headings.some((heading, index) => {
+        const old = previous[index];
+        return heading.element !== old.element || heading.label !== old.label || heading.level !== old.level;
+      })
+    ) {
+      this.headings.set(headings);
+    }
+  }
+
+  toggleOutline(): void {
+    const tocCollapsed = !this.tocCollapsed();
+    this.tocCollapsed.set(tocCollapsed);
+    this.save({ properties: { tocCollapsed } });
+  }
+
+  goToHeading(heading: PageHeading): void {
+    const barHeight = this.bar()?.nativeElement.offsetHeight ?? 60;
+    const outlineHeight = window.matchMedia('(max-width: 860px)').matches
+      ? (this.outline()?.nativeElement.offsetHeight ?? 0)
+      : 0;
+    window.scrollBy({
+      top: heading.element.getBoundingClientRect().top - barHeight - outlineHeight - 16,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  }
+
   onMenu(event: Event): void {
     const value = (event as CustomEvent<MenuSelectEventDetail>).detail.value;
     const item = this.item;
     if (!item) {
+      return;
+    }
+    if (value === 'width-normal' || value === 'width-wide') {
+      const pageWidth = value === 'width-wide' ? 'wide' : 'normal';
+      if (pageWidth !== this.pageWidth()) {
+        this.pageWidth.set(pageWidth);
+        this.save({ properties: { pageWidth } });
+      }
+      return;
+    }
+    if (value === 'toggle-contents') {
+      this.toggleOutline();
       return;
     }
     if (value === 'restore') {
@@ -240,10 +344,14 @@ export class PageView {
     } else {
       this.dataService.removeArtBoardItem(item);
     }
-    this.router.navigate(['/main-board']);
+    this.router.navigate(['/main-board'], {
+      queryParams: {
+        workspace: workspaceQuery(this.workspaces.resolve(this.currentItem()?.workspaceId ?? this.openedWorkspace())),
+      },
+    });
   }
 
-  private save(changes: { data?: string; properties?: { title?: string; tags?: string[] } }): void {
+  private save(changes: { data?: string; properties?: ItemData['properties'] }): void {
     this.dataService.updateDataItem({ id: this.id(), dataType: DataType.PAGE, ...changes });
     this.saving.set(true);
     this.unsaid = true;
@@ -291,6 +399,7 @@ export class PageView {
     this.unsaid = false;
     this.written = false;
     this.archived.set(false);
+    this.headings.set([]);
     this.found.set(null);
   }
 

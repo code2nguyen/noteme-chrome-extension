@@ -113,6 +113,8 @@ test('the clock opens the notes, and only the clock: a click beside it stays hom
 test('a note is focused and lit up on creation, saved and restored after a reload', async ({ page }) => {
   await openBoard(page);
   const note = await newNote(page);
+  await expect(notepadSurface(note)).toHaveAttribute('autocorrect', 'off');
+  await expect(notepadSurface(note)).toHaveAttribute('spellcheck', 'false');
   await expect(note.locator('.note__beam')).toBeVisible();
   // Typing right away must land in the new note (spaces included), not on the button that created it.
   await page.keyboard.type('Buy milk and bread');
@@ -176,6 +178,8 @@ test('a page is written full screen, with markdown and code, and shows as a card
   await page.keyboard.type('Setting up the new laptop');
   await page.keyboard.press('Enter'); // from the title to the page
   await expect.poll(() => focusedTag(page)).toBe('c2-page-editor');
+  await expect(pageSurface(page)).toHaveAttribute('autocorrect', 'off');
+  await expect(pageSurface(page)).toHaveAttribute('spellcheck', 'false');
   await page.keyboard.type('## Install');
   await page.keyboard.press('Enter');
   await page.keyboard.type('[] Back up the old laptop');
@@ -186,6 +190,7 @@ test('a page is written full screen, with markdown and code, and shows as a card
   await page.keyboard.type('brew install node git');
   const surface = pageSurface(page);
   await expect(surface.locator('h2')).toHaveText('Install');
+  await expect(page.locator('.page__outline-link')).toHaveText('Install');
   await expect(surface.locator('pre')).toContainText('brew install node git');
   await expect(page.locator('.page-bar__status')).toHaveText(/^Saved/);
   // Said to a screen reader once the save ends, through the page's one live region.
@@ -211,11 +216,89 @@ test('a page is written full screen, with markdown and code, and shows as a card
   const pageCard = page.locator('ntm-page-card');
   await expect(pageCard.locator('.page-card__title')).toHaveText('Setting up the new laptop');
   await expect(pageCard.locator('.page-card__kind')).toHaveAttribute('aria-label', 'Paper');
+  await expect(pageCard.locator('c2-phosphor-scroll svg')).toBeVisible();
   await expect(pageCard.locator('c2-relative-time')).toHaveCount(0);
   await expect(pageCard.locator('.page-card__excerpt')).toContainText('Install · Back up the old laptop');
   await shot(page, '05-board-with-page');
   await pageCard.click();
   await expect(pageSurface(page)).toContainText('Back up the old laptop');
+});
+
+test('a paper has a live collapsible outline and saves its own page width', async ({ page }) => {
+  await openBoard(page);
+  await newPage(page);
+  await page.keyboard.type('Long paper');
+  await page.keyboard.press('Enter');
+  await saved(page, 'Long paper');
+  // An older paper has Markdown and a title but no layout preferences.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((key) => key.startsWith('noteme-dev:ITEM_DATA__'))!;
+    const data = JSON.parse(localStorage.getItem(key)!);
+    data.data = [
+      '# Introduction',
+      ...Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1}`),
+      '## Details',
+      '```md\n# Inside code\n```',
+      '# Conclusion',
+      'Last paragraph',
+    ].join('\n\n');
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  const firstUrl = page.url().replace('?new=1', '');
+  await page.goto(firstUrl);
+  await page.reload();
+  const outline = page.locator('.page__outline');
+  const links = outline.locator('c2-button');
+  await expect(links).toHaveText(['Introduction', 'Details', 'Conclusion']);
+  const editor = page.locator('.page__editor');
+  const normalWidth = (await editor.boundingBox())!.width;
+  await links.nth(1).click();
+  await expect(pageSurface(page).locator('h2')).toBeInViewport();
+  await pageSurface(page).locator('h2').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' revised');
+  await expect(links.nth(1)).toHaveText('Details revised');
+
+  const actions = page.locator('ntm-page-view c2-icon-button[aria-label="Paper actions"]');
+  await actions.click();
+  await page.locator('c2-menu-item[value="width"]').hover();
+  await expect(page.locator('c2-menu-item[value="width-normal"]')).toHaveJSProperty('checked', true);
+  await page.locator('c2-menu-item[value="width-wide"]').click();
+  await expect(page.locator('.page')).toHaveClass(/page--wide/);
+  expect((await editor.boundingBox())!.width).toBeGreaterThan(normalWidth);
+  await page.locator('c2-icon-button[aria-label="Hide table of contents"]').click();
+  await expect(outline).toHaveCount(0);
+  await expect(page.locator('.page-bar__status')).toHaveText(/^Saved/);
+  await page.reload();
+  await expect(page.locator('.page')).toHaveClass(/page--wide/);
+  await expect(outline).toHaveCount(0);
+  await page.locator('c2-icon-button[aria-label="Show table of contents"]').click();
+  await expect(links).toHaveText(['Introduction', 'Details revised', 'Conclusion']);
+  await shot(page, 'page-wide-outline');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(outline).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('.page-bar__back').click();
+  await newPage(page);
+  await page.keyboard.type('Other paper');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('## Other section');
+  await page.keyboard.press('Enter');
+  await expect(links).toHaveText('Other section');
+  await expect(page.locator('.page')).not.toHaveClass(/page--wide/);
+  await expect(page.locator('.page-bar__status')).toHaveText(/^Saved/);
+  await page.goto(firstUrl);
+  await expect(page.locator('.page')).toHaveClass(/page--wide/);
+  await expect(links).toHaveText(['Introduction', 'Details revised', 'Conclusion']);
+  await actions.click();
+  await page.locator('c2-menu-item[value="width"]').hover();
+  await expect(page.locator('c2-menu-item[value="width-wide"]')).toHaveJSProperty('checked', true);
+  await page.locator('c2-menu-item[value="width-normal"]').click();
+  await expect(page.locator('.page')).not.toHaveClass(/page--wide/);
+  await expect(page.locator('.page-bar__status')).toHaveText(/^Saved/);
+  await page.reload();
+  await expect(page.locator('.page')).not.toHaveClass(/page--wide/);
 });
 
 test('a page left empty is not kept, and a page can be deleted', async ({ page }) => {
@@ -354,6 +437,32 @@ test('the New menu opens with the mouse resting on New, and leaves the focus in 
   // creates, with the pointer left where New appears) still can.
   await page.locator('.navbar__new-button').hover();
   await expect.poll(isOpen).toBe(true);
+  for (const [kind, icon] of [
+    ['note', 'notepad'],
+    ['page', 'scroll'],
+    ['flow', 'share-network'],
+    ['todo', 'check-square'],
+    ['table', 'list-dashes'],
+    ['sheet', 'dots-nine'],
+  ]) {
+    const typeIcon = menu.locator(`c2-menu-item[value="${kind}"] c2-phosphor-${icon}`);
+    await expect(typeIcon.locator('svg')).toBeVisible();
+    await expect(typeIcon).toHaveJSProperty('weight', 'regular');
+    await expect(typeIcon).toHaveCSS('width', '20px');
+    await expect(typeIcon).toHaveCSS('height', '20px');
+  }
+  const firstItem = (await menu.locator('c2-menu-item').first().boundingBox())!;
+  const lastItem = (await menu.locator('c2-menu-item').last().boundingBox())!;
+  await page.screenshot({
+    path: 'test-results/screenshots/note-type-icons.png',
+    animations: 'disabled',
+    clip: {
+      x: firstItem.x - 4,
+      y: firstItem.y - 4,
+      width: firstItem.width + 8,
+      height: lastItem.y + lastItem.height - firstItem.y + 8,
+    },
+  });
   await expect.poll(() => focusedTag(page)).toBe('body');
   await page.mouse.move(400, 600);
   await expect.poll(isOpen).toBe(false);
@@ -653,7 +762,7 @@ test('search finds a note and highlights it, and opens a page', async ({ page })
   await expect(pageSurface(page)).toHaveText('The bus leaves Friday at 22:00');
 });
 
-test('a note archived by an older version is found by the search and comes back', async ({ page }) => {
+test('a legacy archived note is found by search and restored to My notes explicitly', async ({ page }) => {
   await page.evaluate(() => {
     const set = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
     const dates = { createdDate: '2024-03-01T10:00:00.000Z', modifiedDate: '2024-03-01T10:00:00.000Z' };
@@ -673,6 +782,9 @@ test('a note archived by an older version is found by the search and comes back'
   await expect(page.locator('ntm-note-card')).toHaveCount(0);
   await page.locator('c2-autocomplete input').pressSequentially('lemon');
   await page.locator('c2-autocomplete c2-list-item', { hasText: 'Recipe for lemon tart' }).click();
+  await expect(archivePreview(page).locator('.archive__title')).toHaveText('Recipe for lemon tart');
+  await archivePreview(page).locator('.archive__restore').click();
+  await page.locator('.navbar__workspace').getByRole('button', { name: 'My notes', exact: true }).click();
   await expect(page.locator('ntm-note-card')).toHaveCount(1);
   await expect(notepadSurface(card(page))).toHaveText('Recipe for lemon tart');
 });
@@ -701,7 +813,12 @@ test('a new memo keeps its title, icon and expanded paper color after reload', a
   const notepad = note.locator('c2-notepad');
   await expect(notepad).toHaveAttribute('pad', 'memo');
   await expect(notepad).toHaveAttribute('paper', 'blank');
-  await page.keyboard.type('# Project ideas');
+  await expect(notepad.locator('.memo-icon')).toHaveText('💡');
+  await expect(notepad.getByRole('button', { name: 'Title' })).toBeVisible();
+  await shot(page, 'memo-default-title');
+  await notepad.getByRole('button', { name: 'Title' }).click();
+  await expect(notepad).toHaveJSProperty('value', '');
+  await page.keyboard.type('Project ideas');
   await expect(notepad.locator('h1')).toHaveText('Project ideas');
   await notepad.getByRole('button', { name: /paper/i }).first().click();
   await notepad.getByRole('radio', { name: 'Mint' }).click();
@@ -710,9 +827,9 @@ test('a new memo keeps its title, icon and expanded paper color after reload', a
   await shot(page, 'memo-mint-corners');
   await notepad.getByRole('button', { name: /paper/i }).first().click();
   await notepad.getByRole('radio', { name: 'Violet' }).click();
-  await notepad.getByRole('radio', { name: '💡' }).click();
+  await notepad.getByRole('radio', { name: '🚀' }).click();
   await expect(notepad).toHaveAttribute('paper-color', 'violet');
-  await expect(notepad).toHaveAttribute('paper-icon', '💡');
+  await expect(notepad).toHaveAttribute('paper-icon', '🚀');
   await shot(page, 'memo-note');
   await page.keyboard.press('Escape');
   const radii = await notepad.evaluate((element) => ({
@@ -737,7 +854,7 @@ test('a new memo keeps its title, icon and expanded paper color after reload', a
   await expect(restored).toHaveAttribute('pad', 'memo');
   await expect(restored).toHaveAttribute('paper', 'blank');
   await expect(restored).toHaveAttribute('paper-color', 'violet');
-  await expect(restored).toHaveAttribute('paper-icon', '💡');
+  await expect(restored).toHaveAttribute('paper-icon', '🚀');
   await expect(restored.locator('h1')).toHaveText('Project ideas');
 
   await card(page).getByRole('button', { name: 'Note actions' }).click();
@@ -746,8 +863,38 @@ test('a new memo keeps its title, icon and expanded paper color after reload', a
   await archiveRows(page).filter({ hasText: 'Project ideas' }).click();
   const archived = archivePreview(page).locator('c2-notepad');
   await expect(archived).toHaveAttribute('paper-color', 'violet');
-  await expect(archived).toHaveAttribute('paper-icon', '💡');
+  await expect(archived).toHaveAttribute('paper-icon', '🚀');
   await expect(archived.locator('h1')).toHaveText('Project ideas');
+});
+
+test('switching from a blank memo to an index card restores full ruling', async ({ page }) => {
+  await openBoard(page);
+  const note = await newNote(page);
+  const notepad = note.locator('c2-notepad');
+  await expect(notepad).toHaveAttribute('pad', 'memo');
+  await expect(notepad).toHaveAttribute('paper', 'blank');
+  await notepad.getByRole('button', { name: /paper/i }).first().click();
+  await notepad.getByRole('radio', { name: 'Index card', exact: true }).click();
+  await expect(notepad).toHaveAttribute('pad', 'index-card');
+  await expect(notepad).toHaveAttribute('paper', 'lined');
+  await expect(notepad.getByRole('radio', { name: 'Lined', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  const ruling = await notepad.evaluate((element) => {
+    const sheet = element.shadowRoot!.querySelector('.sheet')!;
+    const writing = element.shadowRoot!.querySelector('.writing')!;
+    return {
+      rule: getComputedStyle(writing).getPropertyValue('--_rule-c').trim(),
+      writingHeight: writing.getBoundingClientRect().height,
+      bottomGap: sheet.getBoundingClientRect().bottom - writing.getBoundingClientRect().bottom,
+    };
+  });
+  expect(ruling.rule).not.toBe('transparent');
+  expect(ruling.writingHeight).toBeGreaterThan(200);
+  expect(ruling.bottomGap).toBeLessThanOrEqual(1);
+  await shot(page, 'index-card-full-ruling');
+  await page.reload();
+  await openBoard(page);
+  await expect(card(page).locator('c2-notepad')).toHaveAttribute('paper', 'lined');
 });
 
 test('a titled memo keeps ruling across its whole page', async ({ page }) => {
@@ -941,7 +1088,7 @@ test('archive a note, find it in the Archive and restore it to the board', async
   await expect(archiveRows(page)).toHaveCount(0);
   await expect(page.locator('.board__empty [slot="title"]')).toHaveText('The archive is empty');
 
-  await page.locator('.navbar__views c2-button[value="notes"]').click();
+  await page.locator('.navbar__workspace').getByRole('button', { name: 'My notes', exact: true }).click();
   await expect(page).toHaveURL(/#\/main-board$/);
   await expect(page.locator('ntm-note-card')).toHaveCount(1);
   await expect(notepadSurface(card(page))).toHaveText('Keep me for later');
@@ -989,7 +1136,7 @@ test('the Archive restores several notes at once, and deletes forever only once 
   await confirm.locator('.archive__confirm-delete').click();
   await expect(page.locator('.board__empty [slot="title"]')).toHaveText('The archive is empty');
 
-  await page.locator('.navbar__views c2-button[value="notes"]').click();
+  await page.locator('.navbar__workspace').getByRole('button', { name: 'My notes', exact: true }).click();
   await expect(page.locator('ntm-note-card')).toHaveCount(2);
   await page.reload();
   await openBoard(page);
@@ -1108,6 +1255,19 @@ test('archive a page from its view; it opens from the Archive and is restored fr
 
   await page.locator('.navbar__views c2-button[value="archive"]').click();
   await expect(archiveRows(page)).toHaveText([/Old recipes/]);
+  const meta = archivePreview(page).locator('.archive__meta');
+  await expect(meta.locator('.archive__workspace')).toHaveText('My notes');
+  await expect(meta.locator('ntm-workspace-icon')).toHaveCSS('height', '14px');
+  const centers = await meta.evaluate((element) =>
+    ['ntm-workspace-icon', '.archive__workspace > span', '.archive__meta-details'].map((selector) => {
+      const { y, height } = element.querySelector(selector)!.getBoundingClientRect();
+      return y + height / 2;
+    }),
+  );
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await meta.screenshot({ path: 'test-results/screenshots/archive-workspace-metadata.png' });
   const open = archivePreview(page).locator('c2-button', { hasText: 'Open' });
   await open.click();
   // It says where it was opened from, so the way back leads to the Archive before the page is even read.
@@ -1210,6 +1370,549 @@ test('arrange: cards move and resize without a mode, and the order is kept after
   expect(resized.height).toBeGreaterThan(heightBefore + 20);
 });
 
+test('a Table note can tint its header and alternate rows independently, including in the Archive', async ({
+  page,
+}) => {
+  await openBoard(page);
+  await page.keyboard.press('b');
+  const card = page.locator('ntm-table-card');
+  const title = card.getByRole('textbox', { name: 'Table title' });
+  await expect(title).toBeFocused();
+  await title.fill('Packing list');
+  await title.press('Enter');
+  const grid = card.locator('c2-table');
+  const headers = grid.locator('c2-inline-edit');
+  for (const [index, name] of ['Item', 'Quantity'].entries()) {
+    await headers.nth(index).click();
+    const field = headers.nth(index).getByRole('textbox');
+    await field.fill(name);
+    await field.press('Enter');
+  }
+  for (const [index, value] of ['T-shirts', '3', 'Socks', '5', 'Notebook', '1'].entries()) {
+    const cell = grid.getByRole('gridcell').nth(index);
+    await cell.dblclick();
+    await cell.getByRole('textbox').fill(value);
+    await cell.getByRole('textbox').press('Enter');
+  }
+  await page.mouse.move(0, 0);
+
+  const background = (element: Locator) => element.evaluate((node) => getComputedStyle(node).backgroundColor);
+  const header = (table: Locator) => table.locator('[part~="header-row"]');
+  const rowsDiffer = async (table: Locator) =>
+    (await background(table.getByRole('row').nth(1))) !== (await background(table.getByRole('row').nth(2)));
+  const headerColor = await background(header(grid));
+  await expect.poll(() => rowsDiffer(grid)).toBe(false);
+
+  const style = card.locator('c2-menu-item[value="style"]');
+  const tint = style.locator('c2-menu-item[value="header-background"]');
+  const stripe = style.locator('c2-menu-item[value="alternating-rows"]');
+  const openStyle = async () => {
+    await card.getByRole('button', { name: 'Table actions' }).click();
+    await style.hover();
+    await expect(tint).toBeVisible();
+  };
+  await openStyle();
+  await expect(tint).toHaveJSProperty('checked', false);
+  await expect(stripe).toHaveJSProperty('checked', false);
+  await tint.click();
+  await expect(tint).toHaveJSProperty('checked', true);
+  await expect.poll(() => background(header(grid))).not.toBe(headerColor);
+  await expect(stripe).toBeVisible();
+  await stripe.click();
+  await expect(stripe).toHaveJSProperty('checked', true);
+  await expect.poll(() => rowsDiffer(grid)).toBe(true);
+  await page.screenshot({ path: 'test-results/screenshots/table-style-picker.png', animations: 'disabled' });
+  await page.mouse.click(1200, 400);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const record = Object.entries(localStorage)
+          .filter(([key]) => key.startsWith('noteme-dev:ITEM_DATA__'))
+          .map(([, value]) => JSON.parse(value))
+          .find((item) => item.dataType === 'table');
+        return record ? JSON.parse(record.data).style : null;
+      }),
+    )
+    .toEqual({ headerBackground: true, alternatingRows: true });
+  await page.reload();
+  await expect(grid).toHaveJSProperty('stripe', true);
+  await expect.poll(() => background(header(grid))).not.toBe(headerColor);
+  await card.screenshot({ path: 'test-results/screenshots/table-style-light.png', animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(() => rowsDiffer(grid)).toBe(true);
+  await card.screenshot({ path: 'test-results/screenshots/table-style-dark.png', animations: 'disabled' });
+
+  await card.getByRole('button', { name: 'Table actions' }).click();
+  await card.locator('c2-menu-item[value="archive"]').click();
+  await page.locator('.navbar__archive').click();
+  const preview = archivePreview(page).locator('c2-table');
+  await expect(preview).toHaveJSProperty('stripe', true);
+  await expect.poll(async () => (await background(header(preview))) !== (await background(preview))).toBe(true);
+  await expect.poll(() => rowsDiffer(preview)).toBe(true);
+  await archivePreview(page).getByRole('button', { name: 'Restore to My notes' }).click();
+  await page.locator('.navbar__workspace').getByRole('button', { name: 'My notes', exact: true }).click();
+  await openStyle();
+  await expect(tint).toHaveJSProperty('checked', true);
+  await expect(stripe).toHaveJSProperty('checked', true);
+  await tint.click();
+  await expect.poll(async () => (await background(header(grid))) === (await background(grid))).toBe(true);
+  await expect(grid).toHaveJSProperty('stripe', true);
+});
+
+test('a Table note fills its card after column resizing and scrolls when the columns are wider', async ({ page }) => {
+  await openBoard(page);
+  await page.keyboard.press('b');
+  const card = page.locator('ntm-table-card');
+  const title = card.getByRole('textbox', { name: 'Table title' });
+  await expect(title).toBeFocused();
+  await title.fill('Widths');
+  await title.press('Enter');
+  const grid = card.locator('c2-table');
+  const headers = grid.getByRole('columnheader');
+  await expect(headers).toHaveCount(2);
+  await expect(headers.first().locator('[part~="resizer"]')).toBeVisible();
+  await expect(headers.last().locator('[part~="resizer"]')).toBeVisible();
+  const firstHandle = headers.first().locator('[part~="resizer"]');
+  const dividerColor = () => firstHandle.evaluate((element) => getComputedStyle(element, '::after').backgroundColor);
+  await page.mouse.move(0, 0);
+  await expect.poll(dividerColor).toBe('rgba(0, 0, 0, 0)');
+  const lastHandle = headers.last().locator('[part~="resizer"]');
+  const lastDividerColor = () => lastHandle.evaluate((element) => getComputedStyle(element, '::after').backgroundColor);
+  await expect.poll(lastDividerColor).toBe('rgba(0, 0, 0, 0)');
+  await headers.last().locator('c2-inline-edit').hover();
+  await expect.poll(lastDividerColor).not.toBe('rgba(0, 0, 0, 0)');
+  await page.mouse.move(0, 0);
+  await headers.first().locator('c2-inline-edit').hover();
+  await expect.poll(dividerColor).not.toBe('rgba(0, 0, 0, 0)');
+  await page.mouse.move(0, 0);
+  await expect.poll(dividerColor).toBe('rgba(0, 0, 0, 0)');
+  const cardWidth = (await card.boundingBox())!.width;
+  const gridWidth = (await grid.boundingBox())!.width;
+  expect(gridWidth).toBeCloseTo(cardWidth - 2, 0);
+  const resizeColumn = async (index: number, width: number) => {
+    const header = headers.nth(index);
+    const handle = header.locator('[part~="resizer"]');
+    await handle.scrollIntoViewIfNeeded();
+    const bounds = (await header.boundingBox())!;
+    const grip = (await handle.boundingBox())!;
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + width - bounds.width, y, { steps: 6 });
+    await page.mouse.up();
+  };
+  const tracksWidth = () =>
+    headers.evaluateAll((elements) =>
+      elements.reduce((width, element) => width + element.getBoundingClientRect().width, 0),
+    );
+  const storedWidths = () =>
+    page.evaluate(() => {
+      const record = Object.entries(localStorage)
+        .filter(([key]) => key.startsWith('noteme-dev:ITEM_DATA__'))
+        .map(([, value]) => JSON.parse(value))
+        .find((item) => item.dataType === 'table');
+      return record ? JSON.parse(record.data).columns.map((column: { width?: number }) => column.width ?? null) : [];
+    });
+
+  await resizeColumn(0, 120);
+  await resizeColumn(1, 140);
+  await expect.poll(storedWidths).toEqual([120, 140]);
+  await expect.poll(tracksWidth).toBeGreaterThanOrEqual(gridWidth - 1);
+  await page.reload();
+  await expect(headers).toHaveCount(2);
+  await expect(headers.last().locator('[part~="resizer"]')).toBeVisible();
+  await expect.poll(tracksWidth).toBeGreaterThanOrEqual(gridWidth - 1);
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await expect.poll(async () => (await grid.boundingBox())!.width).toBeGreaterThan(gridWidth);
+  await expect.poll(async () => (await tracksWidth()) - (await grid.boundingBox())!.width).toBeGreaterThanOrEqual(-1);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(async () => (await grid.boundingBox())!.width).toBeCloseTo(gridWidth, 0);
+  await resizeColumn(1, gridWidth + 40);
+  const viewport = grid.locator('[part="viewport"]');
+  await expect.poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+  expect((await card.boundingBox())!.width).toBeCloseTo(cardWidth, 0);
+  await expect.poll(storedWidths).toEqual([120, Math.round(gridWidth + 40)]);
+  await page.reload();
+  await expect.poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+  await resizeColumn(1, 140);
+  await expect.poll(storedWidths).toEqual([120, 140]);
+  await expect.poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await expect.poll(tracksWidth).toBeGreaterThanOrEqual(gridWidth - 1);
+
+  // The card's own right edge below the header remains a separate resize target.
+  const edge = page.locator('c2-masonry-item').filter({ has: card }).locator('[part~="resize-edge"]');
+  const target = (await edge.boundingBox())!;
+  const x = target.x + target.width / 2;
+  const y = target.y + target.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 130, y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await card.boundingBox())!.width).toBeGreaterThan(cardWidth);
+  await expect.poll(async () => (await tracksWidth()) - (await grid.boundingBox())!.width).toBeGreaterThanOrEqual(-1);
+
+  // A table that fits before the card is made narrower should keep fitting and retain its preferred widths.
+  const wider = (await grid.boundingBox())!.width;
+  const firstWidth = Math.floor(wider * 0.55);
+  const lastWidth = Math.floor(wider * 0.35);
+  await resizeColumn(0, firstWidth);
+  await resizeColumn(1, lastWidth);
+  await expect.poll(storedWidths).toEqual([firstWidth, lastWidth]);
+  await expect.poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  const tile = page.locator('c2-masonry-item').filter({ has: card });
+  const id = (await tile.getAttribute('item-id'))!;
+  const storedColumns = () =>
+    page.evaluate(
+      (noteId) =>
+        JSON.parse(localStorage.getItem('noteme-dev:ART_BOARD_ITEM__' + noteId)!).gridPosition.screenColumns.Large,
+      id,
+    );
+  const beforeColumns = await storedColumns();
+  const narrowHandle = (await edge.boundingBox())!;
+  const narrowX = narrowHandle.x + narrowHandle.width / 2;
+  const narrowY = narrowHandle.y + narrowHandle.height / 2;
+  await page.mouse.move(narrowX, narrowY);
+  await page.mouse.down();
+  await page.mouse.move(narrowX - 240, narrowY, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await grid.boundingBox())!.width).toBeLessThan(firstWidth + lastWidth);
+  await expect.poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await expect.poll(storedWidths).toEqual([firstWidth, lastWidth]);
+  await expect.poll(storedColumns).toBeLessThan(beforeColumns);
+  await page.reload();
+  await expect(headers).toHaveCount(2);
+  await expect.poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await expect.poll(storedWidths).toEqual([firstWidth, lastWidth]);
+});
+
+test('double-clicking a table column separator fits its content and saves the width', async ({ page }) => {
+  await openBoard(page);
+  await page.keyboard.press('b');
+  const card = page.locator('ntm-table-card');
+  const title = card.getByRole('textbox', { name: 'Table title' });
+  await expect(title).toBeFocused();
+  await title.fill('Auto fit');
+  await title.press('Enter');
+  const grid = card.locator('c2-table');
+  const headers = grid.getByRole('columnheader');
+  const handles = grid.locator('[part~="resizer"]');
+  const cell = grid.getByRole('gridcell').first();
+  await cell.dblclick();
+  await cell.getByRole('textbox').fill('Longer item name for auto fit');
+  await cell.getByRole('textbox').press('Enter');
+  const storedWidths = () =>
+    page.evaluate(() => {
+      const record = Object.entries(localStorage)
+        .filter(([key]) => key.startsWith('noteme-dev:ITEM_DATA__'))
+        .map(([, value]) => JSON.parse(value))
+        .find((item) => item.dataType === 'table');
+      return record ? JSON.parse(record.data).columns.map((column: { width?: number }) => column.width ?? null) : [];
+    });
+  const resizeColumn = async (index: number, width: number) => {
+    const handle = handles.nth(index);
+    await handle.scrollIntoViewIfNeeded();
+    const bounds = (await headers.nth(index).boundingBox())!;
+    const grip = (await handle.boundingBox())!;
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + width - bounds.width, y, { steps: 6 });
+    await page.mouse.up();
+  };
+  await resizeColumn(0, 100);
+  await expect.poll(storedWidths).toEqual([100, null]);
+  await handles.first().dblclick();
+  await expect.poll(async () => (await storedWidths())[0]).toBeGreaterThan(100);
+  const fittedWidth = (await storedWidths())[0];
+  await expect.poll(async () => (await headers.first().boundingBox())!.width).toBeCloseTo(fittedWidth, 0);
+
+  const gridWidth = (await grid.boundingBox())!.width;
+  await resizeColumn(1, gridWidth + 40);
+  const viewport = grid.locator('[part="viewport"]');
+  await expect.poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+  await handles.last().scrollIntoViewIfNeeded();
+  await handles.last().dblclick();
+  await expect.poll(async () => (await storedWidths())[1]).toBeLessThan(gridWidth);
+  await expect.poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  const widths = await storedWidths();
+  await page.reload();
+  await expect(headers).toHaveCount(2);
+  await expect.poll(storedWidths).toEqual(widths);
+  await expect.poll(async () => (await headers.first().boundingBox())!.width).toBeCloseTo(fittedWidth, 0);
+  await expect.poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+});
+
+test('a Table note edits named columns and cells, manages rows and columns, and survives Archive and search', async ({
+  page,
+}) => {
+  await openBoard(page);
+  await page.locator('.navbar__workspace').getByRole('button', { name: 'Switch or manage workspaces' }).click();
+  await page.locator('.navbar__workspace c2-menu-item[value="new"]').click();
+  await page.locator('ntm-workspace-editor c2-text-field input').fill('Work');
+  await page.locator('ntm-workspace-editor').getByRole('button', { name: 'Create workspace' }).click();
+  await expect(page.locator('.navbar__workspace-name')).toHaveText('Work');
+
+  await page.keyboard.press('b');
+  const card = page.locator('ntm-table-card');
+  const grid = card.locator('c2-table');
+  const title = card.getByRole('textbox', { name: 'Table title' });
+  await expect(title).toBeFocused();
+  await title.fill('Inventory');
+  await title.press('Enter');
+  const headers = grid.locator('c2-inline-edit');
+  await expect(headers).toHaveCount(2);
+  await expect(grid.getByRole('rowheader')).toHaveCount(0);
+  await expect(card.locator('c2-spreadsheet')).toHaveCount(0);
+  const renameColumn = async (index: number, name: string) => {
+    await headers.nth(index).click();
+    const field = headers.nth(index).getByRole('textbox');
+    await field.fill(name);
+    await field.press('Enter');
+  };
+  await renameColumn(0, 'Item');
+  await renameColumn(1, 'Quantity');
+  const cell = (row: number, column: number) =>
+    grid
+      .getByRole('row')
+      .nth(row + 1)
+      .getByRole('gridcell')
+      .nth(column);
+  const writeCell = async (row: number, column: number, value: string) => {
+    await cell(row, column).dblclick();
+    const field = cell(row, column).getByRole('textbox');
+    await field.fill(value);
+    await field.press('Enter');
+    await expect(cell(row, column)).toHaveText(value);
+  };
+  const contextAction = async (target: Locator, action: string) => {
+    await target.click({ button: 'right' });
+    await card.locator(`c2-context-menu c2-menu-item[value="${action}"]`).click();
+  };
+  await writeCell(0, 0, 'Books');
+  await writeCell(0, 1, '3');
+  await expect(card).toHaveCount(1);
+  await contextAction(cell(2, 0), 'row-below');
+  await expect(grid.getByRole('row')).toHaveCount(5);
+  await writeCell(3, 0, 'Pens');
+  await contextAction(headers.nth(1), 'column-right');
+  await expect(headers).toHaveCount(3);
+  const added = headers.nth(2).getByRole('textbox');
+  if (await added.isVisible()) await added.press('Escape');
+  await renameColumn(2, 'Location');
+  await writeCell(0, 2, 'Office');
+  await contextAction(headers.nth(1), 'remove-column');
+  await expect(headers).toHaveCount(2);
+  await expect(cell(0, 1)).toHaveText('Office');
+  await contextAction(cell(1, 0), 'remove-row');
+  await expect(grid.getByRole('row')).toHaveCount(4);
+  await expect(cell(2, 0)).toHaveText('Pens');
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const record = Object.entries(localStorage)
+          .filter(([key]) => key.startsWith('noteme-dev:ITEM_DATA__'))
+          .map(([, value]) => JSON.parse(value))
+          .find((item) => item.dataType === 'table' && item.properties?.title === 'Inventory');
+        if (!record) return null;
+        const { columns, rows } = JSON.parse(record.data) as {
+          columns: Array<{ id: string; label: string }>;
+          rows: Array<Record<string, string>>;
+        };
+        return {
+          columns: columns.map((column) => column.label),
+          rows: rows.map((row) => columns.map((column) => row[column.id] ?? '')),
+        };
+      }),
+    )
+    .toEqual({
+      columns: ['Item', 'Location'],
+      rows: [
+        ['Books', 'Office'],
+        ['', ''],
+        ['Pens', ''],
+      ],
+    });
+  await page.reload();
+  await expect(card.locator('.table-note__title')).toContainText('Inventory');
+  await expect(cell(0, 0)).toHaveText('Books');
+  await expect(cell(0, 1)).toHaveText('Office');
+  await expect(cell(2, 0)).toHaveText('Pens');
+  const paper = card.locator('.table-note__paper');
+  await expect(paper).toHaveCSS('border-top-width', '1px');
+  await expect(grid).toHaveCSS('border-top-width', '0px');
+  await expect(grid).toHaveCSS(
+    'background-color',
+    await paper.evaluate((element) => getComputedStyle(element).backgroundColor),
+  );
+  await shot(page, 'table-note');
+  await card.screenshot({ path: 'test-results/screenshots/table-note-light.png' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(grid).toHaveCSS(
+    'background-color',
+    await paper.evaluate((element) => getComputedStyle(element).backgroundColor),
+  );
+  await card.screenshot({ path: 'test-results/screenshots/table-note-dark.png' });
+  await cell(0, 0).click({ button: 'right' });
+  await expect(card.locator('c2-context-menu c2-menu-item[value="row-above"]')).toBeVisible();
+  await shot(page, 'table-context-menu');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(card).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(card.getByRole('button', { name: 'Add a row' })).toHaveCount(0);
+  await card.screenshot({ path: 'test-results/screenshots/table-note-mobile.png' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await card.getByRole('button', { name: 'Table actions' }).click();
+  await card.locator('c2-menu-item[value="archive"]').click();
+  await expect(card).toHaveCount(0);
+  await page.locator('.navbar__archive').click();
+  await expect(archiveRows(page).filter({ hasText: 'Inventory' })).toContainText('Work');
+  await expect(archivePreview(page).locator('c2-table').getByRole('gridcell').first()).toHaveText('Books');
+  await archivePreview(page).getByRole('button', { name: 'Restore to Work' }).click();
+  await page.locator('.navbar__workspace').getByRole('button', { name: 'Work', exact: true }).click();
+  await expect(card).toHaveCount(1);
+  const search = page.locator('c2-autocomplete input');
+  await search.fill('Office');
+  await page.locator('c2-autocomplete c2-list-item', { hasText: 'Inventory' }).click();
+  await expect(card.locator('.table-note__beam')).toBeVisible();
+  for (let remaining = 3; remaining > 0; remaining--) {
+    await contextAction(grid.getByRole('gridcell').first(), 'remove-row');
+    await expect
+      .poll(() => grid.evaluate((element) => (element as HTMLElement & { rows: unknown[] }).rows.length))
+      .toBe(remaining - 1);
+  }
+  await contextAction(headers.first(), 'add-row');
+  await writeCell(0, 0, 'New entry');
+  await expect
+    .poll(() => page.evaluate(() => Object.values(localStorage).some((value) => value.includes('New entry'))))
+    .toBe(true);
+  await page.reload();
+  await expect(cell(0, 0)).toHaveText('New entry');
+});
+
+test('a Sheet note fills its card as it resizes and keeps intentional column overflow', async ({ page }) => {
+  await openBoard(page);
+  await page.keyboard.press('s');
+  const card = page.locator('ntm-sheet-card');
+  await expect(card.getByRole('textbox', { name: 'Sheet title' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  const sheet = card.locator('c2-spreadsheet');
+  const scroller = sheet.locator('.scroller');
+  const headers = sheet.locator('.column-header');
+  await expect(headers).toHaveCount(3);
+  const width = async () => (await scroller.boundingBox())!.width;
+  const overflow = () => scroller.evaluate((element) => element.scrollWidth - element.clientWidth);
+  const tracks = () =>
+    headers.evaluateAll((elements) => elements.reduce((sum, header) => sum + header.getBoundingClientRect().width, 36));
+  const initialWidth = await width();
+  expect((await sheet.boundingBox())!.width).toBeCloseTo((await card.boundingBox())!.width - 2, 0);
+  await expect.poll(overflow).toBe(0);
+  await expect.poll(tracks).toBeCloseTo(initialWidth, 0);
+  // Shrinking a column must not leave the sheet's cells narrower than the card, even during the drag.
+  const firstGrip = (await headers.first().locator('[part="resizer"]').boundingBox())!;
+  const gripX = firstGrip.x + firstGrip.width / 2;
+  const gripY = firstGrip.y + firstGrip.height / 2;
+  await page.mouse.move(gripX, gripY);
+  await page.mouse.down();
+  await page.mouse.move(gripX - 60, gripY, { steps: 4 });
+  await expect.poll(tracks).toBeGreaterThanOrEqual(initialWidth - 1);
+  await page.mouse.up();
+  const drag = async (target: Locator, delta: number) => {
+    await target.scrollIntoViewIfNeeded();
+    const box = (await target.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + delta, y, { steps: 6 });
+    await page.mouse.up();
+  };
+  const resizeColumn = async (index: number, preferred: number) => {
+    const header = headers.nth(index);
+    await drag(header.locator('[part="resizer"]'), preferred - (await header.boundingBox())!.width);
+  };
+  const stored = () =>
+    page.evaluate(() => {
+      const entry = Object.entries(localStorage)
+        .filter(([key]) => key.startsWith('noteme-dev:ITEM_DATA__'))
+        .map(([, value]) => JSON.parse(value))
+        .find((item) => item.dataType === 'sheet');
+      const doc = entry ? JSON.parse(entry.data) : null;
+      return doc
+        ? { widths: doc.columns.map((column: { width?: number }) => column.width ?? null), fit: doc.fitColumns }
+        : null;
+    });
+
+  const edge = page.locator('c2-masonry-item').filter({ has: card }).locator('[part~="resize-edge"]');
+  await drag(edge, 130);
+  await expect.poll(width).toBeGreaterThan(initialWidth);
+  const wide = await width();
+  const preferred = [0.35, 0.3, 0.25].map((fraction) => Math.floor((wide - 36) * fraction));
+  for (let index = 0; index < preferred.length; index++) await resizeColumn(index, preferred[index]);
+  await expect.poll(stored).toEqual({ widths: preferred, fit: true });
+  await expect.poll(tracks).toBeCloseTo(wide, 0);
+
+  // The final column cannot leave a gap either. Returning the divider to its starting point keeps the saved widths.
+  const lastGrip = (await headers.last().locator('[part="resizer"]').boundingBox())!;
+  const lastX = lastGrip.x + lastGrip.width / 2;
+  const lastY = lastGrip.y + lastGrip.height / 2;
+  await page.mouse.move(lastX, lastY);
+  await page.mouse.down();
+  await page.mouse.move(lastX - 60, lastY, { steps: 4 });
+  await expect.poll(tracks).toBeCloseTo(wide, 0);
+  await page.mouse.move(lastX, lastY, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(stored).toEqual({ widths: preferred, fit: true });
+
+  // Sheets saved before responsive sizing have the same columns, but no fit preference yet.
+  await page.evaluate(() => {
+    for (const [key, value] of Object.entries(localStorage)) {
+      if (!key.startsWith('noteme-dev:ITEM_DATA__')) continue;
+      const record = JSON.parse(value);
+      if (record.dataType !== 'sheet') continue;
+      const data = JSON.parse(record.data);
+      delete data.fitColumns;
+      localStorage.setItem(key, JSON.stringify({ ...record, data: JSON.stringify(data) }));
+    }
+  });
+  await page.reload();
+  await expect(headers).toHaveCount(3);
+  await expect.poll(tracks).toBeCloseTo(wide, 0);
+  await drag(edge, -240);
+  await expect.poll(width).toBeLessThan(preferred.reduce((sum, value) => sum + value, 36));
+  await expect.poll(overflow).toBe(0);
+  const narrow = await width();
+  await expect.poll(tracks).toBeCloseTo(narrow, 0);
+  await expect.poll(stored).toEqual({ widths: preferred, fit: true });
+  await page.reload();
+  await expect(headers).toHaveCount(3);
+  await expect.poll(overflow).toBe(0);
+  await expect.poll(stored).toEqual({ widths: preferred, fit: true });
+
+  await headers.first().dblclick();
+  const name = card.getByRole('textbox', { name: 'Name of column A' });
+  await name.fill('Item');
+  await name.press('Enter');
+  await expect(headers.first()).toContainText('Item');
+  await expect.poll(stored).toEqual({ widths: preferred, fit: true });
+
+  await resizeColumn(2, Math.round(narrow + 60));
+  await expect.poll(overflow).toBeGreaterThan(0);
+  await expect.poll(async () => (await stored())?.fit).toBe(false);
+  await page.reload();
+  await expect.poll(overflow).toBeGreaterThan(0);
+  await headers.last().locator('[part="resizer"]').dblclick();
+  await expect.poll(overflow).toBe(0);
+  await expect.poll(async () => (await stored())?.fit).toBe(true);
+  await expect.poll(tracks).toBeCloseTo(narrow, 0);
+  await card.screenshot({ path: 'test-results/screenshots/sheet-responsive.png' });
+});
+
 test('a sheet grown past its card scrolls inside it, and the card keeps its size', async ({ page }) => {
   await openBoard(page);
   await page.keyboard.press('s');
@@ -1224,12 +1927,15 @@ test('a sheet grown past its card scrolls inside it, and the card keeps its size
   const height = async () => (await card.boundingBox())!.height;
   const shortHeight = await height();
   const before = await size();
+  const contextAction = async (action: string) => {
+    await card.locator('c2-spreadsheet #cell-A1').click({ button: 'right' });
+    await card.locator(`c2-menu-item[value="${action}"]`).click();
+  };
   for (let i = 0; i < 8; i++) {
-    await card.getByRole('button', { name: 'Add a column' }).click();
-    await page.keyboard.press('Escape');
+    await contextAction('column-right');
   }
   for (let i = 0; i < 15; i++) {
-    await card.getByRole('button', { name: 'Add a row' }).click();
+    await contextAction('row-below');
   }
   await expect(card.locator('c2-spreadsheet #cell-K18')).toHaveCount(1);
   expect(await size()).toEqual({ width: before.width, overflow: 0 });
@@ -1239,6 +1945,11 @@ test('a sheet grown past its card scrolls inside it, and the card keeps its size
   // Taller, once saved, as tall as twelve rows: past them the sheet scrolls down too.
   await expect.poll(height).toBeGreaterThan(shortHeight + 200);
   expect(await scroller.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  await expect(card.getByRole('button', { name: 'Add a row' })).toHaveCount(0);
+  await contextAction('delete-rows');
+  await contextAction('delete-columns');
+  await expect(card.locator('c2-spreadsheet #cell-J17')).toHaveCount(1);
+  await expect(card.locator('c2-spreadsheet #cell-K18')).toHaveCount(0);
   await shot(page, 'sheet-card-grown');
 });
 
@@ -1356,6 +2067,24 @@ test('a sheet is named, filled and styled on its card, kept after a reload, and 
   await card.getByRole('button', { name: 'Sheet actions' }).first().focus();
   await expect(cell('A1')).toHaveCSS('outline-style', 'none');
   await expect(cell('A2')).toHaveCSS('background-image', 'none');
+  const paper = card.locator('.sheet__paper');
+  const grid = card.locator('c2-spreadsheet .spreadsheet');
+  await expect(paper).toHaveCSS('border-top-width', '1px');
+  await expect(grid).toHaveCSS('border-top-width', '1px');
+  await expect(grid).toHaveCSS(
+    'background-color',
+    await paper.evaluate((element) => getComputedStyle(element).backgroundColor),
+  );
+  await expect(card.locator('.sheet__beam')).toHaveCount(0);
+  await page.mouse.click(1200, 400);
+  await card.screenshot({ path: 'test-results/screenshots/sheet-note-light.png', animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(grid).toHaveCSS(
+    'background-color',
+    await paper.evaluate((element) => getComputedStyle(element).backgroundColor),
+  );
+  await card.screenshot({ path: 'test-results/screenshots/sheet-note-dark.png', animations: 'disabled' });
 
   const stored = () =>
     page.evaluate(() =>
@@ -1596,6 +2325,7 @@ test.describe('home', () => {
     await page.goto('/');
 
     // Ctrl K focuses the search on Home, which stays Home.
+    await expect(page.locator('ntm-home c2-autocomplete').getByRole('combobox')).toBeVisible();
     await page.keyboard.press('Control+k');
     await expect.poll(() => focusedTag(page)).toBe('c2-autocomplete');
     await expect(page.locator('ntm-home')).toBeVisible();
@@ -1740,7 +2470,7 @@ test.describe('flow', () => {
 
     // Found by the search on the Notes view, it opens as from the Archive too.
     await page.locator('.flow-bar__back').click();
-    await page.locator('.navbar__views c2-button[value="notes"]').click();
+    await page.locator('.navbar__workspace').getByRole('button', { name: 'My notes', exact: true }).click();
     await page.locator('c2-autocomplete input').pressSequentially('Moving');
     await page.locator('c2-autocomplete c2-list-item', { hasText: 'Moving house' }).click();
     await expect(page).toHaveURL(/#\/flow\/[\w-]+\?from=archive$/);
@@ -2567,4 +3297,210 @@ test('the language picked in Settings changes the whole app at once, with no rel
   await page.locator('c2-list-item[value="auto"]').click();
   await expect(page.locator('ntm-settings-panel [slot="title"]')).toHaveText('Settings');
   await expect(page.locator('html')).toHaveAttribute('lang', /^en/);
+});
+
+test('workspace navigation has consistent pointer and keyboard states in both themes', async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'noteme-dev:WORKSPACE__work',
+      JSON.stringify({
+        id: 'work',
+        name: 'Work',
+        icon: 'work',
+        color: 'orange',
+        createdDate: new Date().toISOString(),
+        modifiedDate: new Date().toISOString(),
+      }),
+    );
+  });
+  await page.goto('/#/main-board?workspace=work');
+  const switcher = page.locator('.navbar__workspace');
+  const main = switcher.getByRole('button', { name: 'Work', exact: true });
+  const caret = switcher.getByRole('button', { name: 'Switch or manage workspaces' });
+  const archive = page.locator('.navbar__archive').getByRole('button', { name: 'Archive' });
+  const menuItem = switcher.locator('c2-menu-item[value="new"]');
+  const background = (button: Locator) => button.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const differentBackground = (button: Locator, previous: string) =>
+    expect.poll(() => background(button)).not.toBe(previous);
+  const sameBackground = () =>
+    expect
+      .poll(async () => {
+        const [mainColor, caretColor] = await Promise.all([background(main), background(caret)]);
+        return caretColor === mainColor;
+      })
+      .toBe(true);
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+    await page.mouse.move(0, 0);
+    await sameBackground();
+    const resting = await background(main);
+    const caretRestingColor = await caret.evaluate((element) => getComputedStyle(element).color);
+    await expect(main).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('ntm-workspace-switcher').screenshot({
+      path: `test-results/screenshots/workspace-navigation-${colorScheme}.png`,
+      animations: 'disabled',
+    });
+    await main.hover();
+    await differentBackground(main, resting);
+    await sameBackground();
+    await caret.hover();
+    await sameBackground();
+    await expect.poll(() => caret.evaluate((element) => getComputedStyle(element).color)).not.toBe(caretRestingColor);
+    const hovered = await background(main);
+    await page.mouse.down();
+    await differentBackground(main, hovered);
+    await sameBackground();
+    await page.mouse.up();
+    await expect(menuItem).toBeVisible();
+    await page.mouse.move(0, 0);
+    await differentBackground(main, resting);
+    await sameBackground();
+    await page.keyboard.press('Escape');
+    await expect(menuItem).not.toBeVisible();
+    await expect(caret).toBeFocused();
+    await expect(caret).toHaveCSS('outline-offset', '-2px');
+    await expect(caret).toHaveCSS('outline-style', 'solid');
+    await page.locator('ntm-workspace-switcher').screenshot({
+      path: `test-results/screenshots/workspace-navigation-focus-${colorScheme}.png`,
+      animations: 'disabled',
+    });
+    await page.keyboard.press('Tab');
+    await expect(archive).toBeFocused();
+    await expect(archive).toHaveCSS('outline-offset', '-2px');
+    await expect(archive).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Enter');
+    await expect(archive).toHaveAttribute('aria-pressed', 'true');
+    await expect(main).toHaveAttribute('aria-pressed', 'false');
+    await page.mouse.move(0, 0);
+    await sameBackground();
+    const archiveResting = await background(archive);
+    await archive.hover();
+    await differentBackground(archive, archiveResting);
+    const archiveHovered = await background(archive);
+    await page.mouse.down();
+    await differentBackground(archive, archiveHovered);
+    await page.mouse.up();
+    await expect(archive).toHaveAttribute('aria-pressed', 'true');
+    await caret.hover();
+    await sameBackground();
+    await main.click();
+    await expect(main).toHaveAttribute('aria-pressed', 'true');
+    await expect(archive).toHaveAttribute('aria-pressed', 'false');
+  }
+});
+
+test('workspaces migrate existing notes, scope tags, navigate search, move notes, share Archive and persist edits', async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const put = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+    const now = new Date().toISOString();
+    put('_ART_BOARD_ITEM__IDS', ['legacy', 'archived']);
+    put('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard', ['legacy']);
+    for (const [id, text, boardId] of [
+      ['legacy', 'Legacy note #home', 'defaultArtBoard'],
+      ['archived', 'Legacy archived', undefined],
+    ]) {
+      put(`ART_BOARD_ITEM__${id}`, {
+        id,
+        boardId,
+        extensionId: 'ntm-text-note-element',
+        colorIndex: 1,
+        properties: {},
+        gridPosition: { order: 0, rows: 10, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
+        modifiedDate: now,
+      });
+      put(`ITEM_DATA__${id}`, {
+        id,
+        data: text,
+        dataType: 'markdown',
+        empty: false,
+        createdDate: now,
+        modifiedDate: now,
+      });
+    }
+  });
+  await page.reload();
+  await openBoard(page);
+  const switcher = page.locator('.navbar__workspace');
+  const openMenu = () => switcher.getByRole('button', { name: 'Switch or manage workspaces' }).click();
+  await expect(switcher.locator('.navbar__workspace-name')).toHaveText('My notes');
+  await expect(notepadSurface(card(page))).toHaveText('Legacy note #home');
+  const original = await page.evaluate(() => JSON.parse(localStorage.getItem('noteme-dev:ART_BOARD_ITEM__legacy')!));
+  expect(original.workspaceId).toBeUndefined();
+
+  await openMenu();
+  await switcher.locator('c2-menu-item[value="new"]').click();
+  const editor = page.locator('ntm-workspace-editor');
+  await expect(editor.locator('c2-modal')).toBeVisible();
+  await expect(editor.locator('c2-button-group').nth(0)).toHaveJSProperty('value', 'folder');
+  await expect(editor.locator('c2-button-group').nth(1)).toHaveJSProperty('value', 'blue');
+  await editor.locator('c2-text-field input').fill('Work');
+  await editor.locator('c2-icon-button[value="work"]').click();
+  await editor.locator('c2-icon-button[value="violet"]').click();
+  await editor.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(switcher.locator('.navbar__workspace-name')).toHaveText('Work');
+  const workId = await page.evaluate(() => new URLSearchParams(location.hash.split('?')[1]).get('workspace'));
+  expect(workId).toBeTruthy();
+  await expect(tiles(page)).toHaveCount(0);
+  await newNote(page);
+  await page.keyboard.type('Workspace note #work');
+  await expect(page.locator('.navbar__tags')).toBeVisible();
+  await page.locator('.navbar__tags').click();
+  await expect(page.locator('.tags-picker__stickers')).toContainText('work');
+  await expect(page.locator('.tags-picker__stickers')).not.toContainText('home');
+  await page.keyboard.press('Escape');
+
+  const search = page.locator('c2-autocomplete input');
+  await search.fill('Legacy note');
+  const found = page.locator('c2-autocomplete c2-list-item', { hasText: 'Legacy note' });
+  await expect(found).toContainText('My notes');
+  await found.click();
+  await expect(switcher.locator('.navbar__workspace-name')).toHaveText('My notes');
+  await expect(notepadSurface(card(page))).toHaveText('Legacy note #home');
+  await expect(page.locator('ntm-note-card.note--blink')).toHaveCount(1);
+
+  await card(page).getByRole('button', { name: 'Note actions' }).click();
+  const move = card(page).locator('c2-menu-item[ntmWorkspaceMove]');
+  await move.hover();
+  await move.locator('c2-menu-item', { hasText: 'Work' }).click();
+  await expect(tiles(page)).toHaveCount(0);
+  await openMenu();
+  await switcher.locator(`c2-menu-item[value="workspace:${workId}"]`).click();
+  await expect(tiles(page)).toHaveCount(2);
+
+  const workNote = page.locator('ntm-note-card').filter({ hasText: 'Workspace note' });
+  await workNote.getByRole('button', { name: 'Note actions' }).click();
+  await workNote.locator('c2-menu-item[value="archive"]').click();
+  await page.locator('.navbar__archive').click();
+  await expect(archiveRows(page)).toHaveCount(2);
+  await expect(archiveRows(page).filter({ hasText: 'Workspace note' })).toContainText('Work');
+  await expect(archiveRows(page).filter({ hasText: 'Legacy archived' })).toContainText('My notes');
+  await archiveRows(page).filter({ hasText: 'Workspace note' }).click();
+  const meta = archivePreview(page).locator('.archive__meta');
+  await expect(meta.locator('.archive__workspace')).toHaveText('Work');
+  await expect(meta.locator('ntm-workspace-icon c2-feather-briefcase')).toHaveCSS('height', '14px');
+  await archivePreview(page).getByRole('button', { name: 'Restore to Work' }).click();
+  await switcher.getByRole('button', { name: 'Work', exact: true }).click();
+  await expect(tiles(page)).toHaveCount(2);
+
+  await openMenu();
+  await switcher.locator('c2-menu-item[value="edit"]').click();
+  await editor.locator('c2-text-field input').fill('Projects');
+  await editor.locator('c2-icon-button[value="green"]').click();
+  await editor.getByRole('button', { name: 'Save changes' }).click();
+  await expect(switcher.locator('.navbar__workspace-name')).toHaveText('Projects');
+  await page.reload();
+  await expect(switcher.locator('.navbar__workspace-name')).toHaveText('Projects');
+  await expect(tiles(page)).toHaveCount(2);
+  await openMenu();
+  await switcher.locator('c2-menu-item[value="delete"]').click();
+  await page.locator('c2-confirm-dialog').getByRole('button', { name: 'Delete workspace' }).click();
+  await expect(switcher.locator('.navbar__workspace-name')).toHaveText('My notes');
+  await expect(tiles(page)).toHaveCount(2);
+  await page.locator('.navbar__archive').click();
+  await expect(archiveRows(page)).toHaveCount(1);
+  await expect(archiveRows(page)).toContainText('Legacy archived');
 });

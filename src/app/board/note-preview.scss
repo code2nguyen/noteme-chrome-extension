@@ -1,3 +1,5 @@
+@use 'table-grid' as grid;
+
 :host {
   display: block;
 }
@@ -42,4 +44,9 @@
   --c2-spreadsheet--max-height: 400px;
   --c2-spreadsheet--font-size: calc(13px * var(--ntm-text-scale));
   --c2-spreadsheet__cell--height: 30px;
+}
+
+.preview__table {
+  @include grid.soft-table;
+  --c2-table--max-height: 400px;
 }

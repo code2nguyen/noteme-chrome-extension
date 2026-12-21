@@ -69,16 +69,19 @@
             >
               @switch (note.kind) {
                 @case ('Page') {
-                  <c2-feather-file-text></c2-feather-file-text>
+                  <c2-phosphor-scroll></c2-phosphor-scroll>
                 }
                 @case ('Flow') {
-                  <c2-feather-share-2></c2-feather-share-2>
+                  <c2-phosphor-share-network></c2-phosphor-share-network>
                 }
                 @case ('List') {
-                  <c2-feather-check-square></c2-feather-check-square>
+                  <c2-phosphor-check-square></c2-phosphor-check-square>
                 }
                 @case ('Sheet') {
-                  <c2-phosphor-table></c2-phosphor-table>
+                  <c2-phosphor-dots-nine></c2-phosphor-dots-nine>
+                }
+                @case ('Table') {
+                  <c2-phosphor-list-dashes></c2-phosphor-list-dashes>
                 }
                 @default {
                   <c2-phosphor-notepad></c2-phosphor-notepad>
@@ -86,7 +89,9 @@
               }
             </span>
             <span class="archive__label">{{ note.label }}</span>
-            <span slot="description" class="archive__excerpt">{{ note.excerpt || '—' }}</span>
+            <span slot="description" class="archive__excerpt"
+              >{{ workspaces.name(note.item.workspaceId) }} · {{ note.excerpt || '—' }}</span
+            >
             <span slot="suffix-icon" class="archive__date">{{
               shortDate(sort() === 'edited' ? note.edited : note.archived)
             }}</span>
@@ -120,16 +125,19 @@
       >
         @switch (note.kind) {
           @case ('Page') {
-            <c2-feather-file-text></c2-feather-file-text>
+            <c2-phosphor-scroll></c2-phosphor-scroll>
           }
           @case ('Flow') {
-            <c2-feather-share-2></c2-feather-share-2>
+            <c2-phosphor-share-network></c2-phosphor-share-network>
           }
           @case ('List') {
-            <c2-feather-check-square></c2-feather-check-square>
+            <c2-phosphor-check-square></c2-phosphor-check-square>
           }
           @case ('Sheet') {
-            <c2-phosphor-table></c2-phosphor-table>
+            <c2-phosphor-dots-nine></c2-phosphor-dots-nine>
+          }
+          @case ('Table') {
+            <c2-phosphor-list-dashes></c2-phosphor-list-dashes>
           }
           @default {
             <c2-phosphor-notepad></c2-phosphor-notepad>
@@ -139,9 +147,18 @@
       <h2 class="archive__title" [attr.title]="note.label">{{ note.label }}</h2>
     </header>
     <p class="archive__meta">
-      {{ t('archive.meta.edited', t(kindKey(note.kind)), note.kind) }}
-      <c2-relative-time min-unit="minute" [date]="note.edited"></c2-relative-time>
-      {{ t('archive.meta.archived', shortDate(note.archived), note.kind) }}
+      <span class="archive__workspace">
+        <ntm-workspace-icon
+          [icon]="workspaces.get(note.item.workspaceId).icon"
+          [color]="workspaceColor(workspaces.get(note.item.workspaceId).color)"
+        />
+        <span>{{ workspaces.name(note.item.workspaceId) }}</span>
+      </span>
+      <span class="archive__meta-details">
+        · {{ t('archive.meta.edited', t(kindKey(note.kind)), note.kind) }}
+        <c2-relative-time min-unit="minute" [date]="note.edited"></c2-relative-time>
+        {{ t('archive.meta.archived', shortDate(note.archived), note.kind) }}
+      </span>
     </p>
     @if (note.kind === 'Note') {
       <c2-notepad
@@ -166,7 +183,7 @@
     <div class="archive__actions">
       <c2-button class="archive__restore ntm-action" (click)="restoreNotes([note])">
         <c2-feather-rotate-ccw slot="prefix-icon"></c2-feather-rotate-ccw>
-        {{ t('archive.restoreToBoard') }}
+        {{ t('board.workspace.restoreTo', workspaces.name(note.item.workspaceId)) }}
       </c2-button>
       @if (opensFullScreen(note.item)) {
         <c2-button class="archive__secondary" (click)="open.emit(note.item)">{{ t('archive.open') }}</c2-button>

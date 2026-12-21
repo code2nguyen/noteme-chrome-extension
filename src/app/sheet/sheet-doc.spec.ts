@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { newSheet, parseSheet, serializeSheet, sheetLines, sheetText, sheetToMarkdown } from './sheet-doc';
+import {
+  newSheet,
+  parseSheet,
+  serializeSheet,
+  sheetColumnWidths,
+  sheetLines,
+  sheetText,
+  sheetToMarkdown,
+} from './sheet-doc';
 
 describe('sheet-doc', () => {
   it('reads back what it stored', () => {
@@ -22,7 +30,23 @@ describe('sheet-doc', () => {
     expect(parseSheet(null)).toEqual(newSheet());
     expect(parseSheet('not json')).toEqual(newSheet());
     expect(parseSheet('[1,2]')).toEqual(newSheet());
-    expect(parseSheet('{"data":[["a",3,null]],"rows":-2}')).toEqual({ ...newSheet(), data: [['a', '3', '']] });
+    expect(parseSheet('{"data":[["a",3,null]],"rows":-2}')).toEqual({
+      ...newSheet(),
+      data: [['a', '3', '']],
+      fitColumns: undefined,
+    });
+  });
+
+  it('fills a resized card while preserving the preferred column widths', () => {
+    const columns = [{ width: 240 }, { width: 120 }, { width: 180 }];
+    expect(sheetColumnWidths(columns, 600, true)).toEqual([240, 120, 240]);
+    expect(sheetColumnWidths(columns, 318, true).reduce((sum, width) => sum + width)).toBe(318);
+    expect(sheetColumnWidths(columns, 90, true)).toEqual([32, 32, 32]);
+    expect(sheetColumnWidths(columns, 318, false)).toEqual([240, 120, 180]);
+    expect(columns).toEqual([{ width: 240 }, { width: 120 }, { width: 180 }]);
+    expect(sheetColumnWidths([{}, {}, {}], 401, true)).toEqual([133, 134, 134]);
+    expect(sheetColumnWidths([{ width: 140 }, {}, {}], 500, true)).toEqual([140, 180, 180]);
+    expect(parseSheet(serializeSheet({ ...newSheet(), columns, fitColumns: false })).fitColumns).toBe(false);
   });
 
   it('counts its lines with the formula bar and the totals', () => {

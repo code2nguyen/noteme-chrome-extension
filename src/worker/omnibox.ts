@@ -20,10 +20,19 @@ import {
   ITEM_DATA_PREFIX,
   SYNC_RETRY_PREFIX,
   WORKER_SOURCE_ID,
+  WORKSPACE_PREFIX,
 } from '../app/services/storage-keys';
 import { IndexableItemTypes } from '../app/services/utils';
 import { type ArtBoardItem, DEFAULT_BOARD_ID, type ItemData } from '../app/store/models';
 import { DataType } from '../app/store/models/data-type';
+import {
+  DEFAULT_WORKSPACE,
+  DEFAULT_WORKSPACE_ID,
+  parseWorkspace,
+  resolveWorkspaceId,
+  Workspace,
+  workspaceQuery,
+} from '../app/workspace/workspace';
 
 /** Chrome shows a handful of rows under the address bar: the notes found, then the one adding the words as a note. */
 export const MAX_SUGGESTIONS = 6;
@@ -36,6 +45,7 @@ export interface OmniboxNote extends SearchDocument {
   /** Its first line; empty when nothing is written on it. */
   label: string;
   archived: boolean;
+  workspaceName?: string;
   /** Where it opens, after `index.html`: a page or a flow full screen, a note on the board, lit up. */
   path: string;
 }
@@ -48,6 +58,17 @@ function parse(value: unknown): unknown {
   }
 }
 
+/** Workspace records share the worker's local snapshot with the notes. */
+function storedWorkspaces(stored: Record<string, unknown>): Workspace[] {
+  const workspaces = Object.entries(stored)
+    .filter(([key]) => key.startsWith(WORKSPACE_PREFIX))
+    .map(([, value]) => parseWorkspace(parse(value)))
+    .filter((workspace): workspace is Workspace => !!workspace);
+  return workspaces.some((workspace) => workspace.id === DEFAULT_WORKSPACE_ID)
+    ? workspaces
+    : [DEFAULT_WORKSPACE, ...workspaces];
+}
+
 /**
  * Where a note opens. An archived note, list or sheet has no place on the board: the Archive opens on it. Each note
  * has an address of its own, or Chrome would show the rows sharing one as a single row.
@@ -55,10 +76,12 @@ function parse(value: unknown): unknown {
 export function notePath(item: ArtBoardItem): string {
   const route = FULL_SCREEN[item.extensionId];
   const id = encodeURIComponent(item.id);
+  const workspace = workspaceQuery(item.workspaceId);
+  const scope = workspace ? `workspace=${encodeURIComponent(workspace)}` : '';
   if (route) {
-    return `#${route}/${id}${item.boardId ? '' : '?from=archive'}`;
+    return `#${route}/${id}${item.boardId ? (scope ? '?' + scope : '') : '?from=archive'}`;
   }
-  return item.boardId ? `#/main-board?show=${id}` : `#/main-board?view=archive&note=${id}`;
+  return item.boardId ? `#/main-board?show=${id}${scope ? '&' + scope : ''}` : `#/main-board?view=archive&note=${id}`;
 }
 
 /**
@@ -67,6 +90,7 @@ export function notePath(item: ArtBoardItem): string {
  */
 export function omniboxNotes(stored: Record<string, unknown>): OmniboxNote[] {
   const notes: OmniboxNote[] = [];
+  const workspaces = storedWorkspaces(stored);
   for (const [key, value] of Object.entries(stored)) {
     if (!key.startsWith(ITEM_DATA_PREFIX)) {
       continue;
@@ -85,6 +109,8 @@ export function omniboxNotes(stored: Record<string, unknown>): OmniboxNote[] {
     if (!text.trim()) {
       continue;
     }
+    const workspaceId = resolveWorkspaceId(note.workspaceId, workspaces);
+    const workspaceName = workspaces.find((workspace) => workspace.id === workspaceId)?.name;
     notes.push({
       id: note.id,
       text,
@@ -92,7 +118,8 @@ export function omniboxNotes(stored: Record<string, unknown>): OmniboxNote[] {
       kind: kindOf(note),
       label: noteLabel(text),
       archived: !note.boardId,
-      path: notePath(note),
+      workspaceName: workspaceName || undefined,
+      path: notePath({ ...note, workspaceId }),
     });
   }
   return notes;
@@ -131,7 +158,10 @@ export function omniboxSuggestions(
   return searchNotes(index, text, MAX_SUGGESTIONS - 1).map((item) => {
     const label = item.label || message(language, untitledKey(item.kind));
     const kind = message(language, shortKindKey(item.kind));
-    const where = item.archived ? ` · ${message(language, 'common.archive')}` : '';
+    const where = [item.workspaceName, item.archived ? message(language, 'common.archive') : undefined]
+      .filter(Boolean)
+      .map((part) => ` · ${part}`)
+      .join('');
     return {
       content: base + item.path,
       description: `${escapeXml(label)} <dim>${escapeXml(kind + where)}</dim>`,
@@ -198,7 +228,11 @@ export function newNoteRecords(
       cards.push(normalizeArtBoardItem(card));
     }
   }
-  const onBoard = cards.filter((card) => card.boardId === DEFAULT_BOARD_ID);
+  const workspaces = storedWorkspaces(stored);
+  const onBoard = cards.filter(
+    (card) =>
+      card.boardId === DEFAULT_BOARD_ID && resolveWorkspaceId(card.workspaceId, workspaces) === DEFAULT_WORKSPACE_ID,
+  );
   const first = onBoard.length > 0 ? Math.min(...onBoard.map((card) => card.gridPosition?.order ?? 0)) : 0;
   const defaults = structuredClone(noteDefaultProperties[ExtensionId.TextNote]);
   // The paper last picked among the notes on the board, as a note made there takes it: never an archived one's.
@@ -217,6 +251,7 @@ export function newNoteRecords(
     id,
     modifiedDate: now,
     boardId: DEFAULT_BOARD_ID,
+    workspaceId: DEFAULT_WORKSPACE_ID,
     gridPosition: { ...defaults.gridPosition, order: first - 1 },
     silent: false,
     ...source,

@@ -19,8 +19,8 @@ export const SHEET_AUTO_ROWS = noteDefaultProperties[ExtensionId.Sheet].gridPosi
 
 /** The most sheet lines a card grows to; past them the sheet scrolls inside it. */
 const MAX_SHEET_LINES = 12;
-/** A sheet card's title, column names, buttons and padding, and one line of the sheet, in pixels. */
-const SHEET_CHROME = 150;
+/** A grid card's title, column names and padding, and one line of the grid, in pixels. */
+const SHEET_CHROME = 104;
 const SHEET_LINE = 32;
 /** One board row and the gap after it (board.scss: --c2-masonry--row-height, --c2-masonry--gap). */
 const BOARD_ROW = 20;
@@ -30,7 +30,8 @@ const BOARD_GAP = 16;
 function followsContent(item: ArtBoardItem): boolean {
   return (
     (item.extensionId === ExtensionId.Page && item.gridPosition.rows === PAGE_AUTO_ROWS) ||
-    (item.extensionId === ExtensionId.Sheet && item.gridPosition.rows === SHEET_AUTO_ROWS)
+    ((item.extensionId === ExtensionId.Sheet || item.extensionId === ExtensionId.Table) &&
+      item.gridPosition.rows === SHEET_AUTO_ROWS)
   );
 }
 
@@ -43,7 +44,7 @@ export function cardRows(item: ArtBoardItem, contentSize: () => number): number 
   if (!followsContent(item)) {
     return item.gridPosition.rows;
   }
-  if (item.extensionId === ExtensionId.Sheet) {
+  if (item.extensionId === ExtensionId.Sheet || item.extensionId === ExtensionId.Table) {
     const height = SHEET_CHROME + SHEET_LINE * Math.min(MAX_SHEET_LINES, Math.max(1, contentSize()));
     return Math.max(MIN_CARD_ROWS, Math.ceil((height + BOARD_GAP) / (BOARD_ROW + BOARD_GAP)));
   }

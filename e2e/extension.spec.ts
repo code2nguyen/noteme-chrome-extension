@@ -2,7 +2,17 @@ import { type BrowserContext, chromium, expect, type Page, test as base } from '
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { archivePreview, card, mockPhotoSources, newNote, newPage, notepadSurface, openBoard, shot } from './helpers';
+import {
+  archivePreview,
+  card,
+  mockPhotoSources,
+  newNote,
+  newPage,
+  notepadSurface,
+  openBoard,
+  pageSurface,
+  shot,
+} from './helpers';
 
 // The unpacked Manifest V3 build in Chromium, with the real chrome.storage.local and chrome.storage.sync.
 const test = base.extend<{ context: BrowserContext; newTab: () => Promise<Page> }>({
@@ -172,6 +182,108 @@ test('the extension replaces the new tab page', async ({ newTab }) => {
   // Chrome's extension-page stylesheet shrinks body text to 75%; the app sets it back.
   expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('16px');
   await shot(page, '10-extension-new-tab');
+});
+
+test('a Notepad selection spanning the whole editor remains valid on a key press', async ({ newTab }) => {
+  const page = await newTab();
+  const warnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('TextSelection endpoint not pointing into a node with inline content')) {
+      warnings.push(message.text());
+    }
+  });
+  await openBoard(page);
+  const note = await newNote(page);
+  await page.keyboard.type('First line');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Second line');
+  const surface = notepadSurface(note);
+  // Chrome can represent a selection of the whole editor as offsets on the editor element itself.
+  await surface.evaluate((element) => {
+    document.getSelection()!.setBaseAndExtent(element, 0, element, element.childNodes.length);
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, composed: true }));
+  });
+  await page.keyboard.press('ArrowRight');
+  await expect(surface).toContainText('Second line');
+  expect(warnings).toEqual([]);
+});
+
+test('resizing a table inside a Paper note keeps its dimensions after reloading the extension', async ({ newTab }) => {
+  const page = await newTab();
+  await openBoard(page);
+  await newPage(page);
+  await page.keyboard.type('Table widths');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  const sheet = page.locator('c2-page-editor c2-spreadsheet');
+  await expect(sheet.locator('.label-editor')).toBeFocused();
+  await page.keyboard.type('Item');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Cost');
+  await page.keyboard.press('Enter');
+  const column = sheet.locator('.column-header').first();
+  await expect(column).toContainText('Item');
+  const before = Math.round((await column.boundingBox())!.width);
+  const handle = (await column.locator('[part="resizer"]').boundingBox())!;
+  const x = handle.x + handle.width / 2;
+  const y = handle.y + handle.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 80, y, { steps: 6 });
+  await page.mouse.up();
+  const resized = before + 80;
+  await expect.poll(async () => Math.round((await column.boundingBox())!.width)).toBe(resized);
+  const id = page.url().match(/#\/page\/([\w-]+)/)![1];
+  await expect
+    .poll(async () => (await stored(page, 'local', `ITEM_DATA__${id}`))?.data)
+    .toContain(`widths=${resized},0,0`);
+  await page.reload();
+  await expect(column).toContainText('Item');
+  await expect.poll(async () => Math.round((await column.boundingBox())!.width)).toBe(resized);
+});
+
+test('Paper stores Markdown tables and explicit sheets as different blocks in Chrome', async ({ newTab }) => {
+  const page = await newTab();
+  await openBoard(page);
+  await newPage(page);
+  await page.keyboard.type('Tables and sheets');
+  await page.keyboard.press('Enter');
+  await pageSurface(page).evaluate((element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', '| Product | Code |\n| --- | --- |\n| Pen | 001 |');
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  const grids = page.locator('c2-page-editor c2-spreadsheet');
+  const table = grids.first();
+  await expect(table.locator('.column-header').first()).toHaveText('Product');
+  await expect(table.locator('.column-letter, .row-header')).toHaveCount(0);
+  await expect(table.locator('#cell-B1')).toHaveText('001');
+
+  await pageSurface(page).locator('p').last().click();
+  await page.keyboard.type('/sheet');
+  await page.keyboard.press('Enter');
+  const sheet = grids.nth(1);
+  await expect(sheet.locator('.label-editor')).toBeFocused();
+  await page.keyboard.type('Quantity');
+  await page.keyboard.press('Enter');
+  await sheet.locator('#cell-A1').click();
+  await page.keyboard.type('3');
+  await page.keyboard.press('Enter');
+  await sheet.locator('#cell-B1').click();
+  await page.keyboard.type('=A1*2');
+  await page.keyboard.press('Enter');
+  await expect(sheet.locator('#cell-B1')).toHaveText('6');
+  const id = page.url().match(/#\/page\/([\w-]+)/)![1];
+  await expect
+    .poll(async () => (await stored(page, 'local', `ITEM_DATA__${id}`))?.data)
+    .toContain('<!-- table: sheet -->');
+  await page.reload();
+  await expect(table.locator('.column-letter, .row-header')).toHaveCount(0);
+  await expect(table.locator('#cell-B1')).toHaveText('001');
+  await expect(sheet.locator('.column-letter')).toHaveCount(3);
+  await expect(sheet.locator('#cell-B1')).toHaveText('6');
+  await shot(page, 'page-table-and-sheet');
 });
 
 test('2.x text notes open migrated, and are only rewritten when edited', async ({ newTab }) => {
@@ -879,4 +991,97 @@ test("a page's tags are written in its bar, and the board shows them", async ({ 
   await expect(page.locator('#tags-picker c2-chip')).toHaveCount(3);
   await page.locator('#tags-picker c2-chip', { hasText: 'travel' }).click();
   await expect(page.locator('c2-masonry-item')).toHaveCount(1);
+});
+
+test('a Table note syncs its named columns and cells to the Chrome profile and other tabs', async ({ newTab }) => {
+  const first = await newTab();
+  const second = await newTab();
+  await openBoard(second);
+  await first.bringToFront();
+  await openBoard(first);
+  await first.keyboard.press('b');
+  const table = first.locator('ntm-table-card');
+  const title = table.getByRole('textbox', { name: 'Table title' });
+  await title.fill('Shared inventory');
+  await title.press('Enter');
+  const grid = table.locator('c2-table');
+  await grid.locator('c2-inline-edit').first().click();
+  const name = grid.locator('c2-inline-edit').first().getByRole('textbox');
+  await name.fill('Item');
+  await name.press('Enter');
+  await grid.getByRole('gridcell').first().dblclick();
+  const editor = grid.getByRole('gridcell').first().getByRole('textbox');
+  await expect(editor).toBeFocused();
+  await first.keyboard.type('Shared books');
+  await editor.press('Enter');
+  await expect(grid.getByRole('gridcell').first()).toHaveText('Shared books');
+  const id = await table.evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  await expect
+    .poll(() => stored(first, 'sync', `ART_BOARD_ITEM__${id}`), { timeout: 15_000 })
+    .toMatchObject({
+      extensionId: 'ntm-table',
+      workspaceId: 'default',
+    });
+  await expect
+    .poll(() => stored(first, 'sync', `ITEM_DATA__${id}`), { timeout: 15_000 })
+    .toMatchObject({
+      dataType: 'table',
+      properties: { title: 'Shared inventory' },
+      data: expect.stringContaining('Shared books'),
+    });
+  await second.bringToFront();
+  const shared = second.locator('ntm-table-card c2-table');
+  await expect(shared.getByRole('columnheader').first()).toContainText('Item');
+  await expect(shared.getByRole('gridcell').first()).toHaveText('Shared books');
+});
+
+test('workspace metadata and note membership sync, and a second open tab sees workspace changes', async ({
+  newTab,
+}) => {
+  const first = await newTab();
+  await openBoard(first);
+  const second = await newTab();
+  await openBoard(second);
+  await first.bringToFront();
+
+  const firstSwitcher = first.locator('.navbar__workspace');
+  await firstSwitcher.getByRole('button', { name: 'Switch or manage workspaces' }).click();
+  await firstSwitcher.locator('c2-menu-item[value="new"]').click();
+  const editor = first.locator('ntm-workspace-editor');
+  await editor.locator('c2-text-field input').fill('Work');
+  await editor.locator('c2-icon-button[value="work"]').click();
+  await editor.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(firstSwitcher.locator('.navbar__workspace-name')).toHaveText('Work');
+  const workspaceId = await first.evaluate(() => new URLSearchParams(location.hash.split('?')[1]).get('workspace'));
+  expect(workspaceId).toBeTruthy();
+  await newNote(first);
+  await first.keyboard.type('Shared project');
+  const noteId = await card(first).evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  await expect
+    .poll(() => stored(first, 'sync', `WORKSPACE__${workspaceId}`), { timeout: 15_000 })
+    .toMatchObject({ name: 'Work', icon: 'work', color: 'blue' });
+  await expect
+    .poll(() => stored(first, 'sync', `ART_BOARD_ITEM__${noteId}`), { timeout: 15_000 })
+    .toMatchObject({ workspaceId });
+
+  await second.bringToFront();
+  const secondSwitcher = second.locator('.navbar__workspace');
+  await secondSwitcher.getByRole('button', { name: 'Switch or manage workspaces' }).click();
+  await secondSwitcher.locator(`c2-menu-item[value="workspace:${workspaceId}"]`).click();
+  await expect(notepadSurface(card(second))).toHaveText('Shared project');
+
+  const original = await stored(first, 'local', `WORKSPACE__${workspaceId}`);
+  await seed(first, 'sync', {
+    [`WORKSPACE__${workspaceId}`]: {
+      ...original,
+      name: 'Projects',
+      color: 'green',
+      modifiedDate: new Date(Date.now() + 1000).toISOString(),
+      sourceId: 'other-device',
+    },
+  });
+  await expect(secondSwitcher.locator('.navbar__workspace-name')).toHaveText('Projects');
+  await expect
+    .poll(() => stored(second, 'local', `WORKSPACE__${workspaceId}`))
+    .toMatchObject({ name: 'Projects', color: 'green' });
 });

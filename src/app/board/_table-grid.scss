@@ -1,0 +1,48 @@
+// A quiet table surface, with optional header tint and alternating row backgrounds.
+@mixin soft-table {
+  --c2-table--background: var(--c2-theme--color-surface-container-low);
+  --c2-table--color: var(--c2-theme--color-on-surface);
+  --c2-table--font-size: calc(13px * var(--ntm-text-scale));
+  --c2-table--border-top: 1px solid var(--ntm-line);
+  --c2-table--border-right: 1px solid var(--ntm-line);
+  --c2-table--border-bottom: 1px solid var(--ntm-line);
+  --c2-table--border-left: 1px solid var(--ntm-line);
+  --c2-table__header--background: var(--c2-table--background);
+  --c2-table__header--color: var(--c2-theme--color-on-surface-variant);
+  --c2-table__header--height: 34px;
+  --c2-table__header--font-size: calc(13px * var(--ntm-text-scale));
+  --c2-table__header--letter-spacing: 0;
+  --c2-table__header--border-bottom: 1px solid var(--ntm-line);
+  --c2-table__header-cell--padding: 0 8px;
+  --c2-table__header-cell__hover--background: var(--c2-theme--color-surface);
+  --c2-table__row--height: 32px;
+  --c2-table__row--border-bottom: 1px solid color-mix(in srgb, var(--ntm-line) 70%, transparent);
+  --c2-table__row__hover--background: var(--c2-theme--color-surface);
+  --c2-table__row__odd--background: color-mix(
+    in srgb,
+    var(--c2-table--background) 95%,
+    var(--c2-theme--color-on-surface)
+  );
+  --c2-table__row__selected--background: var(--c2-theme--color-primary-container);
+  --c2-table__row__selected__hover--background: var(--c2-theme--color-primary-container);
+  --c2-table__row__selected--color: var(--c2-theme--color-on-surface);
+  --c2-table__cell--font-size: calc(13px * var(--ntm-text-scale));
+  --c2-table__cell--color: var(--c2-theme--color-on-surface);
+  --c2-table__cell--padding: 0 12px;
+  --c2-table__cell__focus--outline: var(--c2-theme--focus-ring);
+  --c2-table__cell__dirty--size: 0px;
+  --c2-table__editor--background: var(--c2-theme--color-surface-container-low);
+  --c2-table__editor--color: var(--c2-theme--color-on-surface);
+  --c2-table__editor--font-size: calc(13px * var(--ntm-text-scale));
+  --c2-table__editor--box-shadow: inset 0 0 0 2px var(--ntm-accent);
+  --c2-table__resizer--color: var(--ntm-line);
+  --c2-table__resizer__hover--color: var(--ntm-accent);
+
+  &.ntm-table--tinted-header {
+    --c2-table__header--background: color-mix(
+      in srgb,
+      var(--c2-table--background) 90%,
+      var(--c2-theme--color-on-surface)
+    );
+  }
+}

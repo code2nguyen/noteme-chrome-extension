@@ -1,0 +1,81 @@
+.workspace-dialog {
+  --c2-modal--width: 390px;
+}
+.workspace-form {
+  display: grid;
+  gap: 20px;
+}
+.workspace-form__name {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  c2-form-field {
+    flex: 1;
+    min-width: 0;
+  }
+  c2-text-field {
+    --c2-text-field--width: 100%;
+  }
+}
+.workspace-form__preview {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--workspace-color) 17%, var(--c2-theme--color-surface));
+  --workspace-icon-size: 22px;
+}
+.workspace-form__choices {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.workspace-form__label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: calc(13px * var(--ntm-text-scale));
+  font-weight: 600;
+  span:last-child {
+    color: var(--ntm-muted);
+    font-weight: 400;
+  }
+}
+.workspace-form__picker {
+  --c2-button-group--gap: 2px;
+  --c2-button-group--border-radius: 8px;
+  --c2-icon-button__state-layer--size: 34px;
+  --c2-icon-button__icon--width: 19px;
+  --c2-icon-button__icon--height: 19px;
+  --c2-icon-button--border-radius: 8px;
+  --c2-icon-button__selected--background-color: var(--c2-theme--color-primary-container);
+  --c2-icon-button__icon__selected--color: var(--ntm-accent);
+}
+.workspace-form__swatch {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--workspace-color);
+}
+c2-icon-button[selected] .workspace-form__swatch {
+  outline: 1px solid var(--workspace-color);
+  outline-offset: 3px;
+}
+.workspace-form__cancel {
+  --c2-button__container--background-color: transparent;
+  --c2-button__container--color: var(--c2-theme--color-on-surface);
+  --c2-button__container__hover--background-color: var(--c2-theme--color-surface-container);
+  --c2-button__container__hover--color: var(--c2-theme--color-on-surface);
+}
+.workspace-form__save {
+  --c2-button__container--border-radius: 999px;
+}
+@media (max-width: 390px) {
+  .workspace-form__picker {
+    --c2-button-group--gap: 0px;
+    --c2-icon-button__state-layer--size: 30px;
+  }
+}

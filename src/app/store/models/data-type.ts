@@ -14,6 +14,8 @@ export enum DataType {
   TODO = 'todo',
   /** A sheet: c2-spreadsheet's columns, inputs and styles as JSON (sheet/sheet-doc.ts); the title is in `properties.title`. */
   SHEET = 'sheet',
+  /** A table note: named columns and keyed rows as JSON. */
+  TABLE = 'table',
   BLOB = 'blob',
   NA = 'NA',
 }

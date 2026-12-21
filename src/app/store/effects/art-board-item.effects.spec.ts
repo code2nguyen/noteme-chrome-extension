@@ -70,6 +70,38 @@ function setUp(records: Record<string, unknown>) {
 const restored = (item: ArtBoardItem): ArtBoardItem => ({ ...item, restoredDate: expect.any(String) });
 
 describe('ArtBoardItemEffects', () => {
+  it('moves a legacy note without changing its layout or board/Archive status, even with a stale card edit', async () => {
+    const original = note('moving', 5, DEFAULT_BOARD_ID);
+    const { actions, effects, records } = setUp({ [artBoardItemKey(original.id)]: original });
+    const moved = firstValueFrom(effects.moveArtBoardItem$);
+    const updated = firstValueFrom(effects.updateArtBoardItem$);
+    actions.next(ArtBoardItemActions.moveArtBoardItem({ artBoardItemId: original.id, workspaceId: 'work' }));
+    actions.next(ArtBoardItemActions.updateArtBoardItem({ artBoardItem: { ...original, colorIndex: 2 } }));
+    await Promise.all([moved, updated]);
+    expect(records[artBoardItemKey(original.id)]).toMatchObject({
+      workspaceId: 'work',
+      boardId: DEFAULT_BOARD_ID,
+      gridPosition: original.gridPosition,
+      colorIndex: 2,
+    });
+  });
+
+  it('retains the workspace when a note is archived and restored', async () => {
+    const original = { ...note('owned', 5, DEFAULT_BOARD_ID), workspaceId: 'work' };
+    const { actions, effects, records } = setUp({
+      [artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID)]: [original.id],
+      [artBoardItemKey(original.id)]: original,
+    });
+    const hidden = firstValueFrom(effects.hideArtBoardItem$);
+    actions.next(ArtBoardItemActions.hideArtBoardItem({ boardId: DEFAULT_BOARD_ID, artBoardItemId: original.id }));
+    await hidden;
+    expect(records[artBoardItemKey(original.id)]).toMatchObject({ workspaceId: 'work', boardId: undefined });
+    const restored = firstValueFrom(effects.showArtBoardItem$);
+    actions.next(ArtBoardItemActions.showArtBoardItem({ boardId: DEFAULT_BOARD_ID, artBoardItemId: original.id }));
+    await restored;
+    expect(records[artBoardItemKey(original.id)]).toMatchObject({ workspaceId: 'work', boardId: DEFAULT_BOARD_ID });
+  });
+
   it('records when a note is archived, and forgets it when the note comes back', async () => {
     const { actions, effects, records } = setUp({
       [artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID)]: ['back'],

@@ -67,7 +67,7 @@ export const settingsFr: Translation<typeof settingsEn> = {
   'settings.sync': 'Synchronisation',
   'settings.sync.switch': 'Synchroniser avec votre profil Chrome',
   'settings.sync.description':
-    'Notes, À faire et réglages vous suivent sur chaque ordinateur où vous vous connectez à Chrome',
+    'Notes, À faire, tableaux et réglages vous suivent sur chaque ordinateur où vous vous connectez à Chrome',
   'settings.sync.status.synced': (when: string) => `Synchronisé ${when}`,
   'settings.sync.status.never': 'Pas encore synchronisé',
   'settings.sync.status.syncing': 'Synchronisation…',

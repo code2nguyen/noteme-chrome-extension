@@ -2,6 +2,7 @@ import { flowText, parseFlow } from '../flow/flow-doc';
 import { ItemData } from '../store/models';
 import { parseTasks, tasksText } from '../todo/todo-doc';
 import { parseSheet, sheetText } from '../sheet/sheet-doc';
+import { parseTable, tableText } from '../table/table-doc';
 import { DataType } from '../store/models/data-type';
 
 export function uuid(): string {
@@ -108,6 +109,10 @@ export function getText(data: unknown, type: string, properties?: ItemData['prop
     const cells = typeof data === 'string' ? sheetText(parseSheet(data)) : '';
     return [properties?.title?.trim(), cells].filter(Boolean).join('\n');
   }
+  if (type === DataType.TABLE) {
+    const cells = typeof data === 'string' ? tableText(parseTable(data)) : '';
+    return [properties?.title?.trim(), cells].filter(Boolean).join('\n');
+  }
   if (type === DataType.PAGE) {
     const body = typeof data === 'string' ? pageMarkdownToText(data) : '';
     return [properties?.title?.trim(), body].filter(Boolean).join('\n');
@@ -134,6 +139,7 @@ export const IndexableItemTypes: string[] = [
   DataType.FLOW,
   DataType.TODO,
   DataType.SHEET,
+  DataType.TABLE,
 ];
 
 export function without<T>(values: T[], value: T): T[] {

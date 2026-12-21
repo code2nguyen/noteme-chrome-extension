@@ -17,6 +17,14 @@ describe('syncsWithChromeProfile', () => {
     expect(syncsWithChromeProfile('ITEM_DATA__t', { dataType: DataType.TODO, empty: true })).toBe(false);
   });
 
+  it('syncs small tables while sheets stay on the device', () => {
+    expect(syncsWithChromeProfile('ART_BOARD_ITEM__t', { extensionId: ExtensionId.Table })).toBe(true);
+    expect(syncsWithChromeProfile('ITEM_DATA__t', { dataType: DataType.TABLE, empty: false })).toBe(true);
+    expect(syncsWithChromeProfile('ITEM_DATA__t', { dataType: DataType.TABLE, empty: true })).toBe(false);
+    expect(syncsWithChromeProfile('ART_BOARD_ITEM__s', { extensionId: ExtensionId.Sheet })).toBe(false);
+    expect(syncsWithChromeProfile('ITEM_DATA__s', { dataType: DataType.SHEET, empty: false })).toBe(false);
+  });
+
   it('keeps pages and flows on the device', () => {
     expect(syncsWithChromeProfile('ART_BOARD_ITEM__f', { extensionId: ExtensionId.Flow })).toBe(false);
     expect(syncsWithChromeProfile('ITEM_DATA__f', { dataType: DataType.FLOW, empty: false })).toBe(false);

@@ -16,16 +16,30 @@ import {
 } from '@angular/core';
 import type { InlineEdit } from '@c2n/components/inline-edit';
 import type { MenuSelectEventDetail } from '@c2n/components/menu';
-import type { Spreadsheet, SpreadsheetColumn } from '@c2n/components/spreadsheet';
+import type {
+  Spreadsheet,
+  SpreadsheetColumn,
+  SpreadsheetColumnRenameEventDetail,
+  SpreadsheetColumnResizeEventDetail,
+} from '@c2n/components/spreadsheet';
 import { filter } from 'rxjs/operators';
 
 import { I18n } from '../i18n/i18n.service';
 import { DataService } from '../services/data.service';
 import { INSTANCE_ID } from '../services/instance-id';
-import { cellText, parseSheet, serializeSheet, SheetDoc, sheetToMarkdown } from '../sheet/sheet-doc';
+import {
+  cellText,
+  parseSheet,
+  serializeSheet,
+  SheetDoc,
+  sheetColumnWidths,
+  sheetMinWidth,
+  sheetToMarkdown,
+} from '../sheet/sheet-doc';
 import { ArtBoardItem } from '../store/models';
 import { DataType } from '../store/models/data-type';
 import { bringIntoView } from './bring-into-view';
+import { WorkspaceMove } from '../workspace/workspace-move';
 
 /** The sheet loads with the first sheet on the board: a board without one has no use for the spreadsheet. */
 let elements: Promise<unknown> | undefined;
@@ -40,14 +54,15 @@ function loadElements(): Promise<unknown> {
   return elements;
 }
 
-/** The sheet's row numbers and borders (sheet-card.scss), and the narrowest a column shares the card's width down to. */
+/** The sheet's row numbers (sheet-card.scss). */
 const ROW_HEADER_WIDTH = 36;
-const BORDERS = 2;
-const MIN_COLUMN_WIDTH = 96;
 
 /** The sheet's columns, one entry each: it holds them as a count until one is named, resized or formatted. */
-const columnsOf = (sheet: Spreadsheet): SpreadsheetColumn[] =>
-  Array.isArray(sheet.columns) ? sheet.columns : Array.from({ length: sheet.columns }, () => ({}));
+function columnsOf(sheet: Spreadsheet): SpreadsheetColumn[] {
+  const columns = Array.isArray(sheet.columns) ? sheet.columns : Array.from({ length: sheet.columns }, () => ({}));
+  const count = Math.max(columns.length, ...sheet.data.map((row) => row.length));
+  return count === columns.length ? columns : Array.from({ length: count }, (_, index) => columns[index] ?? {});
+}
 
 /**
  * A sheet, worked on right on the board: a c2-spreadsheet (with its own right-click menu) whose cells, column names,
@@ -59,10 +74,12 @@ const columnsOf = (sheet: Spreadsheet): SpreadsheetColumn[] =>
   selector: 'ntm-sheet-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  imports: [WorkspaceMove],
   templateUrl: './sheet-card.html',
   styleUrl: './sheet-card.scss',
   host: {
     class: 'sheet',
+    '[class.sheet--formula-bar]': 'formulaBar()',
     '(animationend)': 'onAnimationEnd($event)',
   },
 })
@@ -97,8 +114,14 @@ export class SheetCard {
   readonly formulaBar = signal(false);
   readonly summary = signal(false);
   readonly blinking = signal(false);
-  /** The width of a column the user has not resized: together they fill the card, so a wide card is no wide gap. */
-  readonly cellWidth = signal(128);
+  /** The component uses pixel widths. Keep the saved widths associated with the displayed column objects so
+   * inserting or deleting columns also moves their preferred widths. */
+  private readonly preferredWidths = new WeakMap<SpreadsheetColumn, number | undefined>();
+  private renderedColumns: SpreadsheetColumn[] = [];
+  private fitColumns: boolean | null = null;
+  private savedFitColumns: boolean | undefined;
+  private availableWidth = 0;
+  private columnDrag?: { pointerId: number; index: number; columns: SpreadsheetColumn[]; visibleWidths: number[] };
 
   private readonly itemId = computed(() => this.item().id);
   /** Created a moment ago: once its title is written, its first column's name opens. */
@@ -116,23 +139,55 @@ export class SheetCard {
         .pipe(filter((itemData) => firstBinding || itemData.sourceId !== this.instanceId))
         .subscribe((itemData) => {
           firstBinding = false;
+          this.columnDrag = undefined;
           const doc = parseSheet(itemData.data);
           this.title.set(itemData.properties?.title ?? '');
           this.doc.set(doc);
           this.formulaBar.set(doc.formulaBar);
           this.summary.set(doc.summary);
+          this.fitColumns = doc.fitColumns ?? null;
+          this.savedFitColumns = doc.fitColumns;
+          afterNextRender(
+            async () => {
+              await loadElements();
+              await this.sheet()?.nativeElement.updateComplete;
+              this.fit();
+            },
+            { injector: this.injector },
+          );
         });
       onCleanup(() => subscription.unsubscribe());
     });
 
-    const observer = new ResizeObserver(() => this.fit());
-    afterNextRender(() => {
-      const grid = this.grid()?.nativeElement;
-      if (grid) {
-        observer.observe(grid);
-      }
+    const destroy = inject(DestroyRef);
+    const listeners = new AbortController();
+    const observer = new ResizeObserver(() => {
+      if (this.columnDrag) return;
+      const previous = this.availableWidth;
+      if (this.measureWidth() === previous) return;
+      const compressed = this.fit();
+      // An older sheet's fit preference can be inferred while it is wide. Save it before the narrower card is reloaded.
+      if (previous && compressed && this.savedFitColumns !== true) this.save();
     });
-    inject(DestroyRef).onDestroy(() => observer.disconnect());
+    afterNextRender(async () => {
+      await loadElements();
+      const sheet = this.sheet()?.nativeElement;
+      await sheet?.updateComplete;
+      if (!sheet || destroy.destroyed) return;
+      const { signal } = listeners;
+      sheet.addEventListener('pointerdown', (event) => this.startColumnDrag(event, sheet), { capture: true, signal });
+      sheet.addEventListener('pointermove', (event) => this.followColumnDrag(event, sheet), { signal });
+      sheet.addEventListener('pointerup', (event) => this.finishColumnDrag(event, sheet), { signal });
+      sheet.addEventListener('pointercancel', (event) => this.finishColumnDrag(event, sheet), { signal });
+      observer.observe(this.grid()!.nativeElement);
+      const scroller = sheet.shadowRoot?.querySelector('.scroller');
+      if (scroller) observer.observe(scroller);
+      this.fit();
+    });
+    destroy.onDestroy(() => {
+      listeners.abort();
+      observer.disconnect();
+    });
 
     effect(() => {
       if (this.autofocus()) {
@@ -155,21 +210,121 @@ export class SheetCard {
     }
   }
 
-  /** Share the card's width among the columns the user has not resized. */
-  private fit(): void {
+  private measureWidth(): number {
     const sheet = this.sheet()?.nativeElement;
-    const grid = this.grid()?.nativeElement;
-    if (!sheet || !grid) {
-      return;
+    const viewport = sheet?.shadowRoot?.querySelector<HTMLElement>('.scroller') ?? this.grid()?.nativeElement;
+    return Math.max(0, (viewport?.clientWidth ?? 0) - ROW_HEADER_WIDTH);
+  }
+
+  private preferredColumns(sheet: Spreadsheet): SpreadsheetColumn[] {
+    return columnsOf(sheet).map((column) =>
+      this.preferredWidths.has(column) ? { ...column, width: this.preferredWidths.get(column) } : column,
+    );
+  }
+
+  /** Follow the card's width until the user deliberately widens the sheet. Keep the preferred widths for later. */
+  private fit(): boolean {
+    const sheet = this.sheet()?.nativeElement;
+    const available = this.measureWidth();
+    if (!sheet || !available) return false;
+    this.availableWidth = available;
+    const columns = this.preferredColumns(sheet);
+    const preferred = sheetMinWidth(columns);
+    if (preferred <= available) this.fitColumns = true;
+    else if (this.fitColumns === null) this.fitColumns = false;
+    this.renderWidths(sheet, columns, available, this.fitColumns);
+    return this.fitColumns && preferred > available;
+  }
+
+  private renderWidths(sheet: Spreadsheet, columns: SpreadsheetColumn[], available: number, fit: boolean): void {
+    const widths = sheetColumnWidths(columns, available, fit);
+    const actual = columnsOf(sheet);
+    const rendered = columns.map((column, index) => {
+      const entry = actual[index].width === widths[index] ? actual[index] : { ...column, width: widths[index] };
+      this.preferredWidths.set(entry, column.width);
+      return entry;
+    });
+    this.renderedColumns = rendered;
+    if (
+      !Array.isArray(sheet.columns) ||
+      sheet.columns.length !== rendered.length ||
+      rendered.some((column, index) => column !== actual[index])
+    ) {
+      sheet.columns = rendered;
     }
+  }
+
+  private startColumnDrag(event: PointerEvent, sheet: Spreadsheet): void {
+    if (event.button !== 0) return;
+    const grip = event.composedPath().find((node) => node instanceof HTMLElement && node.part.contains('resizer'));
+    if (!(grip instanceof HTMLElement)) return;
+    const header = grip.closest('[role="columnheader"]');
+    if (!header) return;
+    const headers = Array.from(sheet.shadowRoot?.querySelectorAll('[role="columnheader"]') ?? []);
+    // The first header belongs to the row numbers.
+    const index = headers.indexOf(header) - 1;
+    if (index < 0) return;
+    this.columnDrag = {
+      pointerId: event.pointerId,
+      index,
+      columns: this.preferredColumns(sheet),
+      visibleWidths: columnsOf(sheet).map((column) => column.width ?? 0),
+    };
+  }
+
+  /** Rebalance the spare space after the spreadsheet writes its live drag width. */
+  private followColumnDrag(event: PointerEvent, sheet: Spreadsheet): void {
+    const drag = this.columnDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const width = columnsOf(sheet)[drag.index]?.width;
+    if (width === undefined) return;
+    const columns = drag.columns.map((column, index) => {
+      if (index === drag.index) return { ...column, width };
+      if (this.fitColumns && column.width !== undefined) {
+        return { ...column, width: Math.min(column.width, drag.visibleWidths[index]) };
+      }
+      return column;
+    });
+    this.renderWidths(sheet, columns, this.measureWidth(), false);
+  }
+
+  /** A drag ending at its starting point emits no resize event. Restore the original width preferences. */
+  private finishColumnDrag(event: PointerEvent, sheet: Spreadsheet): void {
+    const drag = this.columnDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    this.columnDrag = undefined;
+    this.renderWidths(sheet, drag.columns, this.measureWidth(), this.fitColumns === true);
+    this.fit();
+  }
+
+  onColumnRename(event: Event): void {
+    const { index } = (event as CustomEvent<SpreadsheetColumnRenameEventDetail>).detail;
+    const column = this.renderedColumns[index];
+    const sheet = this.sheet()?.nativeElement;
+    if (sheet && column && this.preferredWidths.has(column)) {
+      this.preferredWidths.set(columnsOf(sheet)[index], this.preferredWidths.get(column));
+    }
+    this.save();
+  }
+
+  onColumnResize(event: Event): void {
+    const { index, width } = (event as CustomEvent<SpreadsheetColumnResizeEventDetail>).detail;
+    const sheet = this.sheet()?.nativeElement;
+    if (!sheet) return;
+    this.columnDrag = undefined;
     const columns = columnsOf(sheet);
-    const shared = columns.filter((column) => !column.width).length;
-    if (!shared) {
-      return;
+    // A user resize starts from what is visible. Retain the other preferred widths unless they had been compressed.
+    if (this.fitColumns) {
+      columns.forEach((column, other) => {
+        const preferred = this.preferredWidths.get(column);
+        if (other !== index && preferred !== undefined && column.width !== undefined && column.width < preferred) {
+          this.preferredWidths.set(column, column.width);
+        }
+      });
     }
-    const taken = columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
-    const available = grid.clientWidth - ROW_HEADER_WIDTH - BORDERS - taken;
-    this.cellWidth.set(Math.max(MIN_COLUMN_WIDTH, Math.floor(available / shared)));
+    this.preferredWidths.set(columns[index], width);
+    this.fitColumns = sheetMinWidth(this.preferredColumns(sheet)) <= this.measureWidth();
+    this.save();
   }
 
   /** The sheet as it is now: what the spreadsheet holds, since it holds every edit. */
@@ -178,7 +333,7 @@ export class SheetCard {
     if (!sheet) {
       return undefined;
     }
-    const columns = columnsOf(sheet);
+    const columns = this.preferredColumns(sheet);
     return {
       columns,
       data: (sheet.data ?? []).map((row) => (Array.isArray(row) ? row.map(cellText) : [])),
@@ -186,6 +341,7 @@ export class SheetCard {
       styles: sheet.styles ?? {},
       formulaBar: sheet.formulaBar,
       summary: sheet.summary,
+      fitColumns: this.fitColumns ?? undefined,
     };
   }
 
@@ -197,6 +353,8 @@ export class SheetCard {
     }
     // A column added, removed or resized: the others share what is left.
     this.fit();
+    doc.fitColumns = this.fitColumns ?? undefined;
+    this.savedFitColumns = doc.fitColumns;
     // With the title: a new sheet's data is a placeholder until then, and the search reads it by its type.
     this.dataService.updateDataItem({
       id: this.item().id,
@@ -231,31 +389,6 @@ export class SheetCard {
     if (field) {
       field.editing = true;
     }
-  }
-
-  async addRow(): Promise<void> {
-    await loadElements();
-    const sheet = this.sheet()?.nativeElement;
-    if (!sheet) {
-      return;
-    }
-    const row = sheet.rows;
-    sheet.insertRows(row);
-    this.save();
-    sheet.select(`A${row + 1}`);
-    sheet.focus();
-  }
-
-  async addColumn(): Promise<void> {
-    await loadElements();
-    const sheet = this.sheet()?.nativeElement;
-    if (!sheet) {
-      return;
-    }
-    const column = columnsOf(sheet).length;
-    sheet.insertColumns(column);
-    this.save();
-    sheet.renameColumn(column);
   }
 
   onMenu(event: Event): void {

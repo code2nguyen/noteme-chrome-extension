@@ -51,6 +51,8 @@
           {{ t('board.pin') }}
         </c2-menu-item>
       }
+      <!-- c2n-ignore: Angular component on the direct c2-menu-item host. -->
+      <c2-menu-item ntmWorkspaceMove [item]="item()"></c2-menu-item>
       <c2-menu-item value="archive">
         <c2-feather-archive slot="prefix-icon"></c2-feather-archive>
         {{ t('board.toArchive') }}

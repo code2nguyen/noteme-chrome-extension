@@ -20,6 +20,17 @@ export class DevStorageApi implements StorageApi {
     return of(Array.isArray(key) ? key.map((itemKey) => this.read(itemKey)) : this.read(key));
   }
 
+  getByPrefix<T = unknown>(prefix: string): Observable<T[]> {
+    const values: T[] = [];
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(PREFIX + prefix)) {
+        values.push(this.read(key.slice(PREFIX.length)) as T);
+      }
+    }
+    return of(values);
+  }
+
   remove(key: string | string[]): Observable<void> {
     for (const itemKey of Array.isArray(key) ? key : [key]) {
       localStorage.removeItem(PREFIX + itemKey);

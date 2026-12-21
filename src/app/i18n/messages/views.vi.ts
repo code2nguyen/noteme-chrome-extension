@@ -4,6 +4,12 @@ import type { Translation } from './types';
 export const viewsVi: Translation<typeof viewsEn> = {
   'page.actions': 'Thao tác với giấy',
   'page.more': 'Tùy chọn khác',
+  'page.width': 'Độ rộng trang',
+  'page.width.normal': 'Bình thường',
+  'page.width.wide': 'Rộng',
+  'page.contents': 'Mục lục',
+  'page.contents.show': 'Hiện mục lục',
+  'page.contents.hide': 'Ẩn mục lục',
   'page.restore': 'Khôi phục về bảng',
   'page.archive': 'Lưu trữ',
   'page.delete': 'Xóa giấy này',

@@ -13,12 +13,21 @@ export const SYNC_ENABLED = new InjectionToken<boolean>('Sync with the Chrome pr
 });
 
 /** The kinds of note that sync through the Chrome profile, and the data they store. */
-const CHROME_PROFILE_KINDS: ReadonlySet<ExtensionId> = new Set([ExtensionId.TextNote, ExtensionId.TodoList]);
-const CHROME_PROFILE_DATA: ReadonlySet<DataType> = new Set([DataType.MARKDOWN, DataType.DELTA, DataType.TODO]);
+const CHROME_PROFILE_KINDS: ReadonlySet<ExtensionId> = new Set([
+  ExtensionId.TextNote,
+  ExtensionId.TodoList,
+  ExtensionId.Table,
+]);
+const CHROME_PROFILE_DATA: ReadonlySet<DataType> = new Set([
+  DataType.MARKDOWN,
+  DataType.DELTA,
+  DataType.TODO,
+  DataType.TABLE,
+]);
 
 /**
- * What syncs through the Chrome profile (chrome.storage.sync): quick notes and to-do lists. Its quota is small (8 KB an
- * item, about 100 KB in all), which suits short notes and lists; pages and flows stay on the device until Google Drive
+ * What syncs through the Chrome profile (chrome.storage.sync): quick notes, to-do lists and tables. Its quota is small (8 KB an
+ * item, about 100 KB in all), which suits small notes; pages, sheets and flows stay on the device until Google Drive
  * sync is turned on. Index lists (which notes are on the board) and other small records sync as before.
  */
 export function syncsWithChromeProfile(key: string, value: unknown): boolean {

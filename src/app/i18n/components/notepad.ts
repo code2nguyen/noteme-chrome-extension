@@ -3,6 +3,7 @@ import type { TranslatedMessages } from '@c2n/core/localize.js';
 /** c2-notepad's text in French and Vietnamese: the components ship English only. */
 export const fr: TranslatedMessages = {
   padMemo: 'Mémo',
+  memoTitle: 'Titre',
   icon: 'Icône',
   noIcon: 'Sans icône',
   padNotebook: 'Cahier',
@@ -65,6 +66,7 @@ export const fr: TranslatedMessages = {
 
 export const vi: TranslatedMessages = {
   padMemo: 'Ghi chú',
+  memoTitle: 'Tiêu đề',
   icon: 'Biểu tượng',
   noIcon: 'Không có biểu tượng',
   padNotebook: 'Sổ tay',

@@ -163,12 +163,7 @@
   border-radius: 8px;
   background: var(--c2-theme--color-surface-container);
   color: var(--c2-theme--color-on-surface);
-  --c2-feather-icon--size: 14px;
-}
-
-.archive__kind[data-kind='Page'] {
-  background: color-mix(in srgb, #7aa2e8 18%, var(--c2-theme--color-surface));
-  color: color-mix(in srgb, #7aa2e8 75%, var(--c2-theme--color-on-surface));
+  --c2-phosphor-icon--size: var(--ntm-note-type-icon-size);
 }
 
 .archive__kind[data-kind='Flow'] {
@@ -289,9 +284,33 @@
 }
 
 .archive__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
   margin: -6px 0 0;
   color: var(--ntm-muted);
   font-size: calc(13px * var(--ntm-text-scale));
+  line-height: 1.45;
+}
+
+.archive__workspace {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+
+  ntm-workspace-icon {
+    flex: none;
+    --c2-phosphor-icon--size: calc(14px * var(--ntm-text-scale));
+    --c2-feather-icon--size: calc(14px * var(--ntm-text-scale));
+  }
+}
+
+.archive__meta-details {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .archive__paper {

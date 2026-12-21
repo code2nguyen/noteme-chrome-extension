@@ -17,6 +17,8 @@ import { Dictionary } from '@ngrx/entity';
 import type { SelectionChangeEventDetail } from '@c2n/components/list';
 import type { MenuSelectEventDetail } from '@c2n/components/menu';
 
+import { WorkspaceService } from '../workspace/workspace.service';
+import { WorkspaceIcon, workspaceColor } from '../workspace/workspace-icon';
 import { I18n } from '../i18n/i18n.service';
 import { ImageStore } from '../services/image-store';
 import { kindKey } from '../i18n/kinds';
@@ -58,6 +60,7 @@ const NONE_KEYS: Record<'all' | NoteKind, MessageKey> = {
   Flow: 'archive.none.flow',
   List: 'archive.none.list',
   Sheet: 'archive.none.sheet',
+  Table: 'archive.none.table',
 };
 
 /** Below this width the list takes the screen and the preview slides up in a sheet. */
@@ -71,13 +74,15 @@ const NARROW = '(max-width: 760px)';
   selector: 'ntm-archive-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [NgTemplateOutlet, NotePreview],
+  imports: [WorkspaceIcon, NgTemplateOutlet, NotePreview],
   templateUrl: './archive-view.html',
   styleUrl: './archive-view.scss',
 })
 export class ArchiveView {
   private readonly i18n = inject(I18n);
   readonly t = this.i18n.t;
+  readonly workspaces = inject(WorkspaceService);
+  readonly workspaceColor = workspaceColor;
   /** Draws the notes' images (and saves those pasted into an editable one). */
   readonly images = inject(ImageStore);
   readonly kindKey = kindKey;

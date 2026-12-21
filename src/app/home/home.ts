@@ -7,6 +7,7 @@ import {
   effect,
   ElementRef,
   inject,
+  Injector,
   signal,
   untracked,
   viewChild,
@@ -15,12 +16,13 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Store } from '@ngrx/store';
 import type { AutocompleteSelectEventDetail } from '@c2n/components/autocomplete';
-import { combineLatest } from 'rxjs';
 import { map } from 'rxjs/operators';
 
 import { DataService } from '../services/data.service';
 import { FULL_SCREEN, SearchSuggestion, searchShortcut, searchSuggestions } from '../services/search-results';
 import { selectItemDataEntities } from '../store/reducers';
+import type { WorkspaceService } from '../workspace/workspace.service';
+import { workspaceQuery } from '../workspace/workspace';
 
 import { I18n } from '../i18n/i18n.service';
 import { formatDate, formatTime, hasFeature } from '../settings/settings';
@@ -59,6 +61,9 @@ export class Home {
   private readonly topSites = inject(TopSitesService);
   private readonly router = inject(Router);
   private readonly dataService = inject(DataService);
+  private readonly injector = inject(Injector);
+  private readonly workspaces = signal<WorkspaceService | null>(null);
+  private workspaceLoad?: Promise<void>;
   private readonly store = inject(Store);
   readonly now = signal(new Date());
   private readonly searchField = viewChild<ElementRef<HTMLElement>>('searchField');
@@ -113,16 +118,19 @@ export class Home {
   readonly query = signal('');
   private readonly results = toSignal(this.dataService.getSearchResults(), { initialValue: [] });
   /** The results as rows; none while a search is pending, so a quick pick never opens a match of the last query. */
-  readonly suggestions = toSignal(
-    combineLatest([
-      this.dataService.getSearchResults(),
-      this.store.select(selectItemDataEntities),
-      this.dataService.selectArtBoardItemSearchLoading(),
-    ]).pipe(
-      map(([items, data, loading]) => (loading ? [] : searchSuggestions(items, data, this.t, this.i18n.locale()))),
-    ),
-    { initialValue: [] as SearchSuggestion[] },
-  );
+  private readonly resultData = toSignal(this.store.select(selectItemDataEntities), { requireSync: true });
+  private readonly searching = toSignal(this.dataService.selectArtBoardItemSearchLoading(), { initialValue: false });
+  readonly suggestions = computed<SearchSuggestion[]>(() => {
+    if (this.searching()) return [];
+    const workspaces = this.workspaces();
+    return searchSuggestions(this.results(), this.resultData(), this.t, this.i18n.locale(), (item) =>
+      workspaces?.loaded()
+        ? workspaces.name(item.workspaceId)
+        : item.workspaceId
+          ? ''
+          : this.t('board.workspace.default'),
+    );
+  });
   /** The store already searched (fuse.js); the autocomplete shows every result it is given. */
   readonly matchAll = () => true;
   /** The search shortcut as this keyboard writes it; onKey takes both. */
@@ -135,7 +143,17 @@ export class Home {
   });
 
   constructor() {
-    toObservable(computed(() => this.query().trim())).subscribe((query) => this.dataService.searchArtBoardItem(query));
+    toObservable(computed(() => this.query().trim())).subscribe((query) => {
+      if (query && !this.workspaceLoad) {
+        this.workspaceLoad = import('../workspace/workspace.service')
+          .then(({ WorkspaceService }) => this.workspaces.set(this.injector.get(WorkspaceService)))
+          .catch((error: unknown) => {
+            this.workspaceLoad = undefined;
+            console.error(error);
+          });
+      }
+      this.dataService.searchArtBoardItem(query);
+    });
 
     const timer = setInterval(() => this.now.set(new Date()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
@@ -282,17 +300,19 @@ export class Home {
     if (!found) {
       return;
     }
+    const workspace = workspaceQuery(found.workspaceId);
     const route = FULL_SCREEN[found.extensionId];
     if (route) {
-      // An archived one says so before it is read, as when it is opened from the Archive.
-      this.router.navigate([route, id], found.boardId ? {} : { queryParams: { from: 'archive' } });
+      void this.router.navigate([route, id], {
+        queryParams: { workspace: found.boardId ? workspace : null, from: found.boardId ? null : 'archive' },
+      });
       return;
     }
-    // An archived note comes back to the board, first.
     if (!found.boardId) {
-      this.dataService.restoreArtBoardItem(found);
+      void this.router.navigate(['/main-board'], { queryParams: { view: 'archive', note: id } });
+      return;
     }
-    this.router.navigate(['/main-board'], { queryParams: { show: id } });
+    void this.router.navigate(['/main-board'], { queryParams: { show: id, workspace } });
   }
 
   /** On the next frame, once the footer is laid out; a resize crops the photo differently. */
