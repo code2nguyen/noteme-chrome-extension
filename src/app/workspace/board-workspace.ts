@@ -11,20 +11,23 @@ import { WorkspaceService } from './workspace.service';
 export function boardWorkspace(route: ActivatedRouteSnapshot): boolean | UrlTree | Promise<boolean | UrlTree> {
   const workspaces = inject(WorkspaceService);
   const router = inject(Router);
-  // Back or Forward to a board visited before, rather than a link or a typed address: only a visit's history entry has
-  // the router's state.
+  // A board visited before (Back, Forward, a reload, a tab the browser restored), rather than a link or a typed address:
+  // only a visit's history entry has the router's state.
   const state = inject(Location).getState() as { navigationId?: number } | null;
-  const revisited = router.currentNavigation()?.trigger === 'popstate' && !!state?.navigationId;
+  const revisited = !!state?.navigationId && (router.currentNavigation()?.trigger === 'popstate' || !router.navigated);
+  // From one board to another, Back goes through the workspaces visited. From elsewhere, the URL may name a workspace
+  // left since, in this tab or another: it must not take every tab back there.
+  const stale = revisited && !router.url.startsWith('/main-board');
 
   const open = (): boolean | UrlTree => {
     const requested = route.queryParamMap.get('workspace');
     // Visited without a workspace, the board showed My notes: it would have been redirected below otherwise.
-    if (requested || revisited) {
+    if (!stale && (requested || revisited)) {
       workspaces.select(requested ?? DEFAULT_WORKSPACE_ID);
       return true;
     }
     const workspace = workspaceQuery(workspaces.selected());
-    return workspace
+    return workspace !== requested
       ? router.createUrlTree(['/main-board'], { queryParams: { ...route.queryParams, workspace } })
       : true;
   };

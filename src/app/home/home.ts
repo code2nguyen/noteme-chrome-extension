@@ -301,15 +301,18 @@ export class Home {
       return;
     }
     const workspace = workspaceQuery(found.workspaceId);
-    const workspaces = this.workspaces();
-    if (found.boardId && workspaces) {
+    if (found.boardId) {
       // Choosing a note opens its workspace, also on the way back from a page or a flow.
-      workspaces.select(workspaces.resolve(found.workspaceId));
+      void this.workspaceLoad?.then(async () => {
+        const workspaces = this.workspaces();
+        await workspaces?.ready;
+        workspaces?.select(workspaces.resolve(found.workspaceId));
+      });
     }
     const route = FULL_SCREEN[found.extensionId];
     if (route) {
       void this.router.navigate([route, id], {
-        queryParams: { workspace: found.boardId ? workspace : null, from: found.boardId ? null : 'archive' },
+        queryParams: { from: found.boardId ? null : 'archive' },
       });
       return;
     }

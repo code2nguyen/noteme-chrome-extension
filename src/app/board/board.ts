@@ -529,6 +529,7 @@ export class Board {
     inject(ImageCleanup).run();
     this.deviceSync.sync();
     this.handleHomeActions();
+    this.workspaces.selectedElsewhere.pipe(takeUntilDestroyed()).subscribe((id) => this.followWorkspace(id));
     inject(DestroyRef).onDestroy(() => {
       this.boardLoadedSubscription.unsubscribe();
       clearTimeout(this.newMenuTimer);
@@ -673,6 +674,19 @@ export class Board {
     void this.router.navigate([], { queryParams: { workspace: workspaceQuery(workspace) } });
   }
 
+  /** Another tab selected a workspace. In place in the history: Back never undoes what was done in another tab. */
+  private followWorkspace(id: string): void {
+    const workspace = workspaceQuery(id);
+    if (this.requestedWorkspace() === workspace) return;
+    // The Archive is shared by every workspace: what it shows stays.
+    if (this.inNotesView()) this.resetWorkspaceView();
+    void this.router.navigate([], {
+      queryParams: { workspace, tag: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
   private resetWorkspaceView(): void {
     this.query.set('');
     this.focusItemId.set(null);
@@ -716,10 +730,7 @@ export class Board {
     const route = FULL_SCREEN[found.extensionId];
     if (route) {
       void this.router.navigate([route, id], {
-        queryParams: {
-          workspace: workspaceQuery(found.boardId ? workspace : this.workspaceId()),
-          from: found.boardId ? null : 'archive',
-        },
+        queryParams: { from: found.boardId ? null : 'archive' },
       });
       return;
     }
@@ -934,7 +945,7 @@ export class Board {
         .pipe(filter(Boolean), take(1))
         .subscribe(() =>
           this.router.navigate([route, item.id], {
-            queryParams: { new: 1, workspace: workspaceQuery(item.workspaceId) },
+            queryParams: { new: 1 },
           }),
         );
       return;
@@ -995,7 +1006,7 @@ export class Board {
     const route = FULL_SCREEN[item.extensionId];
     if (route) {
       this.router.navigate([route, item.id], {
-        queryParams: { from: 'archive', workspace: workspaceQuery(this.workspaceId()) },
+        queryParams: { from: 'archive' },
       });
     }
   }
@@ -1102,7 +1113,7 @@ export class Board {
   openOlder(item: ArtBoardItem): void {
     const route = FULL_SCREEN[item.extensionId];
     if (route) {
-      this.router.navigate([route, item.id], { queryParams: { workspace: workspaceQuery(this.workspaceId()) } });
+      this.router.navigate([route, item.id]);
     }
   }
 

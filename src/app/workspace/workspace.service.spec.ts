@@ -46,37 +46,26 @@ function memoryStorage() {
 describe('WorkspaceService', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', memoryStorage());
-    vi.stubGlobal('sessionStorage', memoryStorage());
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('remembers the workspace selected, per tab, and falls back to My notes once it is deleted', async () => {
+  it('remembers the workspace selected, for the next tab too, and falls back to My notes once it is deleted', async () => {
     const { service, records } = setup();
     await service.ready;
     const work = await service.save(appearance);
-    const home = await service.save({ ...appearance, name: 'Home' });
     service.select(work.id);
     service.select('missing');
     expect(service.selected()).toBe(work.id);
 
-    // Another tab: it starts on the last choice, and its own choice leaves the first tab's alone, even reloaded.
-    const firstTab = sessionStorage;
-    vi.stubGlobal('sessionStorage', memoryStorage());
-    const second = setup(records).service;
-    await second.ready;
-    expect(second.selected()).toBe(work.id);
-    second.select(home.id);
-    vi.stubGlobal('sessionStorage', firstTab);
-    const reloaded = setup(records).service;
-    await reloaded.ready;
-    expect(reloaded.selected()).toBe(work.id);
-
-    await reloaded.remove(work.id);
-    expect(reloaded.selected()).toBe(DEFAULT_WORKSPACE_ID);
+    const next = setup(records).service;
+    await next.ready;
+    expect(next.selected()).toBe(work.id);
+    await next.remove(work.id);
+    expect(next.selected()).toBe(DEFAULT_WORKSPACE_ID);
   });
 
   it('keeps the selection for the tab when storage throws', async () => {
-    vi.stubGlobal('sessionStorage', undefined);
+    vi.stubGlobal('localStorage', undefined);
     const { service } = setup();
     await service.ready;
     const work = await service.save(appearance);

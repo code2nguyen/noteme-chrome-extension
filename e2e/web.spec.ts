@@ -3659,3 +3659,73 @@ test('the selected workspace stays selected from one view to the next, after a r
   await expect(name).toHaveText('My notes');
   await expect(page).toHaveURL(/#\/main-board$/);
 });
+
+test('every open tab follows the workspace selected in one, and a paper open in one of them stays open', async ({
+  page,
+  context,
+}) => {
+  await page.evaluate(() => {
+    const now = new Date().toISOString();
+    for (const name of ['Work', 'Home']) {
+      const id = name.toLowerCase();
+      const record = { id, name, icon: 'work', color: 'blue', createdDate: now, modifiedDate: now };
+      localStorage.setItem(`noteme-dev:WORKSPACE__${id}`, JSON.stringify(record));
+    }
+  });
+  await page.reload();
+  await openBoard(page);
+  const nameIn = (tab: Page) => tab.locator('.navbar__workspace-name');
+  const switcher = page.locator('.navbar__workspace');
+  const openMenu = () => switcher.getByRole('button', { name: 'Switch or manage workspaces' }).click();
+  const select = async (id: string) => {
+    await openMenu();
+    await switcher.locator(`c2-menu-item[value="workspace:${id}"]`).click();
+  };
+  const board = await context.newPage();
+  await board.goto('/#/main-board');
+  const archive = await context.newPage();
+  await archive.goto('/#/main-board?view=archive');
+  const paper = await context.newPage();
+  await paper.goto('/#/main-board');
+  await newPage(paper);
+  await paper.keyboard.type('Kept open');
+  await paper.keyboard.press('Enter');
+  await expect(paper.locator('.page-bar__status')).toHaveText(/^Saved/);
+
+  await select('work');
+  for (const tab of [page, board]) await expect(nameIn(tab)).toHaveText('Work');
+  await expect(archive).toHaveURL(/view=archive.*workspace=work/);
+  await expect(paper).toHaveURL(/#\/page\//);
+  // The browser's Back from the paper, too, leads to the workspace selected since, and switches no other tab.
+  await paper.goBack();
+  await expect(nameIn(paper)).toHaveText('Work');
+  await expect(nameIn(page)).toHaveText('Work');
+
+  // A workspace created in one tab opens in the others.
+  await openMenu();
+  await switcher.locator('c2-menu-item[value="new"]').click();
+  await page.locator('ntm-workspace-editor c2-text-field input').fill('Garden');
+  await page.locator('ntm-workspace-editor').getByRole('button', { name: 'Create workspace' }).click();
+  for (const tab of [page, board, paper]) await expect(nameIn(tab)).toHaveText('Garden');
+
+  // A tab that slept through a change comes back with an old workspace in its URL: it follows, the others stay.
+  await page.evaluate(() => localStorage.setItem('noteme-selected-workspace', 'home'));
+  await expect(nameIn(board)).toHaveText('Home');
+  await page.reload();
+  await expect(nameIn(page)).toHaveText('Home');
+  await expect(nameIn(board)).toHaveText('Home');
+
+  // A hidden tab does not redraw for a switch: it follows as it is shown. (Headless Chromium shows every tab.)
+  const setVisibility = (state: string) =>
+    board.evaluate((state) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  await setVisibility('hidden');
+  await select('default');
+  for (const tab of [page, paper]) await expect(nameIn(tab)).toHaveText('My notes');
+  await expect(nameIn(board)).toHaveText('Home');
+  await setVisibility('visible');
+  await expect(nameIn(board)).toHaveText('My notes');
+  await expect(board).toHaveURL(/#\/main-board$/);
+});

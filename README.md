@@ -44,7 +44,7 @@ Each workspace on the board (`main-board`) holds notes as cards, laid out by `c2
 - **Workspaces**: My notes is the default and contains all existing notes after an upgrade. Click the workspace name to
   open its board, or its chevron to switch, create or edit workspaces with a name, icon and color. Move a note from its
   actions menu. Deleting a workspace returns its notes to My notes. The workspace selected stays selected from one view
-  to the next, after a reload and in the next tab opened.
+  to the next and after a reload, and every open tab shows it: switch in one, and the others follow.
 - Arrange the board: move cards by their handle, resize them by their edges, pin one so it stays in place.
 - Notes you have not edited lately move to **Older notes**, filtered by kind; pin one to bring it back to the board.
 - **Archive** is shared by every workspace. It keeps notes with their workspace membership, so restoring one puts it
