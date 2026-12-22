@@ -20,8 +20,11 @@
     box-shadow: var(--ntm-shadow);
   }
 
-  // The link is the title; its ring goes round the card it opens.
-  &:has(.page-card__header:focus-visible) {
+  // The link is the title; its ring goes round the card it opens. So does the text's, which takes the focus to be
+  // scrolled by the keyboard and draws none.
+  &:has(.page-card__header:focus-visible),
+  &:has(.page-card__body:focus-visible),
+  &:has(.page-card__text:focus-within) {
     outline: 2px solid var(--ntm-accent);
     outline-offset: 2px;
   }
@@ -73,12 +76,7 @@
     linear-gradient(#000, transparent) bottom / 100% 32px no-repeat;
   animation: page-card-more linear;
   animation-timeline: scroll(self);
-
-  // Scrolled by the keyboard, it takes the focus.
-  &:focus-visible {
-    outline: 2px solid var(--ntm-accent);
-    outline-offset: 2px;
-  }
+  outline: none;
 }
 
 // The page at a card's size: its own proportions, smaller, without the gutter of the editor's + button.

@@ -15,7 +15,7 @@
           [routerLink]="route(note)"
           [queryParams]="query(note)"
           (click)="open(note)"
-          [attr.aria-label]="slide.title === null ? null : label(note, slide.title)"
+          [attr.aria-label]="label(note, slide.title)"
         >
           <span class="note__paper" [attr.data-paper]="note.paper">
             <!-- A slide not reached yet is only its paper. -->

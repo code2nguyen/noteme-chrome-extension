@@ -38,6 +38,10 @@ export class WorkspaceService {
   private readonly selectedId = signal(readSelected());
   /** The workspace every tab's board shows, and opens on when its link names none. */
   readonly selected = computed(() => this.resolve(this.selectedId()));
+  /** Whether one was ever selected on this device. */
+  readonly chosen = computed(() => this.selectedId() !== null);
+  /** The router's navigation this tab was at when it last followed another tab: older ones show a workspace left since. */
+  followedAt = 0;
   private readonly selectedElsewhereSubject = new Subject<string>();
   /** Another tab selected this workspace: the board shown here follows. */
   readonly selectedElsewhere = this.selectedElsewhereSubject.asObservable();
@@ -108,6 +112,7 @@ export class WorkspaceService {
       if (readSelected() !== stored) return;
     }
     this.selectedId.set(stored);
+    this.followedAt = (history.state as { navigationId?: number } | null)?.navigationId ?? 0;
     this.selectedElsewhereSubject.next(this.selected());
   }
 

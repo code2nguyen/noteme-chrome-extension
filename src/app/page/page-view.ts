@@ -41,6 +41,7 @@ import { INSTANCE_ID } from '../services/instance-id';
 import { pageMarkdownToText } from '../services/utils';
 import { TagsField } from '../tags/tags-field';
 import { cleanTags } from '../tags/tags';
+import { selectWorkspaceOf } from '../workspace/select-workspace';
 import { WorkspaceMove } from '../workspace/workspace-move';
 import { ArtBoardItem, ItemData } from '../store/models';
 import { DataType } from '../store/models/data-type';
@@ -319,6 +320,8 @@ export class PageView {
     }
     if (value === 'restore') {
       this.dataService.restoreArtBoardItem(item);
+      // Back on the board of its workspace, where the way back now leads.
+      void selectWorkspaceOf(item, this.injector);
       return;
     }
     if (value !== 'delete' && value !== 'archive') {

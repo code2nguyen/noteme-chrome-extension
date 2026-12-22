@@ -3838,6 +3838,8 @@ test('Home shows notes of every kind, draws only the slides near the one shown, 
   await expect(slides.nth(4).locator('.note__title')).toHaveText('Untitled flow');
   await expect(slides.nth(4).locator('.note__box')).toHaveText(['Pack', 'Leave']);
   await expect(slides.locator('.note__title')).toHaveCount(8);
+  // A slide not drawn yet has a name of its own, which the carousel leaves alone.
+  await expect(slides.nth(20)).toHaveAttribute('aria-label', 'Note, open in Notes');
   for (const tag of ['c2-page-editor', 'c2-todo-list', 'c2-spreadsheet', 'c2-table', 'c2-flow', 'c2-notepad']) {
     expect(await page.evaluate((name) => !!customElements.get(name), tag), `${tag} on Home`).toBe(false);
   }
@@ -3893,4 +3895,96 @@ test('Home with its notes switched off loads neither the carousel nor any note',
   const on = await visit('auto');
   expect(on.notes.length).toBeGreaterThan(0);
   expect(on.scripts.length).toBeGreaterThan(off.scripts.length);
+});
+
+test('a workspace left since, deleted or named by a link never leaves the board on the wrong one', async ({
+  page,
+  context,
+}) => {
+  await page.evaluate(() => {
+    const now = new Date().toISOString();
+    const set = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+    for (const name of ['Work', 'Home']) {
+      const id = name.toLowerCase();
+      set(`WORKSPACE__${id}`, { id, name, icon: 'work', color: 'blue', createdDate: now, modifiedDate: now });
+    }
+    set('_ART_BOARD_ITEM__IDS', ['paper', 'kept']);
+    set('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard', ['paper']);
+    for (const id of ['paper', 'kept']) {
+      set(`ART_BOARD_ITEM__${id}`, {
+        id,
+        extensionId: 'ntm-page',
+        ...(id === 'paper' ? { boardId: 'defaultArtBoard' } : {}),
+        workspaceId: 'work',
+        colorIndex: 0,
+        properties: {},
+        gridPosition: { order: 0, rows: 10, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
+        modifiedDate: now,
+      });
+      set(`ITEM_DATA__${id}`, {
+        id,
+        data: 'Some text',
+        dataType: 'page',
+        empty: false,
+        properties: { title: id, tags: ['trip'] },
+        createdDate: now,
+        modifiedDate: now,
+      });
+    }
+  });
+  const nameIn = (tab: Page) => tab.locator('.navbar__workspace-name');
+  const name = nameIn(page);
+  const visit = async (hash: string) => {
+    await page.goto('about:blank');
+    await page.goto(`/#${hash}`);
+  };
+
+  // Nothing selected yet, as after an update: a tab reloaded keeps the workspace of its URL.
+  await visit('/main-board?workspace=work');
+  await expect(name).toHaveText('Work');
+  await page.evaluate(() => localStorage.removeItem('noteme-selected-workspace'));
+  await page.reload();
+  await expect(name).toHaveText('Work');
+
+  // A deleted workspace: the one selected stays, in the URL too.
+  await visit('/main-board?workspace=gone');
+  await expect(page).toHaveURL(/workspace=work/);
+  await expect(name).toHaveText('Work');
+
+  // Tab reaches a paper's text to scroll it, and the card shows it.
+  const card = page.locator('ntm-page-card .page-card');
+  await expect(card.getByText('Some text')).toBeVisible();
+  await card.locator('.page-card__header').focus();
+  await page.keyboard.press('Tab');
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.page-card__body'))).toBe(true);
+  await expect(card).toHaveCSS('outline-style', 'solid');
+
+  // Followed from another tab, Back skips the workspace left, and its tag, and switches no other tab.
+  await page.evaluate(() => (location.hash = '#/main-board?workspace=work&tag=trip'));
+  await expect(page).toHaveURL(/tag=trip/);
+  await page.evaluate(() => (location.hash = '#/main-board?workspace=work&view=archive'));
+  await expect(page).toHaveURL(/view=archive/);
+  const other = await context.newPage();
+  await other.goto('/#/main-board?workspace=home');
+  await expect(nameIn(other)).toHaveText('Home');
+  await expect(page).toHaveURL(/workspace=home/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/main-board\?workspace=home$/);
+  await expect(name).toHaveText('Home');
+  await expect(nameIn(other)).toHaveText('Home');
+  await other.close();
+
+  // A paper opened by the address bar search, then one restored from the Archive: back to their workspace.
+  await visit('/page/paper?workspace=work');
+  await expect(page).toHaveURL(/#\/page\/paper$/);
+  await page.locator('.page-bar__back').click();
+  await expect(name).toHaveText('Work');
+  await visit('/main-board?workspace=home');
+  await expect(name).toHaveText('Home');
+  await visit('/page/kept?from=archive');
+  await page.getByRole('button', { name: 'Paper actions' }).click();
+  await page.locator('ntm-page-view c2-menu-item[value="restore"]').click();
+  await page.keyboard.press('Escape');
+  await page.locator('.page-bar__back').click();
+  await expect(name).toHaveText('Work');
 });

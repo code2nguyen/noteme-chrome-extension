@@ -1,5 +1,5 @@
 import { inject, Injector, runInInjectionContext } from '@angular/core';
-import { CanActivateFn, Router, Routes } from '@angular/router';
+import { CanActivateFn, Route, Router, Routes } from '@angular/router';
 import { hasFeature } from './settings/settings';
 import { SettingsService } from './settings/settings.service';
 
@@ -31,6 +31,21 @@ const boardWorkspace: CanActivateFn = (route) => {
   });
 };
 
+/** Only the address bar search names the workspace of a page or a flow. */
+const linkedWorkspace: CanActivateFn = (route, state) => {
+  if (!route.queryParamMap.has('workspace')) {
+    return true;
+  }
+  const injector = inject(Injector);
+  return import('./workspace/board-workspace').then((guard) =>
+    runInInjectionContext(injector, () => guard.linkedWorkspace(route, state)),
+  );
+};
+const fullScreen = {
+  canActivate: [linkedWorkspace],
+  runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+} satisfies Partial<Route>;
+
 export const routes: Routes = [
   { path: '', loadComponent: () => import('./home/home').then((m) => m.Home), pathMatch: 'full' },
   {
@@ -40,13 +55,13 @@ export const routes: Routes = [
     runGuardsAndResolvers: 'paramsOrQueryParamsChange',
     loadComponent: () => import('./board/board').then((m) => m.Board),
   },
-  { path: 'page/:id', loadComponent: () => import('./page/page-view').then((m) => m.PageView) },
+  { path: 'page/:id', ...fullScreen, loadComponent: () => import('./page/page-view').then((m) => m.PageView) },
   {
     path: 'plan',
     canMatch: [planOn],
     loadComponent: () => import('./plan/plan-view').then((m) => m.PlanViewComponent),
   },
-  { path: 'flow/:id', loadComponent: () => import('./flow/flow-view').then((m) => m.FlowView) },
+  { path: 'flow/:id', ...fullScreen, loadComponent: () => import('./flow/flow-view').then((m) => m.FlowView) },
   // 3.0 opened on #/welcome; a bookmark or a restored tab still lands on Home.
   { path: '**', redirectTo: '' },
 ];

@@ -111,9 +111,13 @@ export class NotesCarousel {
     this.reached.update((reached) => Math.max(reached, index));
   }
 
-  /** The kind is said with the title, but for a quick note: its icon is not read. */
-  label(note: HomeNote, title: string): string {
-    return this.t('home.notes.open', note.kind === 'Note' ? title : `${this.t(kindKey(note.kind))} ${title}`);
+  /**
+   * The kind is said with the title, but for a quick note: its icon is not read. A slide not drawn yet says its kind
+   * alone; without a name of its own, c2-carousel would number it, and again over the title given later.
+   */
+  label(note: HomeNote, title: string | null): string {
+    const kind = this.t(kindKey(note.kind));
+    return this.t('home.notes.open', title === null ? kind : note.kind === 'Note' ? title : `${kind} ${title}`);
   }
 
   route(note: HomeNote): string[] {
