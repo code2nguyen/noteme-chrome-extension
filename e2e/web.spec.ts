@@ -3988,3 +3988,55 @@ test('a workspace left since, deleted or named by a link never leaves the board 
   await page.locator('.page-bar__back').click();
   await expect(name).toHaveText('Work');
 });
+
+test('the board draws the papers on screen, and the others as they are scrolled to', async ({ page }) => {
+  await page.evaluate(() => {
+    const put = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+    const now = new Date().toISOString();
+    const ids = Array.from({ length: 24 }, (_, index) => `paper${index}`);
+    put('_ART_BOARD_ITEM__IDS', ids);
+    put('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard', ids);
+    ids.forEach((id, order) => {
+      put(`ART_BOARD_ITEM__${id}`, {
+        id,
+        boardId: 'defaultArtBoard',
+        extensionId: 'ntm-page',
+        colorIndex: 0,
+        properties: {},
+        starred: true,
+        starredDate: now,
+        gridPosition: { order, rows: 0, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
+        modifiedDate: now,
+      });
+      put(`ITEM_DATA__${id}`, {
+        id,
+        data: Array.from({ length: 20 }, (_, index) => `Line ${index}`).join('\n\n'),
+        dataType: 'page',
+        empty: false,
+        properties: { title: `Paper ${order}` },
+        createdDate: now,
+        modifiedDate: now,
+      });
+    });
+  });
+  await page.reload();
+  await openBoard(page);
+  const cards = page.locator('ntm-page-card');
+  const drawn = page.locator('ntm-page-card c2-page-editor');
+  await expect(cards).toHaveCount(24);
+  const last = page.locator('c2-masonry-item[item-id="paper23"]');
+  await expect(page.locator('c2-masonry-item[item-id="paper0"] .ProseMirror')).toContainText('Line 0');
+  await page.waitForTimeout(500);
+  const first = await drawn.count();
+  expect(first).toBeGreaterThan(0);
+  expect(first).toBeLessThan(24);
+  await expect(last.locator('c2-page-editor')).toHaveCount(0);
+
+  const height = (await last.boundingBox())!.height;
+  await last.scrollIntoViewIfNeeded();
+  await expect(last.locator('.ProseMirror')).toContainText('Line 0');
+  // Drawing it moves nothing on the board.
+  expect((await last.boundingBox())!.height).toBe(height);
+  // Scrolled away, the first ones stay drawn.
+  await expect(page.locator('c2-masonry-item[item-id="paper0"] c2-page-editor')).toHaveCount(1);
+});

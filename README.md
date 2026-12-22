@@ -27,7 +27,8 @@ Each workspace on the board (`main-board`) holds notes as cards, laid out by `c2
   handle, or with Alt+← and Alt+→.
 - **Page**: a full page (`c2-page-editor`), opened on its own: headings, lists, to-dos, quotes, code blocks, dividers
   and tables with sums, formulas and cell styles; Markdown shortcuts and a `/` menu. Its card on the board shows the
-  whole page as it is laid out, scrolling inside the card; click it to open the page and write.
+  whole page as it is laid out, scrolling inside the card; click it to open the page and write. Only
+  the pages on screen, or close to it, are drawn.
 - **Flow**: boxes and arrows (`c2-flow`): shapes, papers, inks and icons from a box's right-click menu, labelled
   arrows, and add, tidy up and fit from a toolbar. A box can hold **fields** (a name, a type, a primary or foreign key)
   to design a data schema: arrows run between two fields, and each end shows its cardinality (one, zero or one,

@@ -3,9 +3,11 @@ import {
   Component,
   computed,
   CUSTOM_ELEMENTS_SCHEMA,
+  DestroyRef,
   ElementRef,
   inject,
   input,
+  signal,
   viewChild,
 } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -17,12 +19,16 @@ import { DataService } from '../services/data.service';
 import { ImageStore } from '../services/image-store';
 import { ArtBoardItem } from '../store/models';
 
+/** How far outside the window a card already draws its page, so it is there before it is scrolled to. */
+const DRAWN_AROUND = '300px';
+
 /** How far the pointer may move between press and release and still click, in pixels: further, it selects text. */
 const CLICK_DISTANCE = 4;
 
 /**
  * A page on the board, read right on its card: its title, then the whole page as it is laid out, read-only, scrolling
  * inside the card. The title is the link that opens it to write; a click anywhere on its text does the same.
+ * The text is drawn once the card is on screen or close to it, and stays: a board draws no more pages than are seen.
  */
 @Component({
   selector: 'ntm-page-card',
@@ -47,7 +53,7 @@ const CLICK_DISTANCE = 4;
         }}</span>
       </a>
       <div class="page-card__body">
-        @if (text()) {
+        @if (near() && text()) {
           <c2-page-editor
             class="page-card__text"
             readonly
@@ -76,9 +82,23 @@ export class PageCard {
   readonly title = computed(() => this.data()?.properties?.title?.trim() ?? '');
   readonly text = computed(() => this.data()?.data ?? '');
 
+  /** On screen or close to it, or it has been: its size on the board never depends on it. */
+  readonly near = signal(false);
+
   constructor() {
-    // Loaded with the first page shown: a board without one has no use for it.
-    void import('@c2n/components/page-editor');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          this.near.set(true);
+          // Loaded with the first page seen: a board without one has no use for it.
+          void import('@c2n/components/page-editor');
+        }
+      },
+      { rootMargin: DRAWN_AROUND },
+    );
+    observer.observe(inject<ElementRef<HTMLElement>>(ElementRef).nativeElement);
+    inject(DestroyRef).onDestroy(() => observer.disconnect());
   }
 
   private pressed = { x: 0, y: 0 };
