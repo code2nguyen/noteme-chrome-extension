@@ -156,23 +156,108 @@
   transition: font-size 0.35s ease;
 }
 
-.note__text {
-  // As many lines as the paper holds, the last one fading out.
+// The kind's icon at the end of the line, after a list's count of closed tasks.
+.note__kind {
+  display: inline-flex;
+  margin-left: auto;
+  --c2-phosphor-icon--size: 14px;
+}
+
+.note__progress::before {
+  content: '· ';
+}
+
+.note__body {
+  // As much as the paper holds, the last line fading out.
   flex: 1;
   min-height: 0;
   font-size: clamp(13px, 0.75vw, 15px);
   line-height: 1.5;
-  white-space: pre-line;
   overflow: hidden;
   mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em), transparent);
   transition: font-size 0.35s ease;
+}
+
+.note__text {
+  white-space: pre-line;
+}
+
+.note__tasks {
+  display: flex;
+  flex-direction: column;
+}
+
+.note__task {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &::before {
+    content: '';
+    display: inline-block;
+    box-sizing: border-box;
+    width: 0.85em;
+    height: 0.85em;
+    margin-right: 0.55em;
+    vertical-align: -0.08em;
+    border: 1.5px solid color-mix(in srgb, currentColor 55%, transparent);
+    border-radius: 3px;
+  }
+}
+
+.note__task--closed {
+  text-decoration: line-through;
+  opacity: 0.6;
+
+  &::before {
+    background: currentColor;
+  }
+}
+
+.note__grid {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  align-content: start;
+}
+
+.note__cell {
+  min-height: 1.5em;
+  padding: 1px 6px 1px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.note__cell--header {
+  font-weight: 600;
+}
+
+.note__boxes {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.note__box {
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 2px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 7px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .note,
   .note__paper,
   .note__title,
-  .note__text {
+  .note__body {
     transition: none;
   }
 }

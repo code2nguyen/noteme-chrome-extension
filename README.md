@@ -13,7 +13,7 @@ a photo behind it all.
   tab opens at once; "Change now" moves to the next one.
 - Quotes from bundled, public-domain lists in English, French and Vietnamese (proverbs, folk verse and classical
   lines), mostly in the browser's language, ordered so no two days in a row share a theme or an author.
-- Your notes in a carousel under the clock.
+- Your notes in a carousel under the clock, of every kind: notes, pages, to-do lists, sheets, tables and flows.
 
 ### Notes on a board
 

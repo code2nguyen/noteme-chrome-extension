@@ -3729,3 +3729,168 @@ test('every open tab follows the workspace selected in one, and a paper open in 
   await expect(nameIn(board)).toHaveText('My notes');
   await expect(board).toHaveURL(/#\/main-board$/);
 });
+
+test('Home shows notes of every kind, draws only the slides near the one shown, and loads no editor for them', async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const put = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    put('WORKSPACE__work', {
+      id: 'work',
+      name: 'Work',
+      icon: 'work',
+      color: 'blue',
+      createdDate: at(1),
+      modifiedDate: at(1),
+    });
+    const tasks = JSON.stringify([
+      { id: '1', label: 'Passport', done: true },
+      { id: '2', label: 'Tickets' },
+    ]);
+    const sheet = JSON.stringify({
+      columns: [{ label: 'Item' }, { label: 'Price' }],
+      data: [
+        ['Hotel', '120'],
+        ['Total', '=B1'],
+      ],
+      rows: 2,
+    });
+    const table = JSON.stringify({
+      columns: [
+        { id: 'a', label: 'Name' },
+        { id: 'b', label: 'City' },
+      ],
+      rows: [{ id: 'r', a: 'Linh', b: 'Hue' }],
+    });
+    const flow = JSON.stringify({
+      nodes: [
+        { id: '1', label: 'Pack' },
+        { id: '2', label: 'Leave' },
+      ],
+      edges: [{ source: '1', target: '2' }],
+    });
+    const notes: [string, string, string, string, string][] = [
+      ['list', 'ntm-todo-list', 'todo', 'Before the trip', tasks],
+      ['page', 'ntm-page', 'page', 'Trip plan', '## Day one\n\nWalk by the lake'],
+      ['sheet', 'ntm-sheet', 'sheet', 'Budget', sheet],
+      ['table', 'ntm-table', 'table', 'People', table],
+      ['flow', 'ntm-flow', 'flow', '', flow],
+      ...Array.from(
+        { length: 30 },
+        (_, index) =>
+          [`note${index}`, 'ntm-text-note-element', 'markdown', '', `Note ${index}`] as [
+            string,
+            string,
+            string,
+            string,
+            string,
+          ],
+      ),
+    ];
+    put(
+      '_ART_BOARD_ITEM__IDS',
+      notes.map(([id]) => id),
+    );
+    put(
+      '_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard',
+      notes.map(([id]) => id),
+    );
+    notes.forEach(([id, extensionId, dataType, title, data], order) => {
+      put(`ART_BOARD_ITEM__${id}`, {
+        id,
+        extensionId,
+        boardId: 'defaultArtBoard',
+        workspaceId: id === 'page' ? 'work' : undefined,
+        colorIndex: 0,
+        properties: {},
+        gridPosition: { order, rows: 10, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
+        modifiedDate: at(order + 1),
+      });
+      put(`ITEM_DATA__${id}`, {
+        id,
+        data,
+        dataType,
+        empty: false,
+        properties: { title },
+        createdDate: at(order + 1),
+        modifiedDate: at(order + 1),
+      });
+    });
+  });
+  await page.reload();
+  const carousel = page.locator('ntm-notes-carousel c2-carousel');
+  const slides = carousel.locator('.note');
+  const next = carousel.getByRole('button', { name: 'Next note' });
+  await expect(slides).toHaveCount(35);
+  await expect(slides.locator('.note__title')).toHaveText(['Before the trip', 'Trip plan', 'Budget', 'People']);
+  await expect(slides.nth(0).locator('.note__progress')).toHaveText('1/2');
+  await expect(slides.nth(0).locator('.note__task--closed')).toHaveText('Passport');
+  await expect(slides.nth(1).locator('.note__text')).toContainText('Walk by the lake');
+  await expect(slides.nth(2).locator('.note__cell')).toHaveText(['Item', 'Price', 'Hotel', '120', 'Total', 'ƒ']);
+  await expect(slides.nth(3).locator('.note__cell')).toHaveText(['Name', 'City', 'Linh', 'Hue']);
+  await carousel.hover();
+  for (const name of ['list', 'page', 'sheet', 'table', 'flow']) {
+    await page.waitForTimeout(500); // the slide settles
+    await carousel.screenshot({ path: `test-results/screenshots/home-slide-${name}.png` });
+    if (name !== 'flow') await next.click();
+  }
+  await expect(slides.nth(4).locator('.note__title')).toHaveText('Untitled flow');
+  await expect(slides.nth(4).locator('.note__box')).toHaveText(['Pack', 'Leave']);
+  await expect(slides.locator('.note__title')).toHaveCount(8);
+  for (const tag of ['c2-page-editor', 'c2-todo-list', 'c2-spreadsheet', 'c2-table', 'c2-flow', 'c2-notepad']) {
+    expect(await page.evaluate((name) => !!customElements.get(name), tag), `${tag} on Home`).toBe(false);
+  }
+
+  // A page opens full screen, and its way back leads to its workspace; Home then shows it first.
+  await page.reload();
+  await carousel.hover();
+  await next.click();
+  await slides.nth(1).click();
+  await expect(page).toHaveURL(/#\/page\/page$/);
+  await page.locator('.page-bar__back').click();
+  await expect(page.locator('.navbar__workspace-name')).toHaveText('Work');
+  await page.locator('.navbar__logo').click();
+  await expect(slides.first().locator('.note__title')).toHaveText('Trip plan');
+});
+
+test('Home with its notes switched off loads neither the carousel nor any note', async ({ page }) => {
+  await openBoard(page);
+  await newNote(page);
+  await page.keyboard.type('Not read on Home');
+  const stored = () =>
+    page.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('noteme-dev:ITEM_DATA__')));
+  await expect.poll(stored).toBe(true);
+  await page.addInitScript(() => {
+    const read = Storage.prototype.getItem;
+    const reads: string[] = ((window as unknown as { reads: string[] }).reads = []);
+    Storage.prototype.getItem = function (key) {
+      reads.push(key);
+      return read.call(this, key);
+    };
+  });
+  const visit = async (homeNotes: string) => {
+    await page.evaluate((homeNotes) => {
+      localStorage.setItem('noteme-settings', JSON.stringify({ homeNotes }));
+      location.hash = '#/';
+    }, homeNotes);
+    const scripts: string[] = [];
+    const onRequest = (request: { url(): string }) => {
+      if (request.url().endsWith('.js')) scripts.push(request.url());
+    };
+    page.on('request', onRequest);
+    await page.reload();
+    await expect(page.locator('.home__time')).toBeVisible();
+    if (homeNotes !== 'off') await expect(page.locator('ntm-notes-carousel .note__title')).toBeVisible();
+    await page.waitForTimeout(1000); // past the idle moment the carousel would load in
+    page.off('request', onRequest);
+    const reads = await page.evaluate(() => (window as unknown as { reads: string[] }).reads);
+    return { scripts, notes: reads.filter((key) => /ART_BOARD|ITEM_DATA|WORKSPACE/.test(key)) };
+  };
+  const off = await visit('off');
+  expect(off.notes).toEqual([]);
+  expect(await page.evaluate(() => !!customElements.get('c2-carousel'))).toBe(false);
+  const on = await visit('auto');
+  expect(on.notes.length).toBeGreaterThan(0);
+  expect(on.scripts.length).toBeGreaterThan(off.scripts.length);
+});

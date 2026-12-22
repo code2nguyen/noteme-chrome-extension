@@ -64,14 +64,9 @@ describe('homeNotes', () => {
     expect(ids('edited', [...items, note('unread')])).toEqual(['e', 'd', 'c', 'b', 'a']);
   });
 
-  it('reads the first line as the title, the next ones as plain lines, and the paper of a quick note', () => {
-    const [shown] = homeNotes([note('a', { colorIndex: 3 })], data, 'auto');
-    expect(shown).toMatchObject({
-      title: 'a title',
-      lines: ['first', 'second'],
-      paper: 'blue',
-      pinned: false,
-    });
+  it('says the kind, the workspace and the paper of a note', () => {
+    const [shown] = homeNotes([note('a', { colorIndex: 3, workspaceId: 'work' })], data, 'auto');
+    expect(shown).toMatchObject({ kind: 'Note', workspaceId: 'work', paper: 'blue', pinned: false });
   });
 
   it('puts the note last opened from Home first, in every order, while it is among the notes shown', () => {
@@ -83,13 +78,27 @@ describe('homeNotes', () => {
     expect(ids('auto', items, data, 'gone')).toEqual(['b', 'd', 'e', 'c', 'a']);
   });
 
-  it('shows quick notes only: to-do lists, pages and flows stay on the board, pinned or not', () => {
+  it('shows every kind of note in one order, without those that hold nothing', () => {
     const others = [
       note('list', { starred: true, starredDate: day(30) }, ExtensionId.TodoList),
       note('page', {}, ExtensionId.Page),
       note('flow', {}, ExtensionId.Flow),
+      note('sheet', {}, ExtensionId.Sheet),
+      note('table', {}, ExtensionId.Table),
     ];
-    const notes = { ...data, ...Object.fromEntries(others.map((item) => [item.id, written(item.id, 9)])) };
-    expect(ids('auto', [...items, ...others], notes)).toEqual(['b', 'd', 'e', 'c', 'a']);
+    const of = (id: string, edited: number, dataType: DataType, text: string, title?: string) => ({
+      ...written(id, edited, text),
+      dataType,
+      properties: title ? { title } : {},
+    });
+    const notes = {
+      ...data,
+      list: of('list', 9, DataType.TODO, '[{"label":"Milk"}]'),
+      page: of('page', 10, DataType.PAGE, '', 'Only a title'),
+      flow: of('flow', 11, DataType.FLOW, '{"nodes":[],"edges":[]}'),
+      sheet: of('sheet', 12, DataType.SHEET, '{"columns":[{}],"data":[["1"]],"rows":1}'),
+      table: of('table', 13, DataType.TABLE, '{"columns":[{"id":"a","label":""}],"rows":[{"id":"1"}]}'),
+    } as typeof data;
+    expect(ids('auto', [...items, ...others], notes)).toEqual(['list', 'b', 'd', 'sheet', 'page', 'e', 'c', 'a']);
   });
 });
