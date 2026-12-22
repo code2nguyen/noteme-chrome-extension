@@ -13,7 +13,7 @@ a photo behind it all.
   tab opens at once; "Change now" moves to the next one.
 - Quotes from bundled, public-domain lists in English, French and Vietnamese (proverbs, folk verse and classical
   lines), mostly in the browser's language, ordered so no two days in a row share a theme or an author.
-- Your notes in a carousel under the clock.
+- Your notes in a carousel under the clock, of every kind: notes, pages, to-do lists, sheets, tables and flows.
 
 ### Notes on a board
 
@@ -26,7 +26,9 @@ Each workspace on the board (`main-board`) holds notes as cards, laid out by `c2
   Paste or drop an image (a screenshot, a copied picture) into a note or a page; click it to resize it from its
   handle, or with Alt+← and Alt+→.
 - **Page**: a full page (`c2-page-editor`), opened on its own: headings, lists, to-dos, quotes, code blocks, dividers
-  and tables with sums, formulas and cell styles; Markdown shortcuts and a `/` menu.
+  and tables with sums, formulas and cell styles; Markdown shortcuts and a `/` menu. Its card on the board shows the
+  whole page as it is laid out, scrolling inside the card; click it to open the page and write. Only
+  the pages on screen, or close to it, are drawn.
 - **Flow**: boxes and arrows (`c2-flow`): shapes, papers, inks and icons from a box's right-click menu, labelled
   arrows, and add, tidy up and fit from a toolbar. A box can hold **fields** (a name, a type, a primary or foreign key)
   to design a data schema: arrows run between two fields, and each end shows its cardinality (one, zero or one,
@@ -42,7 +44,8 @@ Each workspace on the board (`main-board`) holds notes as cards, laid out by `c2
 
 - **Workspaces**: My notes is the default and contains all existing notes after an upgrade. Click the workspace name to
   open its board, or its chevron to switch, create or edit workspaces with a name, icon and color. Move a note from its
-  actions menu. Deleting a workspace returns its notes to My notes.
+  actions menu. Deleting a workspace returns its notes to My notes. The workspace selected stays selected from one view
+  to the next and after a reload, and every open tab shows it: switch in one, and the others follow.
 - Arrange the board: move cards by their handle, resize them by their edges, pin one so it stays in place.
 - Notes you have not edited lately move to **Older notes**, filtered by kind; pin one to bring it back to the board.
 - **Archive** is shared by every workspace. It keeps notes with their workspace membership, so restoring one puts it

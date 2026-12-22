@@ -6,27 +6,80 @@
       [previousLabel]="t('home.notes.previous')"
       [nextLabel]="t('home.notes.next')"
       [slideLabelTemplate]="t('home.notes.slide')"
+      (slide-change)="onSlideChange($event)"
     >
-      @for (note of notes; track note.id) {
+      @for (slide of notes; track slide.note.id) {
+        @let note = slide.note;
         <a
           class="note"
-          routerLink="/main-board"
-          [queryParams]="{ show: note.id }"
-          (click)="open(note.id)"
-          [attr.aria-label]="t('home.notes.open', note.title)"
+          [routerLink]="route(note)"
+          [queryParams]="query(note)"
+          (click)="open(note)"
+          [attr.aria-label]="label(note, slide.title)"
         >
           <span class="note__paper" [attr.data-paper]="note.paper">
-            <span class="note__head">
-              @if (note.pinned && setting() !== 'edited') {
-                <c2-phosphor-push-pin aria-hidden="true"></c2-phosphor-push-pin>{{ t('home.notes.pinned') }}
-              } @else {
-                <c2-feather-clock aria-hidden="true"></c2-feather-clock>
-                <c2-relative-time min-unit="minute" [date]="note.edited" [locale]="locale()"></c2-relative-time>
+            <!-- A slide not reached yet is only its paper. -->
+            @if (slide.preview; as preview) {
+              <span class="note__head">
+                @if (note.pinned && setting() !== 'edited') {
+                  <c2-phosphor-push-pin aria-hidden="true"></c2-phosphor-push-pin>{{ t('home.notes.pinned') }}
+                } @else {
+                  <c2-feather-clock aria-hidden="true"></c2-feather-clock>
+                  <c2-relative-time min-unit="minute" [date]="note.edited" [locale]="locale()"></c2-relative-time>
+                }
+                @if (preview.total; as total) {
+                  <span class="note__progress">{{ preview.closed }}/{{ total }}</span>
+                }
+                <span class="note__kind" aria-hidden="true">
+                  @switch (note.kind) {
+                    @case ('Page') {
+                      <c2-phosphor-scroll></c2-phosphor-scroll>
+                    }
+                    @case ('Flow') {
+                      <c2-phosphor-share-network></c2-phosphor-share-network>
+                    }
+                    @case ('List') {
+                      <c2-phosphor-check-square></c2-phosphor-check-square>
+                    }
+                    @case ('Sheet') {
+                      <c2-phosphor-dots-nine></c2-phosphor-dots-nine>
+                    }
+                    @case ('Table') {
+                      <c2-phosphor-list-dashes></c2-phosphor-list-dashes>
+                    }
+                  }
+                </span>
+              </span>
+              <span class="note__title">{{ slide.title }}</span>
+              @if (preview.text) {
+                <span class="note__body note__text">{{ preview.text }}</span>
               }
-            </span>
-            <span class="note__title">{{ note.title }}</span>
-            @if (note.text) {
-              <span class="note__text">{{ note.text }}</span>
+              @if (preview.tasks?.length) {
+                <span class="note__body note__tasks">
+                  @for (task of preview.tasks; track $index) {
+                    <span class="note__task" [class.note__task--closed]="task.closed">{{ task.label }}</span>
+                  }
+                </span>
+              }
+              @if (preview.rows; as rows) {
+                <span class="note__body note__grid" [style.--columns]="preview.columns">
+                  @for (label of preview.header; track $index) {
+                    <span class="note__cell note__cell--header">{{ label }}</span>
+                  }
+                  @for (row of rows; track $index) {
+                    @for (cell of row; track $index) {
+                      <span class="note__cell">{{ cell }}</span>
+                    }
+                  }
+                </span>
+              }
+              @if (preview.boxes?.length) {
+                <span class="note__body note__boxes">
+                  @for (box of preview.boxes; track $index) {
+                    <span class="note__box">{{ box }}</span>
+                  }
+                </span>
+              }
             }
           </span>
         </a>

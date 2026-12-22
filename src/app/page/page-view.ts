@@ -41,8 +41,7 @@ import { INSTANCE_ID } from '../services/instance-id';
 import { pageMarkdownToText } from '../services/utils';
 import { TagsField } from '../tags/tags-field';
 import { cleanTags } from '../tags/tags';
-import { WorkspaceService } from '../workspace/workspace.service';
-import { workspaceQuery } from '../workspace/workspace';
+import { selectWorkspaceOf } from '../workspace/select-workspace';
 import { WorkspaceMove } from '../workspace/workspace-move';
 import { ArtBoardItem, ItemData } from '../store/models';
 import { DataType } from '../store/models/data-type';
@@ -72,7 +71,6 @@ export class PageView {
   private readonly dataService = inject(DataService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
-  private readonly workspaces = inject(WorkspaceService);
   private readonly instanceId = inject(INSTANCE_ID);
   private readonly injector = inject(Injector);
   private readonly titleField = viewChild<ElementRef<InlineEdit>>('titleField');
@@ -109,17 +107,8 @@ export class PageView {
   private readonly createdDate = signal<string | undefined>(undefined);
   private item: ArtBoardItem | undefined;
   readonly currentItem = signal<ArtBoardItem | undefined>(undefined);
-  private readonly openedWorkspace = toSignal(this.route.queryParamMap.pipe(map((params) => params.get('workspace'))), {
-    initialValue: null,
-  });
-  readonly boardQuery = computed(() => ({
-    workspace: workspaceQuery(
-      this.workspaces.resolve(
-        this.inArchive() ? this.openedWorkspace() : (this.currentItem()?.workspaceId ?? this.openedWorkspace()),
-      ),
-    ),
-    view: this.inArchive() ? 'archive' : null,
-  }));
+  /** The way back names no workspace: the board opens on the one selected, here or in another tab. */
+  readonly boardQuery = computed(() => ({ view: this.inArchive() ? 'archive' : null }));
   /** The page shown: Angular reuses this view from one page to the next. */
   private shownId: string | undefined;
   /** Whether the shown page's stored title and text are bound: until then the view holds nothing of it. */
@@ -331,6 +320,8 @@ export class PageView {
     }
     if (value === 'restore') {
       this.dataService.restoreArtBoardItem(item);
+      // Back on the board of its workspace, where the way back now leads.
+      void selectWorkspaceOf(item, this.injector);
       return;
     }
     if (value !== 'delete' && value !== 'archive') {
@@ -344,11 +335,7 @@ export class PageView {
     } else {
       this.dataService.removeArtBoardItem(item);
     }
-    this.router.navigate(['/main-board'], {
-      queryParams: {
-        workspace: workspaceQuery(this.workspaces.resolve(this.currentItem()?.workspaceId ?? this.openedWorkspace())),
-      },
-    });
+    this.router.navigate(['/main-board']);
   }
 
   private save(changes: { data?: string; properties?: ItemData['properties'] }): void {

@@ -14,15 +14,17 @@
   border-radius: var(--c2-theme--radius-lg, 8px);
   border: 1px solid var(--ntm-line);
   background: var(--c2-theme--color-surface-container-low);
-  color: inherit;
-  text-decoration: none;
   transition: box-shadow 0.15s ease;
 
   &:hover {
     box-shadow: var(--ntm-shadow);
   }
 
-  &:focus-visible {
+  // The link is the title; its ring goes round the card it opens. So does the text's, which takes the focus to be
+  // scrolled by the keyboard and draws none.
+  &:has(.page-card__header:focus-visible),
+  &:has(.page-card__body:focus-visible),
+  &:has(.page-card__text:focus-within) {
     outline: 2px solid var(--ntm-accent);
     outline-offset: 2px;
   }
@@ -35,6 +37,9 @@
   min-width: 0;
   padding-right: 52px;
   white-space: nowrap;
+  color: inherit;
+  text-decoration: none;
+  outline: none;
 }
 
 .page-card__kind {
@@ -58,11 +63,46 @@
   color: var(--c2-theme--color-on-surface-variant);
 }
 
-.page-card__excerpt {
+.page-card__body {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
-  font-size: calc(14px * var(--ntm-text-scale));
-  line-height: 1.5;
-  color: var(--c2-theme--color-on-surface-variant);
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--c2-theme--color-on-surface-variant) 40%, transparent) transparent;
+  cursor: pointer;
+  // While there is more below, the text fades into the bottom edge. A page that fits has no scroll timeline: no fade.
+  mask:
+    linear-gradient(#000 0 0) top / 100% 100% no-repeat,
+    linear-gradient(#000, transparent) bottom / 100% 32px no-repeat;
+  animation: page-card-more linear;
+  animation-timeline: scroll(self);
+  outline: none;
+}
+
+// The page at a card's size: its own proportions, smaller, without the gutter of the editor's + button.
+.page-card__text {
+  display: block;
+  --c2-page-editor__content--padding: 0;
+  --c2-page-editor__content--min-height: 0;
+  --c2-page-editor__content--font-size: calc(14px * var(--ntm-text-scale));
+  --c2-page-editor__heading1--font-size: calc(19px * var(--ntm-text-scale));
+  --c2-page-editor__heading2--font-size: calc(17px * var(--ntm-text-scale));
+  --c2-page-editor__heading3--font-size: calc(15px * var(--ntm-text-scale));
+  --c2-page-editor__heading--margin-top: 0.7em;
+  --c2-page-editor__block--margin-top: 4px;
+  --c2-page-editor__code-block--font-size: calc(12px * var(--ntm-text-scale));
+}
+
+@keyframes page-card-more {
+  0%,
+  95% {
+    mask-size:
+      100% calc(100% - 32px),
+      100% 32px;
+  }
+  100% {
+    mask-size:
+      100% 100%,
+      100% 32px;
+  }
 }

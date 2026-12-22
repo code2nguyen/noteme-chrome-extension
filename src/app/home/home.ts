@@ -22,6 +22,7 @@ import { DataService } from '../services/data.service';
 import { FULL_SCREEN, SearchSuggestion, searchShortcut, searchSuggestions } from '../services/search-results';
 import { selectItemDataEntities } from '../store/reducers';
 import type { WorkspaceService } from '../workspace/workspace.service';
+import { selectWorkspaceOf } from '../workspace/select-workspace';
 import { workspaceQuery } from '../workspace/workspace';
 
 import { I18n } from '../i18n/i18n.service';
@@ -301,10 +302,14 @@ export class Home {
       return;
     }
     const workspace = workspaceQuery(found.workspaceId);
+    if (found.boardId) {
+      // Choosing a note opens its workspace, also on the way back from a page or a flow.
+      void selectWorkspaceOf(found, this.injector);
+    }
     const route = FULL_SCREEN[found.extensionId];
     if (route) {
       void this.router.navigate([route, id], {
-        queryParams: { workspace: found.boardId ? workspace : null, from: found.boardId ? null : 'archive' },
+        queryParams: { from: found.boardId ? null : 'archive' },
       });
       return;
     }

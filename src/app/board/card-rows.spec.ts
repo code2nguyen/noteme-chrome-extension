@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ExtensionId } from '../extension-id';
 import { noteDefaultProperties } from '../note-config';
 import { ArtBoardItem } from '../store/models';
-import { cardRows, storedRows } from './card-rows';
+import { cardRows, pageLines, storedRows } from './card-rows';
 
 const newItem = (kind: ExtensionId, rows?: number): ArtBoardItem => {
   const defaults = structuredClone(noteDefaultProperties[kind]);
@@ -16,22 +16,32 @@ const newItem = (kind: ExtensionId, rows?: number): ArtBoardItem => {
 };
 
 describe('card rows', () => {
-  it('a new page card is as tall as its excerpt', () => {
+  it('a new page card is as tall as its text, up to fourteen rows', () => {
     const page = newItem(ExtensionId.Page);
     expect(cardRows(page, () => 0)).toBe(3);
-    expect(cardRows(page, () => 100)).toBe(5);
-    expect(cardRows(page, () => 5000)).toBe(6);
+    expect(cardRows(page, () => 8)).toBe(8);
+    expect(cardRows(page, () => 500)).toBe(14);
   });
 
-  it('a page resized to any height keeps it, the tallest excerpt height included', () => {
+  it('counts the lines of a page: wrapped text, and more for headings, table rows, code and images', () => {
+    expect(pageLines('')).toBe(0);
+    expect(pageLines('One line')).toBe(1);
+    expect(pageLines('word '.repeat(20))).toBe(3);
+    expect(pageLines('# Title\n\n- one\n- two')).toBe(4);
+    expect(pageLines('| a | b |\n| --- | --- |\n| 1 | 2 |')).toBe(4);
+    expect(pageLines('```sh\nls\n```')).toBe(3);
+    expect(pageLines('![](noteme-image:x)')).toBeGreaterThanOrEqual(7);
+  });
+
+  it('a page resized to any height keeps it, the tallest it grows to included', () => {
     const page = newItem(ExtensionId.Page);
-    for (const rows of [2, 4, 6, 9]) {
+    for (const rows of [2, 4, 9, 14]) {
       const stored = storedRows(page, rows, () => 0);
       expect(cardRows({ ...page, gridPosition: { ...page.gridPosition, rows: stored } }, () => 0)).toBe(rows);
     }
   });
 
-  it('a page card left at its excerpt height keeps following it', () => {
+  it('a page card left at the height of its text keeps following it', () => {
     const page = newItem(ExtensionId.Page);
     expect(
       storedRows(
@@ -65,7 +75,7 @@ describe('card rows', () => {
     expect(cardRows(newItem(ExtensionId.Table, 11), () => 3)).toBe(11);
   });
 
-  it('reads a page text only for a card that follows its excerpt', () => {
+  it('reads a page text only for a card that follows its text', () => {
     const length = vi.fn(() => 100);
     cardRows(newItem(ExtensionId.Page, 4), length);
     storedRows(newItem(ExtensionId.Page, 4), 5, length);

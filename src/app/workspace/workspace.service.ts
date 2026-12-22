@@ -1,5 +1,5 @@
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Subject } from 'rxjs';
 import { I18n } from '../i18n/i18n.service';
 import { withIdListsLock } from '../services/id-lists-lock';
 import { STORAGE_API } from '../services/storage.api';
@@ -14,6 +14,9 @@ import {
   WorkspaceAppearance,
   WORKSPACE_NAME_LENGTH,
 } from './workspace';
+
+/** The workspace selected last, in localStorage: every tab open at once shows it, and so does the next one opened. */
+const SELECTED_KEY = 'noteme-selected-workspace';
 
 @Injectable({ providedIn: 'root' })
 export class WorkspaceService {
@@ -31,6 +34,17 @@ export class WorkspaceService {
       }),
   );
   readonly ready: Promise<void>;
+  /** As stored: it may name a workspace deleted since. */
+  private readonly selectedId = signal(readSelected());
+  /** The workspace every tab's board shows, and opens on when its link names none. */
+  readonly selected = computed(() => this.resolve(this.selectedId()));
+  /** Whether one was ever selected on this device. */
+  readonly chosen = computed(() => this.selectedId() !== null);
+  /** The router's navigation this tab was at when it last followed another tab: older ones show a workspace left since. */
+  followedAt = 0;
+  private readonly selectedElsewhereSubject = new Subject<string>();
+  /** Another tab selected this workspace: the board shown here follows. */
+  readonly selectedElsewhere = this.selectedElsewhereSubject.asObservable();
 
   constructor() {
     this.ready = this.refresh().catch((error: unknown) => {
@@ -38,6 +52,18 @@ export class WorkspaceService {
       this.loaded.set(true);
     });
     const destroy = inject(DestroyRef);
+    if (typeof window !== 'undefined') {
+      const onSelected = (event: StorageEvent) => {
+        if (event.key === SELECTED_KEY) void this.followSelection();
+      };
+      const onVisible = () => void this.followSelection();
+      window.addEventListener('storage', onSelected);
+      document.addEventListener('visibilitychange', onVisible);
+      destroy.onDestroy(() => {
+        window.removeEventListener('storage', onSelected);
+        document.removeEventListener('visibilitychange', onVisible);
+      });
+    }
     if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
       const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
         if (area === 'local' && Object.keys(changes).some((key) => key.startsWith(WORKSPACE_PREFIX))) {
@@ -59,6 +85,35 @@ export class WorkspaceService {
 
   resolve(id: string | null | undefined): string {
     return resolveWorkspaceId(id, this.workspaces());
+  }
+
+  /** Select a workspace, in every tab. One that is deleted, or not on this device, leaves the choice as it was. */
+  select(id: string): void {
+    if (id === this.selectedId() || this.resolve(id) !== id) return;
+    this.selectedId.set(id);
+    try {
+      localStorage.setItem(SELECTED_KEY, id);
+    } catch {
+      // Not stored: remembered until this tab is closed or reloaded.
+    }
+  }
+
+  /**
+   * Take the selection another tab stored. A hidden tab waits until it is shown: with many tabs open, each would
+   * otherwise redraw its board on every switch, for nobody.
+   */
+  private async followSelection(): Promise<void> {
+    if (document.visibilityState === 'hidden') return;
+    const stored = readSelected();
+    if (!stored || stored === this.selectedId()) return;
+    if (this.resolve(stored) !== stored) {
+      // Just created there: its record may not have reached this tab yet.
+      await this.refresh().catch(console.error);
+      if (readSelected() !== stored) return;
+    }
+    this.selectedId.set(stored);
+    this.followedAt = (history.state as { navigationId?: number } | null)?.navigationId ?? 0;
+    this.selectedElsewhereSubject.next(this.selected());
   }
 
   get(id: string | null | undefined): Workspace {
@@ -125,6 +180,15 @@ export class WorkspaceService {
       }
       return [...byId.values()];
     });
+  }
+}
+
+/** Storage can throw (disabled): the board then opens on My notes. */
+function readSelected(): string | null {
+  try {
+    return localStorage.getItem(SELECTED_KEY);
+  } catch {
+    return null;
   }
 }
 

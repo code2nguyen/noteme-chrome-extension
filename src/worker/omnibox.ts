@@ -76,11 +76,13 @@ function storedWorkspaces(stored: Record<string, unknown>): Workspace[] {
 export function notePath(item: ArtBoardItem): string {
   const route = FULL_SCREEN[item.extensionId];
   const id = encodeURIComponent(item.id);
+  if (route) {
+    // My notes is named too: a full screen note leads back to the workspace it was opened with.
+    const workspace = encodeURIComponent(item.workspaceId || DEFAULT_WORKSPACE_ID);
+    return `#${route}/${id}?${item.boardId ? `workspace=${workspace}` : 'from=archive'}`;
+  }
   const workspace = workspaceQuery(item.workspaceId);
   const scope = workspace ? `workspace=${encodeURIComponent(workspace)}` : '';
-  if (route) {
-    return `#${route}/${id}${item.boardId ? (scope ? '?' + scope : '') : '?from=archive'}`;
-  }
   return item.boardId ? `#/main-board?show=${id}${scope ? '&' + scope : ''}` : `#/main-board?view=archive&note=${id}`;
 }
 

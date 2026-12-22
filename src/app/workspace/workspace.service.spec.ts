@@ -1,7 +1,7 @@
 import '@angular/compiler';
 import { Injector, runInInjectionContext } from '@angular/core';
 import { of } from 'rxjs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18n } from '../i18n/i18n.service';
 import { STORAGE_API, StorageApi } from '../services/storage.api';
 import { WORKSPACE_PREFIX } from '../services/storage-keys';
@@ -35,7 +35,44 @@ function setup(records: Record<string, unknown> = {}) {
   return { service, records, writes };
 }
 
+function memoryStorage() {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+  };
+}
+
 describe('WorkspaceService', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage());
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('remembers the workspace selected, for the next tab too, and falls back to My notes once it is deleted', async () => {
+    const { service, records } = setup();
+    await service.ready;
+    const work = await service.save(appearance);
+    service.select(work.id);
+    service.select('missing');
+    expect(service.selected()).toBe(work.id);
+
+    const next = setup(records).service;
+    await next.ready;
+    expect(next.selected()).toBe(work.id);
+    await next.remove(work.id);
+    expect(next.selected()).toBe(DEFAULT_WORKSPACE_ID);
+  });
+
+  it('keeps the selection for the tab when storage throws', async () => {
+    vi.stubGlobal('localStorage', undefined);
+    const { service } = setup();
+    await service.ready;
+    const work = await service.save(appearance);
+    service.select(work.id);
+    expect(service.selected()).toBe(work.id);
+  });
+
   it('upgrades a profile without a workspace catalog, without writing or rewriting its notes', async () => {
     const notes = {
       ART_BOARD_ITEM__older: { id: 'older', boardId: 'defaultArtBoard' },

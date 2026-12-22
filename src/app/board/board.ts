@@ -31,7 +31,7 @@ import { DataService } from '../services/data.service';
 import { DeviceSyncService } from '../services/device-sync.service';
 import { FULL_SCREEN, SearchSuggestion, searchShortcut, searchSuggestions } from '../services/search-results';
 import { itemTags } from '../services/search-index';
-import { getCurrentDate, pageMarkdownToText, uuid } from '../services/utils';
+import { getCurrentDate, uuid } from '../services/utils';
 import { parseSheet, sheetLines } from '../sheet/sheet-doc';
 import { ArtBoardItemApiActions, ItemDataActions } from '../store/actions';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
@@ -47,7 +47,7 @@ import { SettingsService } from '../settings/settings.service';
 import { ArchiveView } from './archive-view';
 import { NoteCard } from './note-card';
 import { FlowCard } from './flow-card';
-import { cardRows, MIN_CARD_COLUMNS, minCardRows, storedRows } from './card-rows';
+import { cardRows, MIN_CARD_COLUMNS, minCardRows, pageLines, storedRows } from './card-rows';
 import { PageCard } from './page-card';
 import { NotePreview } from './note-preview';
 import { SheetCard } from './sheet-card';
@@ -478,7 +478,7 @@ export class Board {
   }
 
   /**
-   * What a card that follows its content measures (card-rows.ts): a page's text length, a sheet's lines. Bound in the
+   * What a card that follows its content measures (card-rows.ts): a page's or a sheet's lines. Bound in the
    * template, so it runs on every change detection: each note is measured again only once its data changes.
    */
   private contentSize(item: ArtBoardItem): number {
@@ -492,7 +492,7 @@ export class Board {
         ? parseTable(data).rows.length
         : item.extensionId === ExtensionId.Sheet
           ? sheetLines(parseSheet(data))
-          : pageMarkdownToText(data).length;
+          : pageLines(data);
     this.contentSizes.set(item.id, { data, size });
     return size;
   }
@@ -529,6 +529,7 @@ export class Board {
     inject(ImageCleanup).run();
     this.deviceSync.sync();
     this.handleHomeActions();
+    this.workspaces.selectedElsewhere.pipe(takeUntilDestroyed()).subscribe((id) => this.followWorkspace(id));
     inject(DestroyRef).onDestroy(() => {
       this.boardLoadedSubscription.unsubscribe();
       clearTimeout(this.newMenuTimer);
@@ -587,12 +588,13 @@ export class Board {
             const item = this.allBoardItems().find((candidate) => candidate.id === show);
             const workspace = this.workspaces.resolve(item?.workspaceId ?? params.get('workspace'));
             this.reveal(show);
+            this.workspaces.select(workspace);
             await this.router.navigate([], { queryParams: { workspace: workspaceQuery(workspace) }, replaceUrl: true });
             this.highlight(show);
           });
         });
       } else if (params.has('new') || params.has('search') || words) {
-        this.router.navigate([], { queryParams: { workspace: workspaceQuery(this.workspaceId()) }, replaceUrl: true });
+        this.router.navigate([], { queryParams: { workspace: params.get('workspace') }, replaceUrl: true });
       }
     });
   }
@@ -660,6 +662,8 @@ export class Board {
 
   private selectWorkspace(id: string): void {
     const workspace = this.workspaces.resolve(id);
+    // Before leaving: the board's URL does not name My notes, and opens on the workspace selected.
+    this.workspaces.select(workspace);
     if (
       workspace === this.workspaceId() &&
       this.inNotesView() &&
@@ -668,6 +672,19 @@ export class Board {
       return;
     this.resetWorkspaceView();
     void this.router.navigate([], { queryParams: { workspace: workspaceQuery(workspace) } });
+  }
+
+  /** Another tab selected a workspace. In place in the history: Back never undoes what was done in another tab. */
+  private followWorkspace(id: string): void {
+    const workspace = workspaceQuery(id);
+    if (this.requestedWorkspace() === workspace) return;
+    // The Archive is shared by every workspace: what it shows stays.
+    if (this.inNotesView()) this.resetWorkspaceView();
+    void this.router.navigate([], {
+      queryParams: { workspace, tag: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   private resetWorkspaceView(): void {
@@ -707,13 +724,13 @@ export class Board {
       return;
     }
     const workspace = this.workspaces.resolve(found.workspaceId);
+    if (found.boardId) {
+      this.workspaces.select(workspace);
+    }
     const route = FULL_SCREEN[found.extensionId];
     if (route) {
       void this.router.navigate([route, id], {
-        queryParams: {
-          workspace: workspaceQuery(found.boardId ? workspace : this.workspaceId()),
-          from: found.boardId ? null : 'archive',
-        },
+        queryParams: { from: found.boardId ? null : 'archive' },
       });
       return;
     }
@@ -928,7 +945,7 @@ export class Board {
         .pipe(filter(Boolean), take(1))
         .subscribe(() =>
           this.router.navigate([route, item.id], {
-            queryParams: { new: 1, workspace: workspaceQuery(item.workspaceId) },
+            queryParams: { new: 1 },
           }),
         );
       return;
@@ -989,7 +1006,7 @@ export class Board {
     const route = FULL_SCREEN[item.extensionId];
     if (route) {
       this.router.navigate([route, item.id], {
-        queryParams: { from: 'archive', workspace: workspaceQuery(this.workspaceId()) },
+        queryParams: { from: 'archive' },
       });
     }
   }
@@ -1096,7 +1113,7 @@ export class Board {
   openOlder(item: ArtBoardItem): void {
     const route = FULL_SCREEN[item.extensionId];
     if (route) {
-      this.router.navigate([route, item.id], { queryParams: { workspace: workspaceQuery(this.workspaceId()) } });
+      this.router.navigate([route, item.id]);
     }
   }
 
