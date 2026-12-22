@@ -31,7 +31,7 @@ import { DataService } from '../services/data.service';
 import { DeviceSyncService } from '../services/device-sync.service';
 import { FULL_SCREEN, SearchSuggestion, searchShortcut, searchSuggestions } from '../services/search-results';
 import { itemTags } from '../services/search-index';
-import { getCurrentDate, pageMarkdownToText, uuid } from '../services/utils';
+import { getCurrentDate, uuid } from '../services/utils';
 import { parseSheet, sheetLines } from '../sheet/sheet-doc';
 import { ArtBoardItemApiActions, ItemDataActions } from '../store/actions';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
@@ -47,7 +47,7 @@ import { SettingsService } from '../settings/settings.service';
 import { ArchiveView } from './archive-view';
 import { NoteCard } from './note-card';
 import { FlowCard } from './flow-card';
-import { cardRows, MIN_CARD_COLUMNS, minCardRows, storedRows } from './card-rows';
+import { cardRows, MIN_CARD_COLUMNS, minCardRows, pageLines, storedRows } from './card-rows';
 import { PageCard } from './page-card';
 import { NotePreview } from './note-preview';
 import { SheetCard } from './sheet-card';
@@ -478,7 +478,7 @@ export class Board {
   }
 
   /**
-   * What a card that follows its content measures (card-rows.ts): a page's text length, a sheet's lines. Bound in the
+   * What a card that follows its content measures (card-rows.ts): a page's or a sheet's lines. Bound in the
    * template, so it runs on every change detection: each note is measured again only once its data changes.
    */
   private contentSize(item: ArtBoardItem): number {
@@ -492,7 +492,7 @@ export class Board {
         ? parseTable(data).rows.length
         : item.extensionId === ExtensionId.Sheet
           ? sheetLines(parseSheet(data))
-          : pageMarkdownToText(data).length;
+          : pageLines(data);
     this.contentSizes.set(item.id, { data, size });
     return size;
   }

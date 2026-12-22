@@ -218,7 +218,12 @@ test('a page is written full screen, with markdown and code, and shows as a card
   await expect(pageCard.locator('.page-card__kind')).toHaveAttribute('aria-label', 'Paper');
   await expect(pageCard.locator('c2-phosphor-scroll svg')).toBeVisible();
   await expect(pageCard.locator('c2-relative-time')).toHaveCount(0);
-  await expect(pageCard.locator('.page-card__excerpt')).toContainText('Install · Back up the old laptop');
+  // Its card shows the page as it is laid out, read-only.
+  const cardText = pageCard.locator('c2-page-editor .ProseMirror');
+  await expect(cardText.locator('h2')).toHaveText('Install');
+  await expect(cardText).toContainText('Back up the old laptop');
+  await expect(cardText.locator('pre')).toContainText('brew install node git');
+  await expect(cardText).toHaveAttribute('contenteditable', 'false');
   await shot(page, '05-board-with-page');
   await pageCard.click();
   await expect(pageSurface(page)).toContainText('Back up the old laptop');
@@ -371,6 +376,65 @@ test('a page or flow view reused for another one shows that one', async ({ page 
     await page.evaluate((id) => (location.hash = `#/flow/${id}`), flows[title]);
     await expect(flowTitle).toHaveJSProperty('value', title);
   }
+});
+
+test('a long paper is read on its card: it scrolls there, its text can be selected, and a click opens it', async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const put = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+    const now = new Date().toISOString();
+    put('_ART_BOARD_ITEM__IDS', ['long']);
+    put('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard', ['long']);
+    put('ART_BOARD_ITEM__long', {
+      id: 'long',
+      boardId: 'defaultArtBoard',
+      extensionId: 'ntm-page',
+      colorIndex: 0,
+      properties: {},
+      gridPosition: { order: 0, rows: 0, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
+      modifiedDate: now,
+    });
+    const lines = Array.from({ length: 40 }, (_, index) => `Paragraph ${index + 1} of the paper`);
+    put('ITEM_DATA__long', {
+      id: 'long',
+      data: ['## Plan', '- [x] Done already', '| a | b |\n| --- | --- |\n| 1 | 2 |', ...lines].join('\n\n'),
+      dataType: 'page',
+      empty: false,
+      properties: { title: 'Long read' },
+      createdDate: now,
+      modifiedDate: now,
+    });
+  });
+  await page.reload();
+  await openBoard(page);
+  const pageCard = page.locator('ntm-page-card');
+  const body = pageCard.locator('.page-card__body');
+  const text = body.locator('.ProseMirror');
+  await expect(text.locator('h2')).toHaveText('Plan');
+  await expect(text.locator('c2-spreadsheet')).toBeVisible();
+  const last = text.getByText('Paragraph 40 of the paper');
+  await expect(last).not.toBeInViewport();
+  await shot(page, 'paper-card');
+
+  await body.hover();
+  await page.mouse.wheel(0, 5000);
+  await expect(last).toBeInViewport();
+
+  // Selecting a passage is not a click.
+  const box = (await last.boundingBox())!;
+  await page.mouse.move(box.x + 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 90, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator('ntm-board')).toBeVisible();
+  await expect(page).toHaveURL(/#\/main-board$/);
+
+  await last.click();
+  await expect(page).toHaveURL(/#\/page\/long$/);
+  await page.locator('.page-bar__back').click();
+  await pageCard.getByRole('link', { name: 'Long read' }).press('Enter');
+  await expect(page).toHaveURL(/#\/page\/long$/);
 });
 
 test('a new page or flow left immediately is not kept', async ({ page }) => {

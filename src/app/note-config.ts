@@ -76,12 +76,12 @@ export const noteDefaultProperties: Record<ExtensionId, DefaultNoteProperties> =
     colorIndex: 0,
     properties: {},
   },
-  // A page shows as a small card on the board (title and first lines) and opens full screen.
+  // A page is read on its card on the board, and opens full screen to be written in.
   [ExtensionId.Page]: {
     extensionId: ExtensionId.Page,
     gridPosition: {
       order: -1,
-      // As tall as its excerpt until it is resized (board/card-rows.ts): a span no resize gives.
+      // As tall as its text until it is resized (board/card-rows.ts): a span no resize gives.
       rows: 0,
       screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 },
     },
