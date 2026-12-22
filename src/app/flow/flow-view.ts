@@ -53,7 +53,6 @@ import { DataService } from '../services/data.service';
 import { INSTANCE_ID } from '../services/instance-id';
 import { uuid } from '../services/utils';
 import { WorkspaceService } from '../workspace/workspace.service';
-import { workspaceQuery } from '../workspace/workspace';
 import { WorkspaceMove } from '../workspace/workspace-move';
 import { ArtBoardItem, ItemData } from '../store/models';
 import { DataType } from '../store/models/data-type';
@@ -128,11 +127,7 @@ export class FlowView {
     initialValue: null,
   });
   readonly boardQuery = computed(() => ({
-    workspace: workspaceQuery(
-      this.workspaces.resolve(
-        this.inArchive() ? this.openedWorkspace() : (this.currentItem()?.workspaceId ?? this.openedWorkspace()),
-      ),
-    ),
+    workspace: this.workspaces.backQuery(this.openedWorkspace()),
     view: this.inArchive() ? 'archive' : null,
   }));
   /** The flow shown: Angular reuses this view from one flow to the next. */
@@ -392,9 +387,7 @@ export class FlowView {
       this.dataService.removeArtBoardItem(item);
     }
     this.router.navigate(['/main-board'], {
-      queryParams: {
-        workspace: workspaceQuery(this.workspaces.resolve(this.currentItem()?.workspaceId ?? this.openedWorkspace())),
-      },
+      queryParams: { workspace: this.workspaces.backQuery(this.openedWorkspace()) },
     });
   }
 

@@ -13,7 +13,11 @@ import {
   Workspace,
   WorkspaceAppearance,
   WORKSPACE_NAME_LENGTH,
+  workspaceQuery,
 } from './workspace';
+
+/** The workspace selected last: in sessionStorage for this tab, in localStorage for the next tab opened. */
+const SELECTED_KEY = 'noteme-selected-workspace';
 
 @Injectable({ providedIn: 'root' })
 export class WorkspaceService {
@@ -31,6 +35,10 @@ export class WorkspaceService {
       }),
   );
   readonly ready: Promise<void>;
+  /** As stored: it may name a workspace deleted since. */
+  private readonly selectedId = signal(readSelected());
+  /** The workspace the board opens on when its link names none. Another tab's choice does not change this tab's. */
+  readonly selected = computed(() => this.resolve(this.selectedId()));
 
   constructor() {
     this.ready = this.refresh().catch((error: unknown) => {
@@ -59,6 +67,23 @@ export class WorkspaceService {
 
   resolve(id: string | null | undefined): string {
     return resolveWorkspaceId(id, this.workspaces());
+  }
+
+  /** Remember the workspace the board shows. One that is deleted, or not on this device, leaves the choice as it was. */
+  select(id: string): void {
+    if (this.resolve(id) !== id) return;
+    this.selectedId.set(id);
+    try {
+      sessionStorage.setItem(SELECTED_KEY, id);
+      localStorage.setItem(SELECTED_KEY, id);
+    } catch {
+      // Not stored: remembered until this tab is closed or reloaded.
+    }
+  }
+
+  /** The `workspace` of a full-screen note's way back: the one it was opened from, else (`null`) the selected one. */
+  backQuery(openedFrom: string | null): string | null {
+    return openedFrom && workspaceQuery(this.resolve(openedFrom));
   }
 
   get(id: string | null | undefined): Workspace {
@@ -125,6 +150,15 @@ export class WorkspaceService {
       }
       return [...byId.values()];
     });
+  }
+}
+
+/** Storage can throw (disabled): the board then opens on My notes. */
+function readSelected(): string | null {
+  try {
+    return sessionStorage.getItem(SELECTED_KEY) ?? localStorage.getItem(SELECTED_KEY);
+  } catch {
+    return null;
   }
 }
 

@@ -301,6 +301,11 @@ export class Home {
       return;
     }
     const workspace = workspaceQuery(found.workspaceId);
+    const workspaces = this.workspaces();
+    if (found.boardId && workspaces) {
+      // Choosing a note opens its workspace, also on the way back from a page or a flow.
+      workspaces.select(workspaces.resolve(found.workspaceId));
+    }
     const route = FULL_SCREEN[found.extensionId];
     if (route) {
       void this.router.navigate([route, id], {

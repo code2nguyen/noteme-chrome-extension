@@ -3504,3 +3504,94 @@ test('workspaces migrate existing notes, scope tags, navigate search, move notes
   await expect(archiveRows(page)).toHaveCount(1);
   await expect(archiveRows(page)).toContainText('Legacy archived');
 });
+
+test('the selected workspace stays selected from one view to the next, after a reload and in a new tab', async ({
+  page,
+  context,
+}) => {
+  await page.evaluate(() => {
+    const now = new Date().toISOString();
+    const work = { id: 'work', name: 'Work', icon: 'work', color: 'blue', createdDate: now, modifiedDate: now };
+    localStorage.setItem('noteme-dev:WORKSPACE__work', JSON.stringify(work));
+  });
+  await page.reload();
+  await openBoard(page);
+  const name = page.locator('.navbar__workspace-name');
+  const select = async (id: string) => {
+    await page.locator('.navbar__workspace').getByRole('button', { name: 'Switch or manage workspaces' }).click();
+    await page.locator(`.navbar__workspace c2-menu-item[value="workspace:${id}"]`).click();
+  };
+  const goHome = async () => {
+    await page.locator('.navbar__logo').click();
+    await expect(page.locator('ntm-home')).toBeVisible();
+  };
+  await expect(name).toHaveText('My notes');
+  await select('work');
+  await expect(name).toHaveText('Work');
+
+  // Back and Forward still go through the workspaces visited.
+  await page.goBack();
+  await expect(name).toHaveText('My notes');
+  await page.goForward();
+  await expect(name).toHaveText('Work');
+
+  // Home and back, by its link, by "+ Note" and by the browser.
+  await goHome();
+  await openBoard(page);
+  await expect(name).toHaveText('Work');
+  await goHome();
+  await page.goBack();
+  await expect(name).toHaveText('Work');
+  await goHome();
+  await page.locator('.home__glass-button').first().click();
+  await expect(name).toHaveText('Work');
+  await expect(tiles(page)).toHaveCount(1);
+  await page.keyboard.type('Written from Home');
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Object.entries(localStorage)
+          .filter(([key]) => key.startsWith('noteme-dev:ART_BOARD_ITEM__'))
+          .map(([, value]) => JSON.parse(value).workspaceId),
+      ),
+    )
+    .toEqual(['work']);
+
+  // The Archive, and an address without a workspace, typed over the board or loaded.
+  await page.locator('.navbar__archive').click();
+  await goHome();
+  await openBoard(page);
+  await expect(name).toHaveText('Work');
+  await page.evaluate(() => (location.hash = '#/main-board'));
+  await expect(page).toHaveURL(/workspace=work/);
+  await expect(name).toHaveText('Work');
+  await goHome();
+  await page.reload();
+  await openBoard(page);
+  await expect(name).toHaveText('Work');
+
+  // A page moved to another workspace leaves the selection alone.
+  await page.keyboard.press('p');
+  await expect(page).toHaveURL(/#\/page\//);
+  await pageSurface(page).click();
+  await page.keyboard.type('A page');
+  await page.getByRole('button', { name: 'Paper actions' }).click();
+  const move = page.locator('ntm-page-view c2-menu-item[ntmWorkspaceMove]');
+  await move.hover();
+  await move.locator('c2-menu-item', { hasText: 'My notes' }).click();
+  await page.locator('.page-bar__back').click();
+  await expect(name).toHaveText('Work');
+
+  const second = await context.newPage();
+  await second.goto('/#/main-board');
+  await expect(second.locator('.navbar__workspace-name')).toHaveText('Work');
+  await second.close();
+
+  // My notes is remembered as any other.
+  await select('default');
+  await expect(name).toHaveText('My notes');
+  await goHome();
+  await openBoard(page);
+  await expect(name).toHaveText('My notes');
+  await expect(page).toHaveURL(/#\/main-board$/);
+});

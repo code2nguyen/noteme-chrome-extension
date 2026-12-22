@@ -42,7 +42,6 @@ import { pageMarkdownToText } from '../services/utils';
 import { TagsField } from '../tags/tags-field';
 import { cleanTags } from '../tags/tags';
 import { WorkspaceService } from '../workspace/workspace.service';
-import { workspaceQuery } from '../workspace/workspace';
 import { WorkspaceMove } from '../workspace/workspace-move';
 import { ArtBoardItem, ItemData } from '../store/models';
 import { DataType } from '../store/models/data-type';
@@ -113,11 +112,7 @@ export class PageView {
     initialValue: null,
   });
   readonly boardQuery = computed(() => ({
-    workspace: workspaceQuery(
-      this.workspaces.resolve(
-        this.inArchive() ? this.openedWorkspace() : (this.currentItem()?.workspaceId ?? this.openedWorkspace()),
-      ),
-    ),
+    workspace: this.workspaces.backQuery(this.openedWorkspace()),
     view: this.inArchive() ? 'archive' : null,
   }));
   /** The page shown: Angular reuses this view from one page to the next. */
@@ -345,9 +340,7 @@ export class PageView {
       this.dataService.removeArtBoardItem(item);
     }
     this.router.navigate(['/main-board'], {
-      queryParams: {
-        workspace: workspaceQuery(this.workspaces.resolve(this.currentItem()?.workspaceId ?? this.openedWorkspace())),
-      },
+      queryParams: { workspace: this.workspaces.backQuery(this.openedWorkspace()) },
     });
   }
 

@@ -1,5 +1,5 @@
-import { inject } from '@angular/core';
-import { Router, Routes } from '@angular/router';
+import { inject, Injector, runInInjectionContext } from '@angular/core';
+import { CanActivateFn, Router, Routes } from '@angular/router';
 import { hasFeature } from './settings/settings';
 import { SettingsService } from './settings/settings.service';
 
@@ -17,9 +17,29 @@ const planOn = async () => {
   return hasFeature(settings.settings(), 'plan') || home;
 };
 
+/** Loaded with the board, so the workspaces stay out of what Home starts with. */
+let loadedGuard: typeof import('./workspace/board-workspace') | undefined;
+const boardWorkspace: CanActivateFn = (route) => {
+  // At once when it can be: a key pressed right after the way back to the board must reach the board.
+  if (loadedGuard) {
+    return loadedGuard.boardWorkspace(route);
+  }
+  const injector = inject(Injector);
+  return import('./workspace/board-workspace').then((guard) => {
+    loadedGuard = guard;
+    return runInInjectionContext(injector, () => guard.boardWorkspace(route));
+  });
+};
+
 export const routes: Routes = [
   { path: '', loadComponent: () => import('./home/home').then((m) => m.Home), pathMatch: 'full' },
-  { path: 'main-board', loadComponent: () => import('./board/board').then((m) => m.Board) },
+  {
+    path: 'main-board',
+    canActivate: [boardWorkspace],
+    // Also when only the query changes: the board already open can be sent to another note or workspace.
+    runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+    loadComponent: () => import('./board/board').then((m) => m.Board),
+  },
   { path: 'page/:id', loadComponent: () => import('./page/page-view').then((m) => m.PageView) },
   {
     path: 'plan',

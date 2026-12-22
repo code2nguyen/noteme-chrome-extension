@@ -587,12 +587,13 @@ export class Board {
             const item = this.allBoardItems().find((candidate) => candidate.id === show);
             const workspace = this.workspaces.resolve(item?.workspaceId ?? params.get('workspace'));
             this.reveal(show);
+            this.workspaces.select(workspace);
             await this.router.navigate([], { queryParams: { workspace: workspaceQuery(workspace) }, replaceUrl: true });
             this.highlight(show);
           });
         });
       } else if (params.has('new') || params.has('search') || words) {
-        this.router.navigate([], { queryParams: { workspace: workspaceQuery(this.workspaceId()) }, replaceUrl: true });
+        this.router.navigate([], { queryParams: { workspace: params.get('workspace') }, replaceUrl: true });
       }
     });
   }
@@ -660,6 +661,8 @@ export class Board {
 
   private selectWorkspace(id: string): void {
     const workspace = this.workspaces.resolve(id);
+    // Before leaving: the board's URL does not name My notes, and opens on the workspace selected.
+    this.workspaces.select(workspace);
     if (
       workspace === this.workspaceId() &&
       this.inNotesView() &&
@@ -707,6 +710,9 @@ export class Board {
       return;
     }
     const workspace = this.workspaces.resolve(found.workspaceId);
+    if (found.boardId) {
+      this.workspaces.select(workspace);
+    }
     const route = FULL_SCREEN[found.extensionId];
     if (route) {
       void this.router.navigate([route, id], {
