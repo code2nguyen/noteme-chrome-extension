@@ -1,0 +1,75 @@
+<c2-modal #modal class="page-ai" open (close)="onClose()">
+  <span slot="title">{{ title() }}</span>
+  <div class="page-ai__body" [attr.aria-busy]="state() === 'working'">
+    @switch (state()) {
+      @case ('working') {
+        <c2-progress [value]="downloaded()" [attr.show-value]="downloaded() === undefined ? null : ''">{{
+          working()
+        }}</c2-progress>
+        @if (slow() && downloaded() === undefined) {
+          <p class="page-ai__hint" role="status">{{ t('page.ai.slow') }}</p>
+        }
+      }
+      @case ('download') {
+        <p>{{ t('page.ai.download') }}</p>
+      }
+      @case ('done') {
+        @if (action() === 'summary') {
+          <ul class="page-ai__points">
+            @for (point of items(); track $index) {
+              <li>{{ point }}</li>
+            }
+          </ul>
+        } @else {
+          <div class="page-ai__tags" role="group" [attr.aria-label]="title()">
+            @for (tag of items(); track tag) {
+              <c2-chip
+                [class]="'ntm-tag page-ai__tag ntm-tag--' + tone(tag)"
+                selectable
+                [selected]="picked().includes(tag)"
+                (change)="toggle(tag)"
+                >#{{ tag }}</c2-chip
+              >
+            }
+          </div>
+        }
+        @if (cut()) {
+          <p class="page-ai__hint">{{ t('page.ai.cut') }}</p>
+        }
+      }
+      @case ('none') {
+        <p>{{ t(action() === 'summary' ? 'page.ai.summary.none' : 'page.ai.tags.none') }}</p>
+      }
+      @case ('short') {
+        <p>{{ t('page.ai.short') }}</p>
+      }
+      @case ('language') {
+        <p>{{ t('page.ai.language', languageName()) }}</p>
+      }
+      @case ('failed') {
+        <p role="alert">{{ t('page.ai.failed') }}</p>
+      }
+    }
+    <p class="page-ai__hint">{{ t('page.ai.private') }}</p>
+  </div>
+  <c2-button slot="footer" class="page-ai__cancel" (click)="close()">{{ t('common.cancel') }}</c2-button>
+  @switch (state()) {
+    @case ('download') {
+      <c2-button slot="footer" class="ntm-action page-ai__accept" (click)="download()">{{
+        t('page.ai.download.start')
+      }}</c2-button>
+    }
+    @case ('done') {
+      <c2-button
+        slot="footer"
+        class="ntm-action page-ai__accept"
+        [disabled]="action() === 'tags' && picked().length === 0"
+        (click)="accept()"
+        >{{ t(action() === 'summary' ? 'page.ai.summary.add' : 'page.ai.tags.add') }}</c2-button
+      >
+    }
+    @case ('failed') {
+      <c2-button slot="footer" class="ntm-action page-ai__accept" (click)="start()">{{ t('page.ai.retry') }}</c2-button>
+    }
+  }
+</c2-modal>

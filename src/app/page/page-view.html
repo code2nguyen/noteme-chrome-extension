@@ -26,7 +26,7 @@
     </c2-icon-button>
   }
   <c2-menu placement="bottom-end" [attr.aria-label]="t('page.actions')" (menu-select)="onMenu($event)">
-    <c2-icon-button slot="trigger" [attr.aria-label]="t('page.actions')" [attr.tooltip]="t('page.more')">
+    <c2-icon-button #actions slot="trigger" [attr.aria-label]="t('page.actions')" [attr.tooltip]="t('page.more')">
       <c2-feather-more-horizontal></c2-feather-more-horizontal>
     </c2-icon-button>
     @if (found()) {
@@ -47,6 +47,17 @@
         {{ t('page.contents') }}
       </c2-menu-item>
       <hr />
+      @if (ai.offered()) {
+        <c2-menu-item value="ai-summary">
+          <c2-phosphor-sparkle slot="prefix-icon"></c2-phosphor-sparkle>
+          {{ t('page.ai.summary.menu') }}
+        </c2-menu-item>
+        <c2-menu-item value="ai-tags">
+          <c2-feather-hash slot="prefix-icon"></c2-feather-hash>
+          {{ t('page.ai.tags.menu') }}
+        </c2-menu-item>
+        <hr />
+      }
     }
     @if (inArchive()) {
       <c2-menu-item value="restore">
@@ -126,4 +137,14 @@
 } @else {
   <!-- Nothing to edit until the stored page is read: text typed into an empty editor would be overwritten by it. -->
   <main class="page" aria-busy="true"></main>
+}
+
+@if (aiAction(); as action) {
+  <ntm-page-ai-dialog
+    [action]="action"
+    [text]="aiText()"
+    [tags]="tags()"
+    (accepted)="onAiAccepted($event)"
+    (closed)="onAiClosed()"
+  />
 }

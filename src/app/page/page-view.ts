@@ -25,19 +25,25 @@ import '@c2n/components/relative-time';
 import '@c2n/feather-icons/icons/archive.js';
 import '@c2n/feather-icons/icons/arrow-left.js';
 import '@c2n/feather-icons/icons/columns.js';
+import '@c2n/feather-icons/icons/hash.js';
 import '@c2n/feather-icons/icons/list.js';
 import '@c2n/feather-icons/icons/more-horizontal.js';
 import '@c2n/feather-icons/icons/rotate-ccw.js';
 import '@c2n/feather-icons/icons/trash-2.js';
+import '@c2n/phosphor-icons/icons/sparkle.js';
 import type { PageEditor } from '@c2n/components/page-editor';
 import type { InlineEdit } from '@c2n/components/inline-edit';
 import { combineLatest, EMPTY } from 'rxjs';
 import { filter, map, switchMap, take, tap, timeout } from 'rxjs/operators';
 
+import { PageAiAction, pageText, withoutSummary, withSummary } from '../ai/page-ai';
+import { PageAiDialog } from '../ai/page-ai-dialog';
+import { PageAi } from '../ai/page-ai.service';
 import { I18n } from '../i18n/i18n.service';
 import { ImageStore } from '../services/image-store';
 import { DataService } from '../services/data.service';
 import { INSTANCE_ID } from '../services/instance-id';
+import { Toasts } from '../services/toasts';
 import { pageMarkdownToText } from '../services/utils';
 import { TagsField } from '../tags/tags-field';
 import { cleanTags } from '../tags/tags';
@@ -63,7 +69,7 @@ interface PageHeading {
   selector: 'ntm-page-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [WorkspaceMove, RouterLink, TagsField],
+  imports: [PageAiDialog, WorkspaceMove, RouterLink, TagsField],
   templateUrl: './page-view.html',
   styleUrl: './page-view.scss',
 })
@@ -73,14 +79,22 @@ export class PageView {
   private readonly route = inject(ActivatedRoute);
   private readonly instanceId = inject(INSTANCE_ID);
   private readonly injector = inject(Injector);
+  private readonly toasts = inject(Toasts);
   private readonly titleField = viewChild<ElementRef<InlineEdit>>('titleField');
   private readonly editor = viewChild<ElementRef<PageEditor>>('editor');
   private readonly bar = viewChild<ElementRef<HTMLElement>>('bar');
+  private readonly actions = viewChild<ElementRef<HTMLElement>>('actions');
   private readonly outline = viewChild<ElementRef<HTMLElement>>('outline');
   readonly i18n = inject(I18n);
   readonly t = this.i18n.t;
   /** Draws the notes' images (and saves those pasted into an editable one). */
   readonly images = inject(ImageStore);
+
+  /** Chrome's on-device AI: its rows are in the menu only where there is one. */
+  readonly ai = inject(PageAi);
+  /** What it was asked about the page: its dialog is open. */
+  readonly aiAction = signal<PageAiAction | null>(null);
+  readonly aiText = computed(() => pageText(this.title(), this.value()));
 
   readonly id = toSignal(this.route.paramMap.pipe(map((params) => params.get('id') ?? '')), { initialValue: '' });
   readonly title = signal('');
@@ -138,6 +152,7 @@ export class PageView {
   });
 
   constructor() {
+    void this.ai.check();
     this.dataService.loadAllArtBoardItems();
     combineLatest([
       this.route.paramMap.pipe(map((params) => params.get('id') ?? '')),
@@ -318,6 +333,10 @@ export class PageView {
       this.toggleOutline();
       return;
     }
+    if (value === 'ai-summary' || value === 'ai-tags') {
+      this.aiAction.set(value === 'ai-summary' ? 'summary' : 'tags');
+      return;
+    }
     if (value === 'restore') {
       this.dataService.restoreArtBoardItem(item);
       // Back on the board of its workspace, where the way back now leads.
@@ -336,6 +355,49 @@ export class PageView {
       this.dataService.removeArtBoardItem(item);
     }
     this.router.navigate(['/main-board']);
+  }
+
+  /** The AI's preview was accepted: only added to the page, whose own text and tags stay as they are. */
+  onAiAccepted(items: string[]): void {
+    if (this.aiAction() === 'summary') {
+      const id = this.id();
+      const before = this.value();
+      const after = withSummary(this.t('page.ai.summary'), items, before);
+      this.value.set(after);
+      this.save({ data: after });
+      // The editor starts a new history for a text it is given: Ctrl+Z cannot take the summary back.
+      this.toasts.show(
+        {
+          message: this.t('page.ai.summary.added'),
+          actionLabel: this.t('common.undo'),
+          duration: 10_000,
+          noIcon: true,
+        },
+        () => this.undoSummary(id, before, after),
+      );
+      // Where the summary went.
+      window.scrollTo({ top: 0 });
+    } else {
+      this.onTagsChange(cleanTags([...this.tags(), ...items]));
+    }
+    this.onAiClosed();
+  }
+
+  /** The focus goes back to the menu's button: the row it was opened from is gone with its menu. */
+  onAiClosed(): void {
+    this.aiAction.set(null);
+    this.actions()?.nativeElement.focus({ preventScroll: true });
+  }
+
+  /** Takes the summary back, and only it: what was written in the page since stays. */
+  private undoSummary(id: string, before: string, after: string): void {
+    const value = id === this.shownId ? withoutSummary(before, after, this.value()) : null;
+    if (value === null) {
+      this.toasts.show({ message: this.t('page.ai.summary.undoFailed'), duration: 6000, noIcon: true });
+      return;
+    }
+    this.value.set(value);
+    this.save({ data: value });
   }
 
   private save(changes: { data?: string; properties?: ItemData['properties'] }): void {
@@ -386,6 +448,8 @@ export class PageView {
     this.unsaid = false;
     this.written = false;
     this.archived.set(false);
+    // An answer about the last page must not be added to this one.
+    this.aiAction.set(null);
     this.headings.set([]);
     this.found.set(null);
   }

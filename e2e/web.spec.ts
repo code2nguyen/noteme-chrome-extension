@@ -1,19 +1,22 @@
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import {
+  aiCalls,
+  type AiStub,
   archivePreview,
   archiveRows,
   backgroundState,
-  nextDay,
   card,
   commonsCredits,
   focusedTag,
   mockPhotoSources,
   newNote,
   newPage,
+  nextDay,
   notepadSurface,
   openBoard,
   pageSurface,
   shot,
+  stubAi,
   tiles,
 } from './helpers';
 
@@ -4039,4 +4042,203 @@ test('the board draws the papers on screen, and the others as they are scrolled 
   expect((await last.boundingBox())!.height).toBe(height);
   // Scrolled away, the first ones stay drawn.
   await expect(page.locator('c2-masonry-item[item-id="paper0"] c2-page-editor')).toHaveCount(1);
+});
+
+test.describe('on-device AI on a page', () => {
+  const LONG = 'The client wants to deliver two weeks later because the teams are not trained yet. '.repeat(4).trim();
+  const dialog = (page: Page) => page.locator('ntm-page-ai-dialog c2-modal');
+  const stored = (page: Page) =>
+    page.evaluate(() => {
+      const [, value] = Object.entries(localStorage).find(([key]) => key.startsWith('noteme-dev:ITEM_DATA__')) ?? [];
+      return value ? JSON.parse(value) : undefined;
+    });
+
+  /** A page with a text and the tag "client", its AI stubbed. */
+  async function openPage(page: Page, stub: AiStub, text = LONG): Promise<void> {
+    await stubAi(page, stub);
+    await page.evaluate((text) => {
+      const set = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+      const dates = { createdDate: '2026-12-01T10:00:00.000Z', modifiedDate: '2026-12-01T10:00:00.000Z' };
+      set('_ART_BOARD_ITEM__IDS', ['ai']);
+      set('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard', ['ai']);
+      set('ART_BOARD_ITEM__ai', {
+        id: 'ai',
+        boardId: 'defaultArtBoard',
+        extensionId: 'ntm-page',
+        gridPosition: { order: 0, rows: 4, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
+        ...dates,
+      });
+      set('ITEM_DATA__ai', {
+        id: 'ai',
+        dataType: 'page',
+        empty: false,
+        data: text,
+        properties: { title: 'Meeting', tags: ['client'] },
+        ...dates,
+      });
+    }, text);
+    await page.goto('/#/page/ai');
+    await page.reload();
+    await expect(pageSurface(page)).toBeVisible();
+  }
+
+  async function choose(page: Page, value: string): Promise<void> {
+    await page.locator('.page-bar').getByRole('button', { name: 'Paper actions' }).click();
+    await page.locator(`${PAGE_MENU} c2-menu-item[value="${value}"]`).click();
+  }
+
+  test('a summary is previewed, and goes over the page only once accepted, as plain text', async ({ page }) => {
+    const summary =
+      '* **Delivery** moves by two weeks\n* The ==total== fits\n* See ![x](https://evil.example/leak.png) <img src="https://evil.example/b">';
+    const requests: string[] = [];
+    page.on('request', (request) => requests.push(request.url()));
+    await openPage(page, { summary });
+    await choose(page, 'ai-summary');
+    await expect(dialog(page).locator('li')).toHaveCount(3);
+    await expect(dialog(page).locator('li').first()).toHaveText('Delivery moves by two weeks');
+    await shot(page, 'ai-summary');
+
+    await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    expect((await stored(page)).data).toBe(LONG);
+    // The focus goes back to where the dialog was opened from, not to the top of the document.
+    expect(await focusedTag(page)).toBe('c2-icon-button');
+
+    await choose(page, 'ai-summary');
+    await dialog(page).getByRole('button', { name: 'Add to the paper' }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(pageSurface(page).locator('strong')).toHaveText('Summary');
+    await expect(pageSurface(page)).toContainText('Delivery moves by two weeks');
+    await expect(pageSurface(page)).toContainText(LONG);
+    await expect(pageSurface(page)).toContainText('The ==total== fits');
+    await expect(pageSurface(page).locator('img, mark, a')).toHaveCount(0);
+    await expect.poll(async () => (await stored(page)).data).toMatch(/^\*\*Summary\*\*\n\n- Delivery/);
+    expect((await stored(page)).data.endsWith(`---\n\n${LONG}`)).toBe(true);
+    await shot(page, 'ai-summary-added');
+
+    // Still the same page after a reload, and typing in it goes on as before.
+    await page.reload();
+    await expect(pageSurface(page).locator('hr, [data-type="divider"]')).toHaveCount(1);
+    await pageSurface(page).getByText('Delivery moves').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' now');
+    await expect.poll(async () => (await stored(page)).data).toContain('- Delivery moves by two weeks now\n');
+    expect((await stored(page)).data).toContain(LONG);
+    expect(requests.filter((url) => url.includes('evil.example'))).toEqual([]);
+    expect((await aiCalls(page)).destroyed).toBe((await aiCalls(page)).created.length);
+  });
+
+  test('an added summary can be undone, what was written since kept; not once it was edited', async ({ page }) => {
+    const add = async () => {
+      await choose(page, 'ai-summary');
+      await dialog(page).getByRole('button', { name: 'Add to the paper' }).click();
+      await expect(pageSurface(page)).toContainText('First point');
+    };
+    const undo = page.locator('c2-toast-region').getByRole('button', { name: 'Undo' });
+    await openPage(page, { summary: '* First point\n* Second: a | b in snake_case' });
+    await add();
+    await pageSurface(page).getByText('The client wants').click();
+    await page.keyboard.press('ControlOrMeta+ArrowDown');
+    await page.keyboard.type(' Written after.');
+    await expect.poll(async () => (await stored(page)).data).toContain(`${LONG} Written after.`);
+    await undo.click();
+    await expect(pageSurface(page)).not.toContainText('First point');
+    await expect.poll(async () => (await stored(page)).data).toBe(`${LONG} Written after.`);
+
+    await add();
+    await pageSurface(page).getByText('First point').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' changed');
+    await undo.last().click();
+    await expect(page.locator('c2-toast-region')).toContainText('remove the summary by hand');
+    await expect.poll(async () => (await stored(page)).data).toContain('First point changed');
+  });
+
+  test('a language this Chrome does not read is said, with nothing to try again', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('noteme-settings', JSON.stringify({ language: 'fr' })));
+    await openPage(page, { languages: ['en', 'ja', 'es'] });
+    await page.locator('.page-bar').getByRole('button', { name: 'Actions de la feuille' }).click();
+    await page.locator(`${PAGE_MENU} c2-menu-item[value="ai-tags"]`).click();
+    await expect(dialog(page)).toContainText('ne lit pas encore cette langue : français');
+    await expect(dialog(page).locator('.page-ai__accept')).toHaveCount(0);
+  });
+
+  test('closing the dialog does not stop the download agreed to', async ({ page }) => {
+    await openPage(page, { availability: 'downloadable', summary: '* One' });
+    await choose(page, 'ai-summary');
+    await dialog(page).getByRole('button', { name: 'Download' }).click();
+    await expect(dialog(page).locator('c2-progress')).toHaveJSProperty('value', 42);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    expect((await aiCalls(page)).downloadsAborted).toBe(0);
+    await page.evaluate(() => (window as unknown as { finishDownload: () => void }).finishDownload());
+    // The session that came with it is let go of, unused, and the next summary asks for no download.
+    await expect.poll(async () => (await aiCalls(page)).destroyed).toBe(1);
+    expect((await aiCalls(page)).prompts).toEqual([]);
+    await choose(page, 'ai-summary');
+    await expect(dialog(page).locator('li')).toHaveText('One');
+  });
+
+  test('the tags picked are added to those of the page', async ({ page }) => {
+    await openPage(page, { tags: ['Client', 'delivery', 'training plan'] });
+    await choose(page, 'ai-tags');
+    const chips = dialog(page).locator('c2-chip');
+    await expect(chips).toHaveText(['#delivery', '#training-plan']);
+    await shot(page, 'ai-tags');
+    await chips.first().click();
+    await dialog(page).getByRole('button', { name: 'Add tags' }).click();
+    await expect(page.locator('.tags-field__tag')).toHaveText(['#client', '#training-plan']);
+    await expect.poll(async () => (await stored(page)).properties.tags).toEqual(['client', 'training-plan']);
+    expect((await stored(page)).data).toBe(LONG);
+  });
+
+  test('the model is downloaded only once agreed to', async ({ page }) => {
+    await openPage(page, { availability: 'downloadable', summary: '* One' });
+    await choose(page, 'ai-summary');
+    await expect(dialog(page)).toContainText('about 4 GB');
+    expect((await aiCalls(page)).created).toEqual([]);
+    await shot(page, 'ai-download');
+    await dialog(page).getByRole('button', { name: 'Download' }).click();
+    await expect(dialog(page).locator('c2-progress')).toHaveJSProperty('value', 42);
+    await page.evaluate(() => (window as unknown as { finishDownload: () => void }).finishDownload());
+    await expect(dialog(page).locator('li')).toHaveText('One');
+  });
+
+  test('a failure can be tried again; a long page says only its start was read', async ({ page }) => {
+    await openPage(page, { failures: 1, summary: '* One' }, `${LONG}\n\n`.repeat(30).trim());
+    await choose(page, 'ai-summary');
+    await expect(dialog(page).getByRole('alert')).toBeVisible();
+    await dialog(page).getByRole('button', { name: 'Try again' }).click();
+    await expect(dialog(page).locator('li')).toHaveText('One');
+    await expect(dialog(page)).toContainText('only its beginning was read');
+    const { prompts } = await aiCalls(page);
+    expect(prompts.every((prompt) => prompt.length <= 4000)).toBe(true);
+  });
+
+  test('a slow answer says why, and closing the dialog leaves the page as it was', async ({ page }) => {
+    await openPage(page, { delay: 8000, summary: '* One' });
+    await choose(page, 'ai-summary');
+    await expect(dialog(page).locator('c2-progress')).toContainText('Summarizing');
+    await expect(dialog(page).getByRole('status')).toContainText('can take a minute');
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    // The model is let go of once it answers, and what it said goes nowhere.
+    await expect.poll(async () => (await aiCalls(page)).destroyed).toBe(1);
+    await expect(dialog(page)).toHaveCount(0);
+    expect((await stored(page)).data).toBe(LONG);
+  });
+
+  test('a short page is not summarized, and nothing is offered without a model', async ({ page }) => {
+    await openPage(page, {}, 'Too short');
+    await choose(page, 'ai-summary');
+    await expect(dialog(page)).toContainText('Write a little more first');
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+
+    await stubAi(page, { availability: 'unavailable' });
+    await page.reload();
+    await page.locator('.page-bar').getByRole('button', { name: 'Paper actions' }).click();
+    await expect(page.locator(`${PAGE_MENU} c2-menu-item[value="archive"]`)).toBeVisible();
+    await expect(page.locator(`${PAGE_MENU} c2-menu-item[value^="ai-"]`)).toHaveCount(0);
+  });
 });

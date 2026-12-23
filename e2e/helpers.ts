@@ -143,3 +143,88 @@ export function nextDay(page: Page): Promise<void> {
     localStorage.setItem('noteme-background', JSON.stringify({ ...state, shownAt: Date.now() - 2 * 86_400_000 }));
   });
 }
+
+export interface AiStub {
+  availability?: 'unavailable' | 'downloadable' | 'available';
+  /** The languages the model reads; all of them unless given. */
+  languages?: string[];
+  summary?: string;
+  tags?: string[];
+  /** The first answers fail, this many times. */
+  failures?: number;
+  /** How long an answer takes, in milliseconds. */
+  delay?: number;
+}
+
+/** What the page asked of the stubbed model. */
+export interface AiCalls {
+  created: string[];
+  prompts: string[];
+  destroyed: number;
+  downloadsAborted: number;
+}
+
+/**
+ * Chrome's built-in AI, stubbed: the model is several GB, and Playwright's Chromium has none. The answers are given,
+ * and a model to download is there once its download was asked for. Runs before the page's own code, from its next load.
+ */
+export async function stubAi(target: Page | BrowserContext, stub: AiStub = {}): Promise<void> {
+  await target.addInitScript((stub) => {
+    let availability = stub.availability ?? 'available';
+    let failures = stub.failures ?? 0;
+    const calls = { created: [] as string[], prompts: [] as string[], destroyed: 0, downloadsAborted: 0 };
+    const api = (name: string, answer: () => string) => ({
+      availability: (options: { outputLanguage?: string; expectedOutputs?: { languages: string[] }[] }) => {
+        const language = options.outputLanguage ?? options.expectedOutputs?.[0].languages[0] ?? '';
+        return Promise.resolve(stub.languages?.includes(language) === false ? 'unavailable' : availability);
+      },
+      create: async (options: { monitor?: (target: EventTarget) => void; signal?: AbortSignal }) => {
+        calls.created.push(name);
+        // Aborting it may abort the download, says the specification.
+        options.signal?.addEventListener('abort', () => (calls.downloadsAborted += 1));
+        const monitor = new EventTarget();
+        options.monitor?.(monitor);
+        const loaded = (part: number) =>
+          monitor.dispatchEvent(new ProgressEvent('downloadprogress', { loaded: part, total: 1 }));
+        if (availability === 'downloadable') {
+          loaded(0.42);
+          await new Promise((resolve) => ((window as unknown as { finishDownload: unknown }).finishDownload = resolve));
+          availability = 'available';
+        }
+        loaded(1);
+        const count = (text: string) => Promise.resolve(Math.ceil(text.length / 4));
+        const ask = async (text: string) => {
+          calls.prompts.push(text);
+          await new Promise((resolve) => setTimeout(resolve, stub.delay ?? 0));
+          if (failures-- > 0) throw new Error('model crashed');
+          return answer();
+        };
+        return {
+          inputQuota: 1000,
+          contextWindow: 1256,
+          contextUsage: 0,
+          measureInputUsage: count,
+          measureContextUsage: count,
+          summarize: ask,
+          prompt: ask,
+          destroy: () => (calls.destroyed += 1),
+        };
+      },
+    });
+    const define = (name: string, value: unknown) =>
+      Object.defineProperty(window, name, { value, configurable: true, writable: true });
+    define(
+      'Summarizer',
+      api('Summarizer', () => stub.summary ?? ''),
+    );
+    define(
+      'LanguageModel',
+      api('LanguageModel', () => JSON.stringify({ tags: stub.tags ?? [] })),
+    );
+    define('aiCalls', calls);
+  }, stub);
+}
+
+export function aiCalls(page: Page): Promise<AiCalls> {
+  return page.evaluate(() => (window as unknown as { aiCalls: AiCalls }).aiCalls);
+}
