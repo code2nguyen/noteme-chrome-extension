@@ -21,6 +21,8 @@ export interface ArtBoardItem {
   archivedDate?: string;
   /** When it last came back from the Archive: that counts as recent, so a restored note stays on the board. */
   restoredDate?: string;
+  /** The ids it had before it was deleted and brought back (DataService.undeleteNote): another device drops them. */
+  replaces?: string[];
   sourceId?: string;
   // On changing layout we set silent to true, to batch the modifications.
   silent?: boolean;

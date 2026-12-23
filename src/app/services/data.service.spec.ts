@@ -105,12 +105,14 @@ describe('DataService.deleteNote', () => {
 });
 
 describe('DataService.undeleteNote', () => {
-  it('writes the note again as it was, under an id of its own', () => {
+  it('writes the note again as it was, under an id of its own, saying which one it had', () => {
     const { service, dispatched } = setUp(undefined);
     const back = service.undeleteNote({ artBoardItem: item, itemData: saved });
     expect(back.id).not.toBe('gone');
-    expect(back).toEqual({ ...item, id: back.id });
-    expect(dispatched).toEqual([
+    expect(back).toEqual({ ...item, id: back.id, replaces: ['gone'] });
+    const again = service.undeleteNote({ artBoardItem: back, itemData: saved });
+    expect(again.replaces).toEqual(['gone', back.id]);
+    expect(dispatched.slice(0, 1)).toEqual([
       ArtBoardItemActions.undeleteArtBoardItem({ artBoardItem: back, itemData: { ...saved, id: back.id } }),
     ]);
   });

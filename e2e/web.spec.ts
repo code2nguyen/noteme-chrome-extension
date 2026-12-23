@@ -958,8 +958,13 @@ test.describe('undo after Delete', () => {
     const records = () =>
       page.evaluate(() => {
         const read = (key: string) => JSON.parse(localStorage.getItem(`noteme-dev:${key}`)!);
-        const without = ({ id: _id, sourceId: _sourceId, silent: _silent, ...record }: Record<string, unknown>) =>
-          record;
+        const without = ({
+          id: _id,
+          replaces: _replaces,
+          sourceId: _sourceId,
+          silent: _silent,
+          ...record
+        }: Record<string, unknown>) => record;
         return (read('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard') as string[])
           .map((id) => ({ card: without(read(`ART_BOARD_ITEM__${id}`)), data: without(read(`ITEM_DATA__${id}`)) }))
           .sort((a, b) => String(a.data['modifiedDate']).localeCompare(String(b.data['modifiedDate'])));

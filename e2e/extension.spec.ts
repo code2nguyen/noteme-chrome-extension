@@ -506,6 +506,136 @@ test('a note deleted and brought back at once stays, in the sync and in every op
     .toMatchObject({ data: 'Bring me back for good' });
 });
 
+/** What another computer sends for a note, its words and its card, as two events: the words first, as Undo writes them. */
+async function sendFromElsewhere(page: Page, id: string, data: string, more: Record<string, unknown> = {}) {
+  const from = { sourceId: 'other-device', trust: 'local' };
+  await seed(page, 'sync', {
+    [`ITEM_DATA__${id}`]: { id, dataType: 'markdown', empty: false, data, ...dates, ...from },
+  });
+  await page.waitForTimeout(700);
+  await seed(page, 'sync', {
+    [`ART_BOARD_ITEM__${id}`]: {
+      id,
+      boardId: 'defaultArtBoard',
+      extensionId: 'ntm-text-note-element',
+      colorIndex: 2,
+      gridPosition: grid(0),
+      properties: {},
+      modifiedDate: dates.modifiedDate,
+      ...from,
+      ...more,
+    },
+  });
+}
+
+test('a note brought back on another computer comes with its words on a board open here', async ({ newTab }) => {
+  const page = await newTab();
+  await openBoard(page);
+  await sendFromElsewhere(page, 'back', 'Bring me back');
+  await expect(page.locator('ntm-note-card')).toHaveCount(1);
+  await expect(notepadSurface(card(page))).toHaveText('Bring me back');
+  // Written in, it keeps what it had.
+  await notepadSurface(card(page)).click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' for good');
+  await expect.poll(async () => (await stored(page, 'local', 'ITEM_DATA__back'))?.data).toBe('Bring me back for good');
+});
+
+test('a note brought back on another computer takes the place of the one deleted there', async ({ newTab }) => {
+  const page = await newTab();
+  // This computer wrote the note's card last.
+  const own = { trust: 'local', sourceId: 'this-device' };
+  await seed(page, 'local', {
+    ...board(['old']),
+    ART_BOARD_ITEM__old: {
+      id: 'old',
+      boardId: 'defaultArtBoard',
+      extensionId: 'ntm-text-note-element',
+      colorIndex: 2,
+      gridPosition: grid(0),
+      properties: {},
+      modifiedDate: dates.modifiedDate,
+      ...own,
+    },
+    ITEM_DATA__old: { id: 'old', dataType: 'markdown', empty: false, data: 'Bring me back', ...dates, ...own },
+  });
+  await sendFromElsewhere(page, 'back', 'Bring me back', { replaces: ['old'] });
+  const next = await newTab();
+  await openBoard(next);
+  await expect.poll(() => stored(next, 'local', 'ART_BOARD_ITEM__old')).toBeUndefined();
+  await expect.poll(() => stored(next, 'local', 'ITEM_DATA__old')).toBeUndefined();
+  await expect(next.locator('ntm-note-card')).toHaveCount(1);
+  await expect(notepadSurface(card(next))).toHaveText('Bring me back');
+});
+
+test('a tab left right after an Undo still sends it: the note is there once', async ({ newTab }) => {
+  const page = await newTab();
+  await openBoard(page);
+  await newNote(page);
+  await page.keyboard.type('Bring me back');
+  const deleted = await card(page).evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  await expect.poll(() => stored(page, 'sync', `ART_BOARD_ITEM__${deleted}`), { timeout: 15_000 }).toBeDefined();
+  await expect
+    .poll(async () => (await stored(page, 'sync', `ITEM_DATA__${deleted}`))?.data, { timeout: 15_000 })
+    .toBe('Bring me back');
+  const second = await newTab();
+
+  await page.bringToFront();
+  await card(page).getByRole('button', { name: 'Note actions' }).click();
+  await card(page).locator('c2-menu-item[value="delete"]').click();
+  await undo(page);
+  await expect(notepadSurface(card(page))).toHaveText('Bring me back');
+  const back = await card(page).evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  await page.close({ runBeforeUnload: true });
+
+  await expect.poll(() => stored(second, 'sync', `ITEM_DATA__${deleted}`)).toBeUndefined();
+  expect(await stored(second, 'sync', `ART_BOARD_ITEM__${deleted}`)).toBeUndefined();
+  await expect.poll(() => stored(second, 'sync', `ITEM_DATA__${back}`)).toMatchObject({ data: 'Bring me back' });
+  // It says which note it is, for the computer that still has the old one.
+  expect(await stored(second, 'sync', `ART_BOARD_ITEM__${back}`)).toMatchObject({ replaces: [deleted] });
+  await second.bringToFront();
+  await openBoard(second);
+  await expect(second.locator('ntm-note-card')).toHaveCount(1);
+});
+
+test('a note too long to sync, brought back, leaves no blank card in the profile', async ({ newTab }) => {
+  const page = await newTab();
+  await seed(page, 'local', {
+    ...board(['long']),
+    ART_BOARD_ITEM__long: {
+      id: 'long',
+      boardId: 'defaultArtBoard',
+      extensionId: 'ntm-text-note-element',
+      colorIndex: 2,
+      gridPosition: grid(0),
+      properties: {},
+      modifiedDate: new Date().toISOString(),
+      trust: 'local',
+    },
+    ITEM_DATA__long: {
+      id: 'long',
+      dataType: 'markdown',
+      empty: false,
+      ...dates,
+      data: 'Lam Vien, by the lake. '.repeat(400),
+      trust: 'local',
+    },
+  });
+  await openBoard(page);
+  await card(page).getByRole('button', { name: 'Note actions' }).click();
+  await card(page).locator('c2-menu-item[value="delete"]').click();
+  await undo(page);
+  await expect(notepadSurface(card(page))).toContainText('Lam Vien');
+  const back = await card(page).evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  expect(back).not.toBe('long');
+  // The lists went up after it: its card was passed over, not late.
+  await expect
+    .poll(() => stored(page, 'sync', '_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard'), { timeout: 15_000 })
+    .toEqual([back]);
+  await page.waitForTimeout(1500);
+  expect(await stored(page, 'sync', `ART_BOARD_ITEM__${back}`)).toBeUndefined();
+});
+
 test('settings are kept in chrome.storage.sync once sync is on', async ({ newTab }) => {
   const page = await newTab();
   await setSync(page, true);

@@ -184,6 +184,164 @@ describe('ChromeStorageApi', () => {
     expect(JSON.parse(local.records['_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard'])).toEqual(['r']);
   });
 
+  describe('a note brought back by Undo on another computer, under a new id', () => {
+    const card = (id: string, more = {}) =>
+      JSON.stringify({
+        id,
+        boardId: 'defaultArtBoard',
+        extensionId: ExtensionId.TextNote,
+        modifiedDate: at(1),
+        ...more,
+      });
+    const text = (id: string, data: string, day: number, more = {}) =>
+      JSON.stringify({ id, dataType: DataType.MARKDOWN, data, empty: false, modifiedDate: at(day), ...more });
+    const at = (day: number) => `2026-03-0${day}T10:00:00.000Z`;
+    /** This computer wrote the card last, so its copy of the deleted note is its own: it is not dropped for being gone. */
+    const held = (data: string, day: number) =>
+      setUp({
+        ART_BOARD_ITEM__old: card('old', { trust: 'local' }),
+        ITEM_DATA__old: text('old', data, day, { trust: 'local' }),
+      });
+
+    it('takes the place of the copy held here', async () => {
+      const { api, local, sync } = held('Bring me back', 2);
+      sync.records['ART_BOARD_ITEM__new'] = card('new', { replaces: ['older', 'old'] });
+      sync.records['ITEM_DATA__new'] = text('new', 'Bring me back', 2);
+      await api.syncRemoteToLocal();
+      expect(Object.keys(local.records).filter((key) => key.endsWith('__old'))).toEqual([]);
+      expect(JSON.parse(local.records['ITEM_DATA__new'])).toMatchObject({ data: 'Bring me back' });
+    });
+
+    it('takes its place too when the removals of its words and of its card come one after the other', async () => {
+      const { api, local, sync } = held('Bring me back', 2);
+      sync.records['ART_BOARD_ITEM__new'] = card('new', { replaces: ['old'] });
+      sync.records['ITEM_DATA__new'] = text('new', 'Bring me back', 2);
+      sync.records['ART_BOARD_ITEM__old'] = card('old');
+      await api.syncRemoteToLocal();
+      expect(local.records['ITEM_DATA__old']).toBeUndefined();
+      delete sync.records['ART_BOARD_ITEM__old'];
+      await api.syncRemoteToLocal();
+      expect(local.records['ART_BOARD_ITEM__old']).toBeUndefined();
+    });
+
+    it('leaves a copy written in since, and one whose words have not come under the new id yet', async () => {
+      const edited = held('Bring me back, and more', 3);
+      edited.sync.records['ART_BOARD_ITEM__new'] = card('new', { replaces: ['old'] });
+      edited.sync.records['ITEM_DATA__new'] = text('new', 'Bring me back', 2);
+      await edited.api.syncRemoteToLocal();
+      expect(JSON.parse(edited.local.records['ITEM_DATA__old'])).toMatchObject({ data: 'Bring me back, and more' });
+
+      const early = held('Bring me back', 2);
+      early.sync.records['ART_BOARD_ITEM__new'] = card('new', { replaces: ['old'] });
+      await early.api.syncRemoteToLocal();
+      expect(early.local.records['ITEM_DATA__old']).toBeDefined();
+      expect(early.local.records['ART_BOARD_ITEM__old']).toBeDefined();
+      early.sync.records['ITEM_DATA__new'] = text('new', 'Bring me back', 2);
+      await early.api.syncRemoteToLocal();
+      expect(early.local.records['ITEM_DATA__old']).toBeUndefined();
+    });
+  });
+
+  describe('the card of a note too long for chrome.storage.sync', () => {
+    const card = { id: 'a', boardId: 'defaultArtBoard', extensionId: ExtensionId.TextNote };
+    const note = (data: string) => ({ id: 'a', dataType: DataType.MARKDOWN, data, empty: false });
+    const queued = (api: ChromeStorageApi) => api.remoteDataQueue.map(({ key }) => key);
+
+    it('waits here while the profile has nothing of the note, and goes up once the words fit', async () => {
+      vi.useFakeTimers();
+      const { api, local, sync } = setUp({}, { drain: true });
+      await api.setPromise('ITEM_DATA__a', note('x'.repeat(9000)));
+      await api.setPromise('ART_BOARD_ITEM__a', card);
+      // Pinned, recoloured: still nothing to show there.
+      await api.setPromise('ART_BOARD_ITEM__a', { ...card, starred: true });
+      await vi.advanceTimersByTimeAsync(700 * 4);
+      expect(sync.records).toEqual({});
+      // Not a refusal: the sync status has nothing to say.
+      expect(Object.keys(local.records).filter((key) => key.startsWith(SYNC_RETRY_PREFIX))).toEqual([]);
+
+      // Another tab, later.
+      const later = setUp(local.records, { drain: true });
+      await later.api.setPromise('ITEM_DATA__a', note('Shorter'));
+      await vi.advanceTimersByTimeAsync(700 * 4);
+      expect(JSON.parse(later.sync.records['ITEM_DATA__a'])).toMatchObject({ data: 'Shorter' });
+      expect(JSON.parse(later.sync.records['ART_BOARD_ITEM__a'])).toMatchObject({ starred: true });
+      expect(Object.keys(local.records).filter((key) => key.startsWith('SYNC__'))).toEqual([]);
+    });
+
+    it('waits too when sync is switched on after', async () => {
+      const { api } = setUp({}, { syncEnabled: false });
+      await api.setPromise('ITEM_DATA__a', note('x'.repeat(9000)));
+      await api.setPromise('ART_BOARD_ITEM__a', card);
+      api.setSyncEnabled(true);
+      await api.pushLocalToRemote();
+      expect(queued(api)).toEqual([]);
+    });
+
+    it('goes up as before when the profile has an older copy that fitted', async () => {
+      const { api, sync } = setUp();
+      sync.records['ITEM_DATA__a'] = JSON.stringify(note('Shorter'));
+      sync.records['ART_BOARD_ITEM__a'] = JSON.stringify(card);
+      await api.setPromise('ITEM_DATA__a', note('x'.repeat(9000)));
+      await api.setPromise('ART_BOARD_ITEM__a', { ...card, starred: true });
+      expect(queued(api)).toEqual(['ART_BOARD_ITEM__a']);
+    });
+
+    it('leaves nothing behind once the note is deleted', async () => {
+      const { api, local } = setUp();
+      await api.setPromise('ITEM_DATA__a', note('x'.repeat(9000)));
+      await api.setPromise('ART_BOARD_ITEM__a', card);
+      await api.removePromise('ART_BOARD_ITEM__a');
+      await api.removePromise('ITEM_DATA__a');
+      expect(local.records).toEqual({});
+    });
+  });
+
+  describe('when the tab is left', () => {
+    const note = (id: string) => ({ id, dataType: DataType.MARKDOWN, data: 'Hi', empty: false });
+
+    function leavable(localRecords: Record<string, string> = {}) {
+      const leave: (() => void)[] = [];
+      vi.stubGlobal(
+        'addEventListener',
+        (type: string, listener: () => void) => type === 'pagehide' && leave.push(listener),
+      );
+      return { ...setUp(localRecords), leave: () => leave.forEach((listener) => listener()) };
+    }
+
+    it('sends all that still waits at once: the removals, then the records', async () => {
+      const { api, sync, leave } = leavable({ ITEM_DATA__old: JSON.stringify(note('old')) });
+      sync.records['ITEM_DATA__old'] = JSON.stringify(note('old'));
+      await api.setPromise('ITEM_DATA__gone', note('gone'));
+      await api.removePromise('ITEM_DATA__gone');
+      await api.removePromise('ITEM_DATA__old');
+      await api.setPromise('ITEM_DATA__new', note('new'));
+      await api.setPromise('_ART_BOARD_ITEM__IDS', ['new']);
+      leave();
+      // Handed over before the page goes: nothing is awaited in between.
+      expect(sync.remove).toHaveBeenCalledTimes(1);
+      expect(sync.set).toHaveBeenCalledTimes(1);
+      expect(api.remoteDataQueue).toEqual([]);
+      await vi.waitFor(() =>
+        expect(Object.keys(sync.records).sort()).toEqual(['ITEM_DATA__new', '_ART_BOARD_ITEM__IDS']),
+      );
+    });
+
+    it('marks what was refused, and sends nothing with sync off', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { api, local, sync, leave } = leavable();
+      sync.set.mockRejectedValueOnce(new Error('QUOTA_BYTES quota exceeded'));
+      await api.setPromise('ITEM_DATA__a', note('a'));
+      leave();
+      await vi.waitFor(() => expect(local.records[SYNC_RETRY_PREFIX + 'ITEM_DATA__a']).toBe('1'));
+
+      const off = leavable();
+      await off.api.setPromise('ITEM_DATA__a', note('a'));
+      off.api.setSyncEnabled(false);
+      off.leave();
+      expect(off.sync.set).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a note added from the address bar (written by the background worker)', () => {
     /** What the worker writes in one go, and the change every open tab hears of. */
     async function added(setup: ReturnType<typeof setUp>) {

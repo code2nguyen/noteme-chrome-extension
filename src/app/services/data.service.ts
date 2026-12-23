@@ -160,11 +160,13 @@ export class DataService {
   /**
    * Write a deleted note again, as it was and where it was, under a new id, which it is returned with. A deleted id is
    * never used again: every open tab drops the saves to it (item-data.effects.ts), and its removal may still be on its
-   * way to chrome.storage.sync, whose echo would take the note off the board a second time.
+   * way to chrome.storage.sync, whose echo would take the note off the board a second time. The card says which ids it
+   * had: a device that still holds the note under one of them drops it (ChromeStorageApi.takeInRemote).
    */
   undeleteNote(note: DeletedNote): ArtBoardItem {
     const id = uuid();
-    const artBoardItem = { ...note.artBoardItem, id };
+    const { artBoardItem: was } = note;
+    const artBoardItem = { ...was, id, replaces: [...(was.replaces ?? []), was.id] };
     this.store.dispatch(ArtBoardItemActions.undeleteArtBoardItem({ artBoardItem, itemData: { ...note.itemData, id } }));
     return artBoardItem;
   }

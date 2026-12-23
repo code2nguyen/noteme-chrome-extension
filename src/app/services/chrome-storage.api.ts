@@ -9,6 +9,7 @@ import { fitsChromeSyncItem, SYNC_ENABLED, syncsWithChromeProfile } from './sync
 import {
   ART_BOARD_ITEM_PREFIX,
   ITEM_DATA_PREFIX,
+  SYNC_HELD_PREFIX,
   SYNC_RETRY_PREFIX,
   WORKER_SOURCE_ID,
   WORKSPACE_PREFIX,
@@ -27,6 +28,9 @@ export { SYNC_RETRY_PREFIX };
 
 /** A note's card or its text: what "last synced" counts, not the settings or the board's lists. */
 const isNote = (key: string) => key.startsWith(ITEM_DATA_PREFIX) || key.startsWith(ART_BOARD_ITEM_PREFIX);
+
+/** The key of a note's text, from its card's. */
+const textKeyOf = (cardKey: string) => ITEM_DATA_PREFIX + cardKey.slice(ART_BOARD_ITEM_PREFIX.length);
 
 @Injectable()
 export class ChromeStorageApi implements StorageApi {
@@ -99,6 +103,8 @@ export class ChromeStorageApi implements StorageApi {
         void this.reportRemovedElsewhere(removed);
       }
     });
+    // The queue goes with the tab: what still waits in it is sent now.
+    globalThis.addEventListener?.('pagehide', () => this.sendQueue());
     // What was refused before a restart.
     if (this.syncEnabled) {
       void this.retryRefusedWrites();
@@ -127,10 +133,11 @@ export class ChromeStorageApi implements StorageApi {
     if (!this.syncEnabled) {
       return;
     }
+    const held = await this.holdCards(await this.localStorageApi.getKeys());
     const stored = (await this.localStorageApi.get(null)) as Record<string, unknown>;
     const before = this.remoteDataQueue.length;
     for (const [key, valueStr] of Object.entries(stored)) {
-      const value = key.startsWith(SYNC_RETRY_PREFIX) ? null : this.toSend(key, valueStr);
+      const value = key.startsWith(SYNC_RETRY_PREFIX) || held.has(key) ? null : this.toSend(key, valueStr);
       if (value !== null) {
         this.remoteDataQueue.push({ key, value, action: 'set' });
       }
@@ -207,6 +214,38 @@ export class ChromeStorageApi implements StorageApi {
       });
   }
 
+  /**
+   * The whole queue at once, for a tab being left: in one removal and one write, handed over before the page goes. An
+   * Undo needs both, or the note is in the profile twice, or not at all. What is refused is marked, if the page is still
+   * there to hear it.
+   */
+  private sendQueue(): void {
+    const removed = new Set<string>();
+    const records = new Map<string, string>();
+    for (const { key, value, action } of this.remoteDataQueue) {
+      for (const itemKey of Array.isArray(key) ? key : [key]) {
+        if (action === 'remove') {
+          records.delete(itemKey);
+          removed.add(itemKey);
+        } else {
+          removed.delete(itemKey);
+          records.set(itemKey, value as string);
+        }
+      }
+    }
+    this.remoteDataQueue = [];
+    if (removed.size > 0) {
+      this.chromeSyncApi.remove([...removed]).catch(console.error);
+    }
+    if (records.size > 0) {
+      this.chromeSyncApi.set(Object.fromEntries(records)).catch((error: unknown) => {
+        console.error(error);
+        const markers = [...records.keys()].map((key) => [SYNC_RETRY_PREFIX + key, '1']);
+        return this.localStorageApi.set(Object.fromEntries(markers)).catch(() => undefined);
+      });
+    }
+  }
+
   set(key: string, value: unknown): Observable<void> {
     return from(this.setPromise(key, value));
   }
@@ -221,7 +260,8 @@ export class ChromeStorageApi implements StorageApi {
       this.syncEnabled &&
       trust === 'local' &&
       syncsWithChromeProfile(key, value) &&
-      fitsChromeSyncItem(key, valueStr)
+      fitsChromeSyncItem(key, valueStr) &&
+      !(await this.holdCards([key])).has(key)
     ) {
       const oldActionIndex = this.remoteDataQueue.findIndex((item) => item.key === key);
       if (oldActionIndex > -1) {
@@ -231,6 +271,51 @@ export class ChromeStorageApi implements StorageApi {
       this.syncToRemote();
       // Queued again: no retry needed (and its refusal, if it comes, marks it again).
       void this.localStorageApi.remove(SYNC_RETRY_PREFIX + key);
+      if (key.startsWith(ITEM_DATA_PREFIX)) {
+        void this.releaseCard(ART_BOARD_ITEM_PREFIX + key.slice(ITEM_DATA_PREFIX.length)).catch(console.error);
+      }
+    }
+  }
+
+  /**
+   * Of these keys, the cards that stay on this device: the note's words are too long for chrome.storage.sync, which has
+   * nothing of the note yet (one brought back by Undo is under a new id). Sent alone, the card would be a blank note on
+   * the other devices, and a word typed in it there would replace all of the words here. Marked, to go up once they fit.
+   */
+  private async holdCards(keys: string[]): Promise<Set<string>> {
+    const cards = keys.filter((key) => key.startsWith(ART_BOARD_ITEM_PREFIX));
+    if (cards.length === 0) {
+      return new Set();
+    }
+    const texts: Record<string, unknown> = await this.localStorageApi.get(cards.map(textKeyOf));
+    const tooLong = cards.filter((key) => {
+      const text = texts[textKeyOf(key)];
+      return (
+        typeof text === 'string' &&
+        !fitsChromeSyncItem(textKeyOf(key), text) &&
+        syncsWithChromeProfile(textKeyOf(key), this.jsonParse(text))
+      );
+    });
+    if (tooLong.length === 0) {
+      return new Set();
+    }
+    const remoteKeys = await this.chromeSyncApi.getKeys();
+    const held = tooLong.filter((key) =>
+      [key, textKeyOf(key)].every((noteKey) => !remoteKeys.includes(noteKey) && !this.queued(noteKey)),
+    );
+    if (held.length > 0) {
+      await this.localStorageApi.set(Object.fromEntries(held.map((key) => [SYNC_HELD_PREFIX + key, '1'])));
+    }
+    return new Set(held);
+  }
+
+  /** The note's words fit now: its card, if it was held back, goes up as a refused write does. */
+  private async releaseCard(key: string): Promise<void> {
+    const marker = SYNC_HELD_PREFIX + key;
+    if ((await this.localStorageApi.get(marker))[marker]) {
+      await this.localStorageApi.set({ [SYNC_RETRY_PREFIX + key]: '1' });
+      await this.localStorageApi.remove(marker);
+      await this.retryRefusedWrites();
     }
   }
 
@@ -274,7 +359,10 @@ export class ChromeStorageApi implements StorageApi {
     const keys = Array.isArray(key) ? key : [key];
     const records = (await this.read(this.localStorageApi, keys)) as unknown[];
     const remoteKeys = keys.filter((itemKey, index) => syncsWithChromeProfile(itemKey, records[index]));
-    await this.localStorageApi.remove(key);
+    await this.localStorageApi.remove([
+      ...keys,
+      ...keys.filter((itemKey) => itemKey.startsWith(ART_BOARD_ITEM_PREFIX)).map((card) => SYNC_HELD_PREFIX + card),
+    ]);
     if (this.syncEnabled && remoteKeys.length > 0) {
       this.remoteDataQueue.push({ key: remoteKeys, action: 'remove' });
       this.syncToRemote();
@@ -389,6 +477,8 @@ export class ChromeStorageApi implements StorageApi {
       return;
     }
     const keys = markers.map((marker) => marker.slice(SYNC_RETRY_PREFIX.length));
+    // Before the records are read: from then on nothing is awaited until they are queued, so none is sent once deleted.
+    const held = await this.holdCards(keys);
     const stored: Record<string, unknown> = await this.localStorageApi.get(keys);
     const before = this.remoteDataQueue.length;
     // A marker stays until its record is sent (removed then, in syncToRemote); one with nothing left to send goes now.
@@ -397,7 +487,7 @@ export class ChromeStorageApi implements StorageApi {
       if (this.queued(key)) {
         continue;
       }
-      const value = this.toSend(key, stored[key]);
+      const value = held.has(key) ? null : this.toSend(key, stored[key]);
       if (value === null) {
         dropped.push(SYNC_RETRY_PREFIX + key);
       } else {
@@ -476,7 +566,7 @@ export class ChromeStorageApi implements StorageApi {
    *        remote modifiedDate > local modifieddate =>  update local, set trust = remote
    *  - Not found => add to local, set trust = remote
    * Local => Remote
-   *  - Not found => if trust = remote => remove from local
+   *  - Not found => if trust = remote, or brought back under another id (replacedIds) => remove from local
    */
   syncRemoteToLocal(): Promise<void> {
     // After the pass under way, if any: it then finds the notes that one took in, and adds nothing twice.
@@ -500,6 +590,31 @@ export class ChromeStorageApi implements StorageApi {
         await this.setPromise(key, remote, 'remote');
       }
     });
+  }
+
+  /**
+   * The ids of the notes held here that another device deleted, then brought back under a new id (the card's
+   * `replaces`): the same note, unless its words were written in here since, or have not come under the new id yet.
+   */
+  private replacedIds(remoteItems: Record<string, unknown>, localItems: Record<string, unknown>): Set<unknown> {
+    const replaced = new Set<unknown>();
+    for (const [key, value] of Object.entries(remoteItems)) {
+      const ids = key.startsWith(ART_BOARD_ITEM_PREFIX) ? this.jsonParse(value)?.replaces : null;
+      if (!Array.isArray(ids)) {
+        continue;
+      }
+      const back: StoredRecord | null = this.jsonParse(remoteItems[textKeyOf(key)]);
+      for (const id of ids) {
+        const ownKey = ITEM_DATA_PREFIX + id;
+        const own: StoredRecord | null = this.jsonParse(localItems[ownKey]);
+        // Its words may be gone already, from a pass that ran between the two removals.
+        const older = !(ownKey in localItems) || getTime(own?.modifiedDate ?? '') <= getTime(back?.modifiedDate ?? '');
+        if (back && older) {
+          replaced.add(id);
+        }
+      }
+    }
+    return replaced;
   }
 
   private async takeInRemote(): Promise<void> {
@@ -560,11 +675,12 @@ export class ChromeStorageApi implements StorageApi {
       }
     }
 
+    const replaced = this.replacedIds(remoteItems, localItems);
     for (const localKey of localKeys) {
       if (!remoteKeys.includes(localKey)) {
         if (localKey.startsWith('ITEM_DATA__') || localKey.startsWith('ART_BOARD_ITEM__')) {
           const localData: StoredRecord | null = this.jsonParse(localItems[localKey]);
-          if (localData?.trust === 'remote') {
+          if (localData?.trust === 'remote' || replaced.has(localData?.['id'])) {
             await this.removePromise(localKey);
             this.storeSync.sync(localKey, null, localData);
             received++;
