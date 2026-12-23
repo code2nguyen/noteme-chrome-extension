@@ -61,7 +61,7 @@ function outsideCode(markdown: string, rewrite: (text: string) => string): strin
 export function markdownToText(markdown: string): string {
   return imagesToText(markdown)
     .replace(/^- \[[ xX]\] /gm, '')
-    .replace(/<\/?(u|span|mark)\b[^>]*>/g, '')
+    .replace(/(?<!\\)<\/?(u|span|mark)\b[^>]*>/g, '')
     .replace(/(?<!\\)(\*\*|~~|==|\*)/g, '')
     .replace(/\\(.)/g, '$1');
 }

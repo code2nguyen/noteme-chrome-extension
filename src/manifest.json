@@ -5,7 +5,7 @@
   "description": "__MSG_appDescription__",
   "default_locale": "en",
   "version": "3.0.10",
-  "permissions": ["storage", "unlimitedStorage", "alarms"],
+  "permissions": ["storage", "unlimitedStorage", "alarms", "contextMenus", "activeTab", "scripting"],
   "optional_permissions": ["topSites", "favicon", "notifications", "identity"],
   "oauth2": {
     "client_id": "775658650889-7ntsdlquc44oh7vdoa758gbfaeuuek60.apps.googleusercontent.com",

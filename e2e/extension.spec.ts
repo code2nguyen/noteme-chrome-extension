@@ -1,5 +1,5 @@
 import { type BrowserContext, chromium, expect, type Locator, type Page, test as base } from '@playwright/test';
-import { mkdtempSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -25,9 +25,25 @@ import { NEWS } from '../src/app/whats-new/news';
 const MEANT_TO_FAIL = 'meant to fail';
 
 // The unpacked Manifest V3 build in Chromium, with the real chrome.storage.local and chrome.storage.sync.
-const test = base.extend<{ context: BrowserContext; newTab: () => Promise<Page> }>({
-  context: async ({}, use) => {
-    const extension = join(import.meta.dirname, '..', 'dist', 'noteme-chrome-extension');
+const test = base.extend<{ context: BrowserContext; newTab: () => Promise<Page>; readsPages: boolean }>({
+  /**
+   * Whether the extension may read example.com. A click in Chrome's own menu lets it read the tab (activeTab), which
+   * Playwright cannot do: these tests load a copy of the build that has the site in its manifest, and nothing else
+   * changed. The build as it is stands for a page Chrome does not let it read.
+   */
+  readsPages: [false, { option: true }],
+  context: async ({ readsPages }, use) => {
+    let extension = join(import.meta.dirname, '..', 'dist', 'noteme-chrome-extension');
+    if (readsPages) {
+      const copy = mkdtempSync(join(tmpdir(), 'noteme-build-'));
+      cpSync(extension, copy, { recursive: true });
+      extension = copy;
+      const manifest = JSON.parse(readFileSync(join(copy, 'manifest.json'), 'utf8')) as object;
+      writeFileSync(
+        join(copy, 'manifest.json'),
+        JSON.stringify({ ...manifest, host_permissions: ['https://example.com/*'] }),
+      );
+    }
     const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'noteme-')), {
       executablePath: process.env['CHROMIUM_PATH'] || undefined,
       // Playwright's default headless shell cannot load extensions; the full Chromium build in new headless mode can.
@@ -983,6 +999,310 @@ test('the badge for a note added from the address bar goes after a few seconds',
   await background.evaluate(() => (chrome.action.onClicked as unknown as { dispatch(tab: object): void }).dispatch({}));
   await expect(await opened).toHaveURL(/#\/main-board$/);
   expect(page.isClosed()).toBe(false);
+});
+
+/** A web page, open in a tab of its own, and the tab as Chrome tells the worker of it in a click. */
+async function openWebPage(context: BrowserContext, body: string, title = 'How to bake bread', path = 'bread') {
+  const address = `https://example.com/${path}`;
+  await context.route(address, (route) =>
+    route.fulfill({ contentType: 'text/html', body: `<!doctype html><title></title>${body}` }),
+  );
+  const web = await context.newPage();
+  await web.goto(address);
+  await web.evaluate((title) => (document.title = title), title);
+  await web.bringToFront();
+  const background = await worker(context);
+  const id = await background.evaluate(
+    async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id as number,
+  );
+  return { web, tab: { id, title, url: address } };
+}
+
+type Click = Partial<Pick<chrome.contextMenus.OnClickData, 'selectionText' | 'linkUrl' | 'pageUrl' | 'frameId'>>;
+
+/** What Chrome tells the worker once "Save to Noteme" is chosen in the menu of a right-click. */
+async function chooseSave(
+  context: BrowserContext,
+  tab: { id: number; title: string; url: string },
+  ...clicks: Click[]
+): Promise<void> {
+  const background = await worker(context);
+  await background.evaluate(
+    ([tab, clicks]) => {
+      const event = chrome.contextMenus.onClicked as unknown as { dispatch(info: object, tab: object): void };
+      for (const click of clicks) {
+        event.dispatch({ menuItemId: 'save-to-noteme', editable: false, frameId: 0, pageUrl: tab.url, ...click }, tab);
+      }
+    },
+    [tab, clicks] as const,
+  );
+}
+
+/** Selects from the start of one element to the end of another, and returns the words as Chrome's menu has them. */
+function select(web: Page, from: string, to = from): Promise<string> {
+  return web.evaluate(
+    ([from, to]) => {
+      const range = document.createRange();
+      range.setStart(document.querySelector(from) as Element, 0);
+      const last = document.querySelector(to) as Element;
+      range.setEnd(last, last.childNodes.length);
+      const selection = getSelection() as Selection;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return selection
+        .toString()
+        .trim()
+        .replace(/[\r\n]/g, ' ');
+    },
+    [from, to],
+  );
+}
+
+/** The words on a note's paper, a line each, as its notepad reads them. */
+const paperText = (note: Locator) =>
+  note.locator('c2-notepad').evaluate((pad) => (pad as unknown as { text: string }).text);
+
+const BREAD = 'How to bake bread\nhttps://example.com/bread';
+
+test('"Save to Noteme" is in the menu once, in the language of Noteme', async ({ context, newTab }) => {
+  const page = await newTab();
+  const background = await worker(context);
+  // Chrome has no way to list the items: one that is there can be updated.
+  const there = () => background.evaluate(() => chrome.contextMenus.update('save-to-noteme', {}).then(() => true));
+  await expect.poll(() => there().catch(() => false)).toBe(true);
+
+  // Chrome starts, and updates Noteme, with the item there: it is brought up to date, without an error.
+  await background.evaluate(() => {
+    const scope = globalThis as unknown as { titles: unknown[]; errors: unknown[] };
+    scope.titles = [];
+    scope.errors = [];
+    const update = chrome.contextMenus.update.bind(chrome.contextMenus) as (id: string, item: object) => Promise<void>;
+    (chrome.contextMenus as unknown as { update: typeof update }).update = async (id, item) => {
+      await update(id, item);
+      scope.titles.push((item as { title?: string }).title);
+    };
+    const error = console.error;
+    console.error = (...args: unknown[]) => {
+      scope.errors.push(args.map(String));
+      error(...args);
+    };
+    for (const event of [chrome.runtime.onInstalled, chrome.runtime.onStartup, chrome.runtime.onInstalled]) {
+      (event as unknown as { dispatch(details: object): void }).dispatch({ reason: 'update' });
+    }
+  });
+  const titles = () => background.evaluate(() => (globalThis as unknown as { titles: unknown[] }).titles);
+  await expect.poll(titles).toEqual(['Save to Noteme', 'Save to Noteme', 'Save to Noteme']);
+
+  // Another language, as Settings writes it for the worker.
+  const device = (await stored(page, 'local', 'DEVICE__SETTINGS')) as object;
+  await seed(page, 'local', { DEVICE__SETTINGS: { ...device, language: 'vi' } });
+  await expect.poll(async () => (await titles()).at(-1)).toBe('Lưu vào Noteme');
+  await seed(page, 'local', { DEVICE__SETTINGS: { ...device, language: 'fr' } });
+  await expect.poll(async () => (await titles()).at(-1)).toBe('Enregistrer dans Noteme');
+  expect(await background.evaluate(() => (globalThis as unknown as { errors: unknown[] }).errors)).toEqual([]);
+});
+
+test('a page and a link saved from the menu go first on the board, without leaving the page', async ({
+  context,
+  newTab,
+}) => {
+  const page = await newTab();
+  await openBoard(page);
+  const { web, tab } = await openWebPage(context, '<h1>Bread</h1>');
+  const tabs = context.pages().length;
+
+  await chooseSave(context, tab, {});
+  // The board open meanwhile has it.
+  await expect(card(page, 0)).toBeAttached();
+  await expect.poll(() => paperText(card(page, 0))).toBe(BREAD);
+  const background = await worker(context);
+  const button = () =>
+    background.evaluate(async () => ({
+      badge: await chrome.action.getBadgeText({}),
+      title: await chrome.action.getTitle({}),
+    }));
+  await expect.poll(button).toEqual({ badge: '✓', title: 'Note added to Noteme\nHow to bake bread' });
+
+  // Two in quick succession: both are there, in their order.
+  await chooseSave(context, tab, { linkUrl: 'https://example.org/flour' }, { linkUrl: 'https://example.org/salt.' });
+  await expect(page.locator('ntm-note-card')).toHaveCount(3);
+  await expect.poll(() => paperText(card(page, 0))).toBe(`https://example.org/salt%2E\n\n${BREAD}`);
+  expect(await paperText(card(page, 1))).toBe(`https://example.org/flour\n\n${BREAD}`);
+  expect(await paperText(card(page, 2))).toBe(BREAD);
+  expect(await stored(page, 'local', '_ART_BOARD_ITEM__IDS')).toHaveLength(3);
+
+  expect(context.pages().length).toBe(tabs);
+  expect(web.url()).toBe('https://example.com/bread');
+  // The addresses are links, each whole.
+  await page.bringToFront();
+  await expect(card(page, 0).locator('c2-notepad a.link')).toHaveCount(2);
+  expect(
+    await card(page, 0)
+      .locator('c2-notepad a.link')
+      .evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href)),
+  ).toEqual(['https://example.org/salt%2E', 'https://example.com/bread']);
+
+  // Sent through the Chrome profile by the open tab, and there after a reload.
+  const ids = (await stored(page, 'local', '_ART_BOARD_ITEM__IDS')) as string[];
+  await expect
+    .poll(async () => (await stored(page, 'sync', `ITEM_DATA__${ids[0]}`))?.data, { timeout: 10_000 })
+    .toBe(BREAD);
+  await page.reload();
+  await expect.poll(() => paperText(card(page, 0))).toBe(`https://example.org/salt%2E\n\n${BREAD}`);
+  await shot(page, 'extension-save-page');
+});
+
+test('a page saved from the menu is written as the words it is, whatever is in it', async ({ context, newTab }) => {
+  const page = await newTab();
+  await openBoard(page);
+  const title =
+    '# **Free** <u>bread</u> <img src=x onerror=alert(1)>](javascript:alert(1)) ![x](https://example.com/x.png)';
+  const { tab } = await openWebPage(context, '<p>x</p>', title, 'hostile');
+  const words =
+    '- [ ] **buy** ==now== ~~never~~ <mark data-color="2">mark</mark> <script>alert(1)</script> C:\\*.txt \\';
+  await chooseSave(
+    context,
+    tab,
+    { selectionText: words, linkUrl: 'javascript:alert(1)' },
+    { linkUrl: 'javascript:alert(1)' },
+  );
+  await expect(page.locator('ntm-note-card')).toHaveCount(2);
+  const saved = `${title}\nhttps://example.com/hostile`;
+  await expect.poll(() => paperText(card(page, 0))).toBe(saved);
+  expect(await paperText(card(page, 1))).toBe(`${words}\n\n${saved}`);
+  for (const index of [0, 1]) {
+    const paper = notepadSurface(card(page, index));
+    await expect(
+      paper.locator('strong, em, u, s, mark, script, img, input, h1, h2, h3, li, [data-checked]'),
+    ).toHaveCount(0);
+    // The one the notepad draws for the picture's address, written in the title, and the page's.
+    expect(
+      await paper.locator('a').evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href)),
+    ).toEqual(['https://example.com/x.png', 'https://example.com/hostile']);
+  }
+
+  // Edited, the note keeps them: the notepad writes the words as they are, too.
+  const ids = (await stored(page, 'local', '_ART_BOARD_ITEM__IDS')) as string[];
+  await notepadSurface(card(page, 0)).click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('!');
+  await expect.poll(async () => (await stored(page, 'local', `ITEM_DATA__${ids[1]}`)).data).toMatch(/hostile!$/);
+  await page.reload();
+  await expect.poll(() => paperText(card(page, 0))).toBe(`${saved}!`);
+  await shot(page, 'extension-save-hostile');
+  // The search reads the words as well.
+  const background = await worker(context);
+  const found = await background.evaluate(
+    () =>
+      new Promise((resolve) =>
+        (
+          chrome.omnibox.onInputChanged as unknown as {
+            dispatch(text: string, suggest: (rows: unknown) => void): void;
+          }
+        ).dispatch('Free', resolve),
+      ),
+  );
+  expect(JSON.stringify(found)).toContain('**Free** &lt;u&gt;bread&lt;/u&gt;');
+});
+
+test('words selected where Chrome lets no extension read are saved as its menu has them', async ({
+  context,
+  newTab,
+}) => {
+  const page = await newTab();
+  await openBoard(page);
+  const { web, tab } = await openWebPage(context, '<p id="a">Mix the flour.</p><p id="b">Let it rest.</p>');
+  const selectionText = await select(web, '#a', '#b');
+  const refused = await (
+    await worker(context)
+  ).evaluate(
+    (tabId) =>
+      chrome.scripting.executeScript({ target: { tabId }, func: () => 1 }).then(
+        () => '',
+        (error: Error) => error.message,
+      ),
+    tab.id,
+  );
+  expect(refused).toMatch(/Cannot access contents of/);
+  await chooseSave(context, tab, { selectionText });
+  await expect(card(page)).toBeAttached();
+  await expect.poll(() => paperText(card(page))).toBe(`Mix the flour.  Let it rest.\n\n${BREAD}`);
+});
+
+test('a very long selection says in the note where it was cut', async ({ context, newTab }) => {
+  const page = await newTab();
+  await openBoard(page);
+  const { tab } = await openWebPage(context, '<p>Long</p>');
+  await chooseSave(context, tab, { selectionText: 'Knead the dough. '.repeat(20_000) });
+  const text = async () => (await page.locator('ntm-note-card').count()) && (await paperText(card(page)));
+  await expect
+    .poll(text)
+    .toMatch(
+      /Knead the dough\.\n\[Cut here: only the first 50,000 characters of the selection were saved\]\n\nHow to bake bread\n.*bread$/,
+    );
+  const background = await worker(context);
+  await expect
+    .poll(() => background.evaluate(() => chrome.action.getTitle({})))
+    .toContain('Note added to Noteme, without the end of the selection\nKnead the dough.');
+});
+
+test.describe('on a page Noteme may read', () => {
+  test.use({ readsPages: true });
+
+  test('a selection of several paragraphs is saved with its line breaks', async ({ context, newTab }) => {
+    const page = await newTab();
+    await openBoard(page);
+    const { web, tab } = await openWebPage(
+      context,
+      `<h2 id="a">1. Mix</h2><p>The <b>flour</b>,<br>the water.</p><ul><li>Salt</li><li id="b">- Yeast</li></ul>
+       <p>Not this</p><p>See <a id="link" href="https://example.org/flour">the flour</a>.</p>
+       <textarea id="area">One\nTwo\nThree</textarea>`,
+    );
+    const selectionText = await select(web, '#a', '#b');
+    expect(selectionText).not.toContain('\n');
+    await chooseSave(context, tab, { selectionText });
+    await expect(card(page)).toBeAttached();
+    await expect.poll(() => paperText(card(page))).toBe(`1. Mix\nThe flour,\nthe water.\n\nSalt\n- Yeast\n\n${BREAD}`);
+    await page.bringToFront();
+    await shot(page, 'extension-save-selection');
+
+    // The page changed its selection since the click: what was clicked is saved, not what is there now.
+    await web.bringToFront();
+    await select(web, '#b');
+    await chooseSave(context, tab, { selectionText });
+    await expect(page.locator('ntm-note-card')).toHaveCount(2);
+    await expect.poll(() => paperText(card(page))).toBe(`${selectionText}\n\n${BREAD}`);
+
+    // A link: its words are selected by the right-click on a Mac, and are not all there is to save.
+    const linkUrl = 'https://example.org/flour';
+    await chooseSave(context, tab, { selectionText: await select(web, '#link'), linkUrl });
+    await expect(page.locator('ntm-note-card')).toHaveCount(3);
+    await expect.poll(() => paperText(card(page))).toBe(`the flour\n${linkUrl}\n\n${BREAD}`);
+
+    // Lines written in a text field.
+    await web.locator('#area').focus();
+    await web.locator('#area').selectText();
+    await chooseSave(context, tab, { selectionText: 'One Two Three' });
+    await expect(page.locator('ntm-note-card')).toHaveCount(4);
+    await expect.poll(() => paperText(card(page))).toBe(`One\nTwo\nThree\n\n${BREAD}`);
+  });
+
+  test('a page that does not answer does not hold the note back', async ({ context, newTab }) => {
+    const page = await newTab();
+    await openBoard(page);
+    const { web, tab } = await openWebPage(context, '<p id="a">Mix</p><p id="b">Rest</p>');
+    const selectionText = await select(web, '#a', '#b');
+    const busy = web.evaluate(() => {
+      setTimeout(() => {
+        const end = Date.now() + 12_000;
+        while (Date.now() < end);
+      });
+    });
+    await busy;
+    await chooseSave(context, tab, { selectionText });
+    await expect(card(page)).toBeAttached({ timeout: 6_000 });
+    await expect.poll(() => paperText(card(page))).toBe(`Mix  Rest\n\n${BREAD}`);
+  });
 });
 
 test('"nm +" alone opens a new note to write, and "nm +33…" still searches', async ({ context, newTab }) => {

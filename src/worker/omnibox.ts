@@ -212,7 +212,7 @@ function parseIds(value: unknown): string[] {
 }
 
 /**
- * The records of a note added from the address bar, to write in chrome.storage.local in one go, as the board writes a
+ * The records of a note added from the address bar or a web page, to write in chrome.storage.local in one go, as the board writes a
  * note it creates (Board.create, ArtBoardItemEffects.createArtBoardItem$): first on the board, on the paper last picked
  * for a note, its text as notepad markdown. Each record is also marked to reach chrome.storage.sync: the worker never
  * syncs, a Noteme tab sends what is marked (ChromeStorageApi.retryRefusedWrites), at once when one is open.

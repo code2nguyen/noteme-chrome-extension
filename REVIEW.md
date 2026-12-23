@@ -45,21 +45,26 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
 
 ## 3. Extension and security
 
-- **Permissions:** `storage`, `unlimitedStorage` and `alarms` (none of them shown at install), plus optional
-  `topSites`, `favicon`, `notifications` (asked for when reminders are switched on) and `identity` (asked for by Connect,
-  in Settings › Backup › Google Drive). A new permission, host
+- **Permissions:** `storage`, `unlimitedStorage`, `alarms`, `contextMenus`, `activeTab` and `scripting` (none of them
+  shown at install), plus optional `topSites`, `favicon`, `notifications` (asked for when reminders are switched on) and
+  `identity` (asked for by Connect, in Settings › Backup › Google Drive). A new permission, host
   permission or `content_security_policy` change affects every user's install prompt and the store review. Flag it,
   and check it is requested only when the feature needs it.
 - **The background worker** (`src/worker`, `background.js`) answers the address bar ("nm words" searches, "nm + words"
-  adds a note) and shows the plans' reminders. Apart from its own state in `chrome.storage.session` (the reminders
+  adds a note), saves what is right-clicked on a web page ("Save to Noteme") and shows the plans' reminders. Apart from its own state in `chrome.storage.session` (the reminders
   already shown, the badge's note), the one thing it writes is a note added from the address bar
-  (`newNoteRecords`): in `chrome.storage.local` only, in one `set`, with the board's id lists changed under the Web
+  or from a web page (`newNoteRecords`): in `chrome.storage.local` only, in one `set`, with the board's id lists changed under the Web
   Lock the tabs take for them (`id-lists-lock.ts`) and a `SYNC__RETRY__` marker per record for a tab to send. It never
   writes plans, and never writes chrome.storage.sync. It also owns the toolbar button (manifest `action`, no popup):
   a check badge for a few seconds after a note is added, and a click opens the board. Chrome stops it when idle: it must keep nothing in
   memory that it cannot read again, and register its listeners at start. It opens only this extension's own pages;
   a note's text in an address-bar row is escaped (`escapeXml`), since Chrome reads the row as XML. Its record
   (`DEVICE__SETTINGS`) is this device's and never syncs.
+- **What comes from a web page is untrusted** (`src/worker/save-page.ts`): its title, addresses and selected text go
+  through `asWords`, so the notepad reads them as words, never as markdown or HTML, and only `http` and `https`
+  addresses are kept (`webAddress`). `readSelection` is the only code Noteme runs in a page: after a click on its item,
+  in the extension's own world, to read the selection and change nothing. Flag anything that reads more of a page, runs
+  without that click, or needs a host permission or a content script in the manifest.
 - **Manifest V3:** no remote code, `eval`, `new Function` or scripts loaded from a URL.
 - **Network:** the only outside calls are Wikimedia Commons (`home/background*.ts`: the search API and the photos it
   returns) and, once the user has connected it and only on their click, their own Google Drive

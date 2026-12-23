@@ -14,6 +14,7 @@ export interface NewsEntry {
 }
 
 export const NEWS = [
+  { id: 'save-from-page', version: 'next' },
   { id: 'google-drive', version: 'next' },
   { id: 'backup-file', version: 'next' },
   { id: 'undo-bell', version: 'next' },
