@@ -130,8 +130,9 @@ describe('pageNote', () => {
       pageNote({ ...page, selectionText: text, title: text, linkUrl: `https://a.example/${text}` }, undefined, 'en');
     }
     pageNote({ ...page, linkUrl: `https://a.example/${')'.repeat(7_900)}` }, undefined, 'en');
-    expect(performance.now() - started).toBeLessThan(3_000);
-  });
+    // A third of a second on an idle computer. What is slow on such a text takes minutes.
+    expect(performance.now() - started).toBeLessThan(20_000);
+  }, 30_000);
 
   it('says an address is too long rather than cut it', () => {
     const linkUrl = `https://example.org/${'a'.repeat(MAX_ADDRESS)}`;
