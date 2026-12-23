@@ -20,12 +20,16 @@ export class ChromeDriveAuth implements DriveAuth {
     }
   }
 
-  async token(): Promise<string> {
+  /**
+   * Google asks the user, in a window of its own, only when `ask` is set: the answer may never come, so whoever asks
+   * must be able to stop waiting.
+   */
+  async token(ask = false): Promise<string> {
     if (!chrome.identity?.getAuthToken) {
       throw new DriveError('refused', 'no permission');
     }
     const { token, grantedScopes } = await chrome.identity
-      .getAuthToken({ interactive: true })
+      .getAuthToken({ interactive: ask })
       .catch((error: unknown) => Promise.reject(new DriveError(reasonOf(error), messageOf(error))));
     // Google's window lets the user untick what is asked.
     if (!token || (grantedScopes && !grantedScopes.includes(DRIVE_SCOPE))) {
@@ -46,8 +50,11 @@ export class ChromeDriveAuth implements DriveAuth {
    * taken back: that would disconnect the user's other computers too.
    */
   async disconnect(): Promise<void> {
-    await chrome.identity?.clearAllCachedAuthTokens();
-    await chrome.permissions.remove(IDENTITY);
+    try {
+      await chrome.identity?.clearAllCachedAuthTokens();
+    } finally {
+      await chrome.permissions.remove(IDENTITY);
+    }
   }
 }
 
@@ -56,12 +63,12 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 /** Chrome tells its reasons in words only. */
 function reasonOf(error: unknown): DriveFailure {
   const message = messageOf(error);
-  // Edge, Brave and others have the function without Google's accounts behind it.
-  if (/unsupported|not supported|not enabled/i.test(message)) {
+  // Edge, Brave and others have the function without Google's accounts behind it; Chrome can be told not to sign in.
+  if (/unsupported|not supported|not enabled|disabled|turned off/i.test(message)) {
     return 'unsupported';
   }
-  if (/connection|network|internet/i.test(message)) {
+  if (/connection|network|internet|could not be loaded/i.test(message)) {
     return 'offline';
   }
-  return /approve|granted|revoked|signed in|cancel|denied|closed/i.test(message) ? 'refused' : 'other';
+  return /approve|granted|revoked|signed in|interaction required/i.test(message) ? 'refused' : 'other';
 }

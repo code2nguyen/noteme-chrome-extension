@@ -27,9 +27,12 @@ describe('localeTag', () => {
 });
 
 describe('catalogs', () => {
-  it('have the same keys in every language, with no empty message', () => {
-    const keys = Object.keys(CATALOGS.en).sort();
-    for (const catalog of Object.values(CATALOGS)) {
+  it.each([
+    ['every tab’s', CATALOGS],
+    ['the backup’s', BACKUP_TEXTS],
+  ])('have the same keys in every language, with no empty message: %s', (_, texts) => {
+    const keys = Object.keys(texts.en).sort();
+    for (const catalog of Object.values(texts)) {
       expect(Object.keys(catalog).sort()).toEqual(keys);
       for (const message of Object.values(catalog)) {
         expect(typeof message === 'function' || (message as string).trim().length > 0).toBe(true);

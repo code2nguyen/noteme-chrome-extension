@@ -196,9 +196,12 @@ Chrome, `drive-auth.ts` has the token from Chrome, `drive.service.ts` ties them 
 - **What is saved.** The backup file, readable by whoever can open the user's Drive. Its private properties
   (`appProperties`) say which computer saved it, when, on which system and with how many notes.
 - **One file for each computer.** Saving again takes the place of the backup of that computer alone, so a new, empty
-  Noteme never takes the place of a full one. Google Drive keeps earlier versions of a file for a time.
+  Noteme never takes the place of a full one. Nor does one that lost something: with less than half the notes of the last
+  one, or pictures that could not be read, a backup is saved next to it. Google Drive keeps earlier versions of a file
+  for a time.
 - **Finding it.** By a property, not by its name or folder: the user can rename it and move it. One in the bin is left.
-- **What fails.** A connection lost while sending goes on from where it was. A refused token is asked for again once. What
+- **What fails.** Google asks the user only when they click, and that wait can be left. A connection lost while sending
+  goes on from where it was. A refused token is asked for again once. What
   may pass is tried again, 5 times in all; the rest is said at once.
 - **Disconnect** forgets the account on this computer only. Taking the access back for every computer is done in the
   Google account (Security > Third-party connections).

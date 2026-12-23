@@ -1,8 +1,9 @@
 import { inject, Injectable, InjectionToken, signal } from '@angular/core';
 import { uuid } from '../../services/utils';
+import { countNotes } from '../backup-counts';
 import type { MadeBackup } from '../backup-restore';
 import { ChromeDriveAuth } from './drive-auth';
-import { DriveBackup, DriveClient } from './drive-client';
+import { DriveBackup, DriveClient, DriveError } from './drive-client';
 
 /** What this device remembers of Google Drive. No account and no token: Chrome has those. */
 const STATE_KEY = 'noteme-drive';
@@ -26,6 +27,9 @@ export class DriveService {
   private readonly client = new DriveClient(this.auth);
   private readonly stored = signal(readState());
 
+  /** Bumped by Disconnect: an answer that comes after it connects nothing. */
+  private run = 0;
+
   readonly available = ChromeDriveAuth.available();
   readonly state = this.stored.asReadonly();
 
@@ -35,38 +39,57 @@ export class DriveService {
   }
 
   /**
-   * Must run inside a click. Google may ask the user, in a window of its own: this only ends once they answer there,
-   * or never.
+   * Must run inside a click. `onAsk` is called when Google has to ask the user, in a window of its own: from then on
+   * this only ends once they answer there, or never.
    */
-  async connect(): Promise<void> {
+  async connect(onAsk: () => void): Promise<void> {
+    const run = this.run;
     await this.auth.allow();
-    await this.auth.token();
-    this.change({ connected: true });
+    try {
+      await this.auth.token();
+    } catch (error) {
+      if (error instanceof DriveError && ['offline', 'unsupported'].includes(error.reason)) {
+        throw error;
+      }
+      onAsk();
+      await this.auth.token(true);
+    }
+    if (run === this.run) {
+      this.change({ connected: true });
+    }
   }
 
   async disconnect(): Promise<void> {
-    this.change({ connected: false });
+    this.run++;
+    // Another account may be connected next, with nothing saved in it.
+    this.change({ connected: false, saved: undefined });
     await this.auth.disconnect();
   }
 
-  save(make: () => Promise<MadeBackup>): Promise<MadeBackup> {
+  save(make: () => Promise<MadeBackup>): Promise<MadeBackup & { keptBefore: boolean }> {
     return this.alone(async () => {
       const made = await make();
       const created = new Date().toISOString();
       const system = systemName();
-      await this.client.save(made.file, `Noteme${system ? ` (${system})` : ''}.jsonl.gz`, {
+      const { notes = 0, papers = 0 } = countNotes(made.notes);
+      const { keptBefore } = await this.client.save(made.file, `Noteme${system ? ` (${system})` : ''}.jsonl.gz`, {
         device: this.stored().device,
         created,
-        notes: made.notes.length,
+        notes,
+        papers,
+        missing: made.missingImages,
         system,
       });
       this.change({ saved: created });
-      return made;
+      return { ...made, keptBefore };
     });
   }
 
-  backups(): Promise<DriveBackup[]> {
-    return this.client.list();
+  /** Those in Drive now, which also tell when this computer last saved: one may have been deleted there. */
+  async backups(): Promise<DriveBackup[]> {
+    const backups = await this.client.list();
+    this.change({ saved: backups.find(({ device }) => device === this.stored().device)?.created });
+    return backups;
   }
 
   read(id: string): Promise<Blob> {

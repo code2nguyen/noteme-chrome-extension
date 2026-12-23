@@ -19,11 +19,9 @@ import '@c2n/components/list-item';
 import '@c2n/components/switch';
 import '@c2n/components/toggletip';
 import type { Switch } from '@c2n/components/switch';
-import { ExtensionId } from '../extension-id';
 import { I18n } from '../i18n/i18n.service';
-import { isSupportedNote, normalizeArtBoardItem } from '../services/migration';
-import { ArtBoardItem } from '../store/models';
 import { DEFAULT_WORKSPACE_ID } from '../workspace/workspace';
+import { countNotes, Counts, isShown } from './backup-counts';
 import { BackupFile, BackupRefusedError, readBackup } from './backup-format';
 import { changesNothing, RestorePlan } from './backup-merge';
 import type { MadeBackup, RestoreResult } from './backup-restore';
@@ -33,7 +31,17 @@ import { DriveService } from './drive/drive.service';
 import { BACKUP_TEXTS, type BackupTexts } from './texts';
 
 type Step =
-  | { is: 'idle' | 'saving' | 'reading' | 'connecting' | 'saving to Drive' | 'looking in Drive' }
+  | {
+      is:
+        | 'idle'
+        | 'saving'
+        | 'reading'
+        | 'connecting'
+        | 'asked'
+        | 'disconnecting'
+        | 'saving to Drive'
+        | 'looking in Drive';
+    }
   /** Google Drive has the backups of several computers. */
   | { is: 'choosing'; backups: DriveBackup[] }
   /** A file was read: what it holds and would change, for the user to confirm. */
@@ -52,8 +60,6 @@ interface Said {
   heading?: string;
   text: string;
 }
-
-type Counts = Partial<Record<'notes' | 'papers' | 'pictures' | 'plans' | 'workspaces' | 'others', number>>;
 
 /** How long a file handed to the browser to be saved stays readable, in ms. */
 const DOWNLOAD_TIME = 60_000;
@@ -107,11 +113,11 @@ export class BackupPanel {
   readonly choices = computed(() => {
     const step = this.step();
     const here = this.drive.state().device;
-    return (step.is === 'choosing' ? step.backups : []).map(({ id, created, notes, system, device }) => ({
+    return (step.is === 'choosing' ? step.backups : []).map(({ id, created, notes, papers, system, device }) => ({
       id,
       title: this.when(created),
       about: [
-        this.words('backup.notes', notes),
+        this.list({ notes, papers }) || this.words('backup.notes', 0),
         ...(system ? [system] : []),
         ...(device === here ? [this.words('drive.here')] : []),
       ].join(' · '),
@@ -123,7 +129,7 @@ export class BackupPanel {
       if (this.open()) {
         untracked(() => this.drive.refresh());
       } else {
-        untracked(() => (!this.busy() || this.step().is === 'connecting') && this.step.set({ is: 'idle' }));
+        untracked(() => (!this.busy() || this.step().is === 'asked') && this.step.set({ is: 'idle' }));
       }
     });
   }
@@ -148,7 +154,7 @@ export class BackupPanel {
     if (this.busy()) {
       return;
     }
-    if (await this.isConnected()) {
+    if (await this.isConnected('connecting')) {
       this.step.set({ is: 'idle' });
       // Connect gave its place to what can be done now.
       this.focusAnswer();
@@ -156,14 +162,14 @@ export class BackupPanel {
   }
 
   /**
-   * Whether Google lets Noteme in, asking the user when it has to. The answer may never come, so the wait can be left
-   * (`cancel`): one that comes after that changes nothing on screen.
+   * Whether Google lets Noteme in, on the way to `next`. When it has to ask the user, the answer may never come: that
+   * wait can be left (`cancel`), and an answer that comes after changes nothing on screen.
    */
-  private async isConnected(): Promise<boolean> {
-    const waiting: Step = { is: 'connecting' };
+  private async isConnected(next: 'connecting' | 'saving to Drive' | 'looking in Drive'): Promise<boolean> {
+    let waiting: Step = { is: next };
     this.step.set(waiting);
     try {
-      await this.drive.connect();
+      await this.drive.connect(() => this.step.set((waiting = { is: 'asked' })));
       return this.step() === waiting;
     } catch (error) {
       if (this.step() === waiting) {
@@ -178,18 +184,25 @@ export class BackupPanel {
     if (this.busy()) {
       return;
     }
-    await this.drive.disconnect().catch((error: unknown) => console.error(error));
-    this.say({ variant: 'success', text: this.words('drive.disconnected') });
+    this.step.set({ is: 'disconnecting' });
+    try {
+      await this.drive.disconnect();
+      this.say({ variant: 'success', text: this.words('drive.disconnected') });
+    } catch (error) {
+      this.sayDrive(error);
+    }
     this.focusAnswer();
   }
 
   async saveToDrive(): Promise<void> {
-    if (this.busy() || !(await this.isConnected())) {
+    if (this.busy() || !(await this.isConnected('saving to Drive'))) {
       return;
     }
     this.step.set({ is: 'saving to Drive' });
     try {
-      this.say(this.savedMessage(await this.drive.save(() => this.backup.backUp()), 'drive'));
+      const made = await this.drive.save(() => this.backup.backUp());
+      const said = this.savedMessage(made, 'drive');
+      this.say(made.keptBefore ? { variant: 'warning', text: `${said.text} ${this.words('drive.saved.kept')}` } : said);
     } catch (error) {
       this.sayDrive(error);
     }
@@ -198,7 +211,7 @@ export class BackupPanel {
 
   /** The one backup there is, or the choice between those of several computers. */
   async lookInDrive(): Promise<void> {
-    if (this.busy() || !(await this.isConnected())) {
+    if (this.busy() || !(await this.isConnected('looking in Drive'))) {
       return;
     }
     this.step.set({ is: 'looking in Drive' });
@@ -437,14 +450,6 @@ export class BackupPanel {
       .map(([what, count]) => this.words(`backup.${what}` as `backup.${keyof Counts}`, count!));
     return new Intl.ListFormat(this.i18n.locale(), { type: 'conjunction' }).format(parts);
   }
-}
-
-const isShown = (card: ArtBoardItem) => isSupportedNote(normalizeArtBoardItem(card));
-
-function countNotes(cards: ArtBoardItem[]): Counts {
-  const shown = cards.filter(isShown);
-  const papers = shown.filter(({ extensionId }) => extensionId === ExtensionId.Page).length;
-  return { notes: shown.length - papers, papers };
 }
 
 /** The one there always is does not count. */

@@ -72,6 +72,7 @@ export const backupVi: Translation<typeof backupEn> = {
   'drive.save.last': (date) => `Lần lưu gần nhất: ${date}`,
   'drive.saved': (what) => `Bản sao lưu đã ở trong Google Drive của bạn, gồm ${what}.`,
   'drive.saved.empty': 'Bản sao lưu đã ở trong Google Drive của bạn. Chưa có ghi chú nào trong đó.',
+  'drive.saved.kept': 'Bản này có ít hơn nhiều so với bản trước, và bản trước vẫn còn ở đó.',
   'drive.restore': 'Khôi phục từ Google Drive',
   'drive.restore.action': 'Khôi phục',
   'drive.looking': 'Đang tìm trong Google Drive của bạn…',

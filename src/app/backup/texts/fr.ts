@@ -101,6 +101,7 @@ export const backupFr: Translation<typeof backupEn> = {
   'drive.save.last': (date) => `Dernier enregistrement : ${date}`,
   'drive.saved': (what) => `La sauvegarde est dans votre Google Drive, avec ${what}.`,
   'drive.saved.empty': 'La sauvegarde est dans votre Google Drive. Elle ne contient encore aucune note.',
+  'drive.saved.kept': 'Elle contient bien moins que la dernière, qui y est toujours aussi.',
   'drive.restore': 'Restaurer depuis Google Drive',
   'drive.restore.action': 'Restaurer',
   'drive.looking': 'Recherche dans votre Google Drive…',

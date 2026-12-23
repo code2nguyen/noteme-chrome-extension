@@ -1442,13 +1442,25 @@ test('a note the profile still has is not restored a second time next to it', as
  */
 async function fakeDrive(context: BrowserContext) {
   const files = new Map<string, { name: string; appProperties: Record<string, string>; content: Buffer }>();
-  const drive = { files, answer: 'yes' as 'yes' | 'no' | 'none', full: false, drop: false, requests: 0 };
+  const drive = {
+    files,
+    /** What the user answers in Google's window, and whether they gave access already: then it does not ask. */
+    answer: 'yes' as 'yes' | 'no' | 'none',
+    granted: false,
+    full: false,
+    drop: false,
+    requests: 0,
+  };
   let pending: { id: string; change: object } | undefined;
-  await context.exposeFunction('askGoogle', () => drive.answer);
+  await context.exposeFunction('askGoogle', (interactive: boolean) => {
+    if (interactive && drive.answer === 'yes') drive.granted = true;
+    return drive.granted ? 'yes' : interactive ? drive.answer : 'no';
+  });
   await context.addInitScript(() => {
     if (typeof chrome === 'undefined' || !chrome.permissions) return;
-    const getAuthToken = async () => {
-      const answer = await (globalThis as unknown as { askGoogle: () => Promise<string> }).askGoogle();
+    const getAuthToken = async ({ interactive }: { interactive: boolean }) => {
+      const { askGoogle } = globalThis as unknown as { askGoogle: (interactive: boolean) => Promise<string> };
+      const answer = await askGoogle(interactive);
       if (answer === 'none') return new Promise<never>(() => undefined);
       if (answer !== 'yes') throw new Error('The user did not approve access.');
       return { token: 'token', grantedScopes: ['https://www.googleapis.com/auth/drive.file'] };
@@ -1491,6 +1503,9 @@ async function fakeDrive(context: BrowserContext) {
       return json({ id });
     }
     expect(request.headers()['authorization']).toBe('Bearer token');
+    if (!drive.granted) {
+      return json({ error: { errors: [{ reason: 'authError' }] } }, 401);
+    }
     if (url.pathname.startsWith('/upload/')) {
       if (drive.full) {
         return json({ error: { errors: [{ reason: 'storageQuotaExceeded' }] } }, 403);
@@ -1580,9 +1595,42 @@ test('a backup saved to Google Drive on one computer is restored from it on anot
   await expect(there).toContainText('Nothing to restore: all of it is already here.');
   await there.getByRole('button', { name: 'Close' }).click();
 
+  // The notes here are gone, and it is saved all the same: the backup that has them stays.
+  await forgetEverything(page);
+  await there.getByRole('button', { name: 'Save to Google Drive' }).click();
+  await expect(there.locator('c2-banner')).toContainText('much less than the last one, which is still there too.');
+  expect([...drive.files.values()].map(({ appProperties }) => appProperties['notes'])).toEqual(['1', '1', '0']);
+
   await there.getByRole('button', { name: 'Disconnect' }).click();
   await expect(there.locator('c2-banner')).toContainText('Your backups are still there.');
   await expect(there.getByRole('button', { name: 'Connect, Google Drive' })).toBeVisible();
   expect(await allowed()).toBe(false);
-  expect(drive.files.size).toBe(2);
+  expect(drive.files.size).toBe(3);
+});
+
+test('access to Google Drive taken back while it is used is said, and never leaves Settings waiting', async ({
+  context,
+  newTab,
+}) => {
+  const drive = await fakeDrive(context);
+  const page = await newTab();
+  const panel = await openBackup(page);
+  await panel.getByRole('button', { name: 'Connect, Google Drive' }).click();
+  const save = panel.getByRole('button', { name: 'Save to Google Drive' });
+  await expect(save).toBeVisible();
+  // Taken back in the Google account, between the click and the first request; Google's window would not be answered.
+  await context.route('https://www.googleapis.com/drive/v3/files?**', async (route) => {
+    drive.granted = false;
+    drive.answer = 'none';
+    await route.fallback();
+  });
+  await save.click();
+  await expect(panel.locator('c2-banner')).toContainText('Noteme was not given access.');
+  await expect(save).toBeEnabled();
+  // The next click asks again, and that wait can be left.
+  await save.click();
+  await expect(panel).toContainText('Waiting for your answer in Google’s window…');
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(save).toBeEnabled();
+  expect(drive.files.size).toBe(0);
 });

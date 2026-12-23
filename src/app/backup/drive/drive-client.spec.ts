@@ -2,11 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BackupLabel, DriveClient } from './drive-client';
 
-const label: BackupLabel = { device: 'here', created: '2026-12-23T10:00:00.000Z', notes: 12, system: 'macOS' };
-const file = (id: string, change: object = {}) => ({
-  id,
-  appProperties: { noteme: 'backup', ...label, notes: '12', ...change },
-});
+const label: BackupLabel = {
+  device: 'here',
+  created: '2026-12-23T10:00:00.000Z',
+  notes: 9,
+  papers: 3,
+  missing: 0,
+  system: 'macOS',
+};
+const properties = { noteme: 'backup', ...label, notes: '9', papers: '3', missing: '0' };
+const file = (id: string, change: object = {}) => ({ id, appProperties: { ...properties, ...change } });
 const SESSION = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=1';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const refusal = (status: number, reason: string) => json({ error: { errors: [{ reason }] } }, status);
@@ -49,6 +54,8 @@ describe('the backups in Drive', () => {
     const query = new URL(asked[0].url).searchParams;
     expect(query.get('q')).toContain("value='backup'");
     expect(query.get('q')).toContain('trashed = false');
+    // One shared by someone else is not the user's.
+    expect(query.get('q')).toContain("'me' in owners");
     expect(asked[0].headers['Authorization']).toBe('Bearer token-0');
     expect(new URL(asked[1].url).searchParams.get('pageToken')).toBe('more');
   });
@@ -67,7 +74,7 @@ describe('saving a backup', () => {
     expect(asked[1].method).toBe('POST');
     expect(JSON.parse(String(asked[1].body))).toEqual({
       name: 'Noteme.gz',
-      appProperties: { noteme: 'backup', ...label, notes: '12' },
+      appProperties: properties,
     });
     expect(asked[2]).toMatchObject({ url: SESSION, method: 'PUT', headers: {} });
     expect(await (asked[2].body as Blob).text()).toBe('0123456789');
@@ -107,6 +114,37 @@ describe('saving a backup', () => {
     const all = drive(none(), session(), null, json({}));
     await all.client.save(backup, 'Noteme.gz', label);
     expect(all.asked).toHaveLength(4);
+  });
+
+  it('asks for another place to send to when the one it had is no longer valid', async () => {
+    const { client, asked } = drive(
+      json({ files: [file('mine')] }),
+      session(),
+      null,
+      refusal(404, ''),
+      session(),
+      json({}),
+    );
+    await client.save(backup, 'Noteme.gz', label);
+    // The same file all along, sent again from its start.
+    expect(asked.map(({ method }) => method)).toEqual(['GET', 'PATCH', 'PUT', 'PUT', 'PATCH', 'PUT']);
+    expect(await (asked[5].body as Blob).text()).toBe('0123456789');
+  });
+
+  it.each([
+    ['nothing in it', { notes: 0, papers: 0 }],
+    ['far fewer notes', { notes: 3, papers: 2 }],
+    ['pictures it could not read', { missing: 1 }],
+  ])('leaves the one before when the new one has %s', async (_, change) => {
+    const { client, asked } = drive(json({ files: [file('mine')] }), session(), json({}));
+    expect(await client.save(backup, 'Noteme.gz', { ...label, ...change })).toEqual({ keptBefore: true });
+    expect(asked[1].method).toBe('POST');
+  });
+
+  it('takes the place of the last one when a few notes were deleted', async () => {
+    const { client, asked } = drive(json({ files: [file('mine')] }), session(), json({}));
+    expect(await client.save(backup, 'Noteme.gz', { ...label, notes: 5 })).toEqual({ keptBefore: false });
+    expect(asked[1].method).toBe('PATCH');
   });
 
   it('sends the notes nowhere but to Drive', async () => {

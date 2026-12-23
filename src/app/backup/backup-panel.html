@@ -80,7 +80,7 @@
         </div>
         <c2-button
           class="backup__button"
-          [running]="step().is === 'connecting'"
+          [running]="step().is === 'connecting' || step().is === 'asked'"
           [disabled]="busy()"
           [attr.aria-label]="words('drive.connect') + ', ' + words('drive.title')"
           (click)="connectDrive()"
@@ -96,7 +96,7 @@
       @case ('reading') {
         <p class="backup__text" role="status">{{ words('backup.reading') }}</p>
       }
-      @case ('connecting') {
+      @case ('asked') {
         <div class="backup__row">
           <p class="backup__text" role="status">{{ words('drive.connecting') }}</p>
           <c2-button class="backup__button backup__cancel" (click)="cancel()">{{ t('common.cancel') }}</c2-button>

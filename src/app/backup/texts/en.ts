@@ -97,6 +97,7 @@ export const backupEn = {
   'drive.save.last': (date: string) => `Last saved ${date}`,
   'drive.saved': (what: string) => `The backup is in your Google Drive, with ${what}.`,
   'drive.saved.empty': 'The backup is in your Google Drive. There are no notes in it yet.',
+  'drive.saved.kept': 'It holds much less than the last one, which is still there too.',
   'drive.restore': 'Restore from Google Drive',
   'drive.restore.action': 'Restore',
   'drive.looking': 'Looking in your Google Drive…',

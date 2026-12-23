@@ -13,7 +13,7 @@ const FIELDS = 'id,appProperties';
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
 export interface DriveAuth {
-  /** A token for DRIVE_SCOPE. Asks the user when it has to; rejects with a DriveError when there is none. */
+  /** A token for DRIVE_SCOPE, without asking the user anything; rejects with a DriveError when there is none. */
   token(): Promise<string>;
   /** Google refused this token: the next one asked for is another. */
   forget(token: string): Promise<void>;
@@ -43,6 +43,9 @@ export interface BackupLabel {
   /** When (ISO date). */
   created: string;
   notes: number;
+  papers: number;
+  /** Pictures its notes show that it does not have. */
+  missing: number;
   /** The computer's system, to tell two apart: "macOS". */
   system: string;
 }
@@ -69,7 +72,7 @@ export class DriveClient {
     let page: string | undefined;
     do {
       const query = new URLSearchParams({
-        q: "appProperties has { key='noteme' and value='backup' } and trashed = false",
+        q: "appProperties has { key='noteme' and value='backup' } and trashed = false and 'me' in owners",
         fields: `nextPageToken,files(${FIELDS})`,
         pageSize: '100',
         ...(page ? { pageToken: page } : {}),
@@ -84,19 +87,25 @@ export class DriveClient {
     return found.sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
   }
 
-  /** Save a backup, in the place of the one this computer saved before. Drive keeps that one as an earlier version. */
-  async save(backup: Blob, name: string, label: BackupLabel): Promise<void> {
-    const before = (await this.list()).find(({ device }) => device === label.device);
+  /**
+   * Save a backup, in the place of the last one this computer saved: Drive keeps that as an earlier version. One that
+   * holds far less is saved next to it instead, for something may have been lost here since.
+   */
+  async save(backup: Blob, name: string, label: BackupLabel): Promise<{ keptBefore: boolean }> {
+    const last = (await this.list()).find(({ device }) => device === label.device);
+    const keptBefore = !!last && holdsFarLess(label, last);
+    const before = keptBefore ? undefined : last;
     try {
       await this.upload(backup, name, label, before?.id);
     } catch (error) {
       // Deleted between the two.
       if (before && error instanceof DriveError && error.reason === 'gone') {
         await this.upload(backup, name, label);
-        return;
+      } else {
+        throw error;
       }
-      throw error;
     }
+    return { keptBefore };
   }
 
   async read(id: string): Promise<Blob> {
@@ -107,10 +116,10 @@ export class DriveClient {
 
   /**
    * A resumable upload: asked for first, then sent whole. When the connection is lost, Google says how much it has, and
-   * the rest is sent.
+   * the rest is sent. An address no longer valid is asked for again.
    */
   private async upload(backup: Blob, name: string, label: BackupLabel, id?: string): Promise<void> {
-    const session = await this.openUpload(backup, name, label, id);
+    let session = await this.openUpload(backup, name, label, id);
     let sent = 0;
     for (let attempt = 0; ;) {
       const response = await this.send(session, backup.slice(sent), sent > 0 ? { from: sent, of: backup.size } : null);
@@ -118,13 +127,19 @@ export class DriveClient {
         return;
       }
       const failure = await failureOf(response);
-      if (!failure.passing || attempt >= RETRIES) {
-        throw failure;
+      const isOver = failure.reason === 'gone';
+      if (!(failure.passing || isOver) || attempt >= RETRIES) {
+        throw isOver ? new DriveError('other', failure.message) : failure;
       }
       await this.wait(attempt++);
-      const asked = await this.send(session, null, { of: backup.size });
+      const asked = isOver ? response : await this.send(session, null, { of: backup.size });
       if (asked?.ok) {
         return;
+      }
+      if (asked?.status === 404 || asked?.status === 410) {
+        session = await this.openUpload(backup, name, label, id);
+        sent = 0;
+        continue;
       }
       // 308: this much is there. A browser gives it as it is, for it names no other address.
       if (asked?.status === 308) {
@@ -138,8 +153,11 @@ export class DriveClient {
   }
 
   private async openUpload(backup: Blob, name: string, label: BackupLabel, id?: string): Promise<string> {
-    const { device, created, system, notes } = label;
-    const appProperties = { noteme: 'backup', device, created, system, notes: String(notes) };
+    const { device, created, system, notes, papers, missing } = label;
+    const appProperties = {
+      ...{ noteme: 'backup', device, created, system },
+      ...{ notes: String(notes), papers: String(papers), missing: String(missing) },
+    };
     const response = await this.request(
       `${UPLOADS}${id ? `/${encodeURIComponent(id)}` : ''}?uploadType=resumable&fields=id`,
       {
@@ -206,7 +224,8 @@ async function failureOf(response: Response | undefined): Promise<DriveError> {
   if (status === 404 || status === 410) {
     return new DriveError('gone', detail);
   }
-  if (status === 429 || status >= 500 || /rateLimitExceeded/i.test(said)) {
+  // 308: a part of an upload arrived.
+  if (status === 308 || status === 429 || status >= 500 || /rateLimitExceeded/i.test(said)) {
     return new DriveError('other', detail, true);
   }
   if (/storageQuotaExceeded/i.test(said)) {
@@ -215,11 +234,24 @@ async function failureOf(response: Response | undefined): Promise<DriveError> {
   return new DriveError(status === 401 || /insufficient/i.test(said) ? 'refused' : 'other', detail);
 }
 
+/** Half the notes gone, or pictures that were there: more than a tidy-up. */
+function holdsFarLess(backup: BackupLabel, last: BackupLabel): boolean {
+  return backup.notes + backup.papers < (last.notes + last.papers) / 2 || backup.missing > last.missing;
+}
+
 function parseBackup(file: unknown): DriveBackup | undefined {
   const { id, appProperties } = (file ?? {}) as { id?: unknown; appProperties?: Record<string, unknown> };
-  const { device, created, system, notes } = appProperties ?? {};
+  const { device, created, system, notes, papers, missing } = appProperties ?? {};
   if (typeof id !== 'string' || typeof created !== 'string' || Number.isNaN(Date.parse(created))) {
     return undefined;
   }
-  return { id, created, device: String(device ?? ''), system: String(system ?? ''), notes: Number(notes) || 0 };
+  return {
+    id,
+    created,
+    device: String(device ?? ''),
+    system: String(system ?? ''),
+    notes: Number(notes) || 0,
+    papers: Number(papers) || 0,
+    missing: Number(missing) || 0,
+  };
 }
