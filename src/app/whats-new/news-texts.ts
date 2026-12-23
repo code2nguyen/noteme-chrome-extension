@@ -32,8 +32,8 @@ export const NEWS_TEXTS: Record<NewsId, Record<Language, NewsText>> = {
   },
   'google-drive': {
     en: {
-      title: 'Your backup in Google Drive',
-      text: 'Connect your Google Drive to save your backup there, and restore it on another computer.',
+      title: 'The same notes on all your computers',
+      text: 'Connect your Google Drive to keep your notes, pictures and plans in sync, or to save a backup there.',
       steps: [
         [
           'Google Drive is in Settings',
@@ -42,8 +42,8 @@ export const NEWS_TEXTS: Record<NewsId, Record<Language, NewsText>> = {
       ],
     },
     fr: {
-      title: 'Votre sauvegarde dans Google Drive',
-      text: 'Connectez votre Google Drive pour y enregistrer votre sauvegarde, et la restaurer sur un autre ordinateur.',
+      title: 'Les mêmes notes sur tous vos ordinateurs',
+      text: 'Connectez votre Google Drive pour synchroniser vos notes, images et événements, ou pour y enregistrer une sauvegarde.',
       steps: [
         [
           'Google Drive est dans les Réglages',
@@ -52,8 +52,8 @@ export const NEWS_TEXTS: Record<NewsId, Record<Language, NewsText>> = {
       ],
     },
     vi: {
-      title: 'Bản sao lưu trong Google Drive',
-      text: 'Kết nối Google Drive để lưu bản sao lưu ở đó và khôi phục trên máy tính khác.',
+      title: 'Cùng ghi chú trên mọi máy tính',
+      text: 'Kết nối Google Drive để đồng bộ ghi chú, hình ảnh và kế hoạch, hoặc để lưu bản sao lưu ở đó.',
       steps: [
         [
           'Google Drive nằm trong Cài đặt',

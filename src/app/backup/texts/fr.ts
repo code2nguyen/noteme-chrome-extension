@@ -92,8 +92,8 @@ export const backupFr: Translation<typeof backupEn> = {
   'drive.connect': 'Connecter',
   'drive.connecting': 'En attente de votre réponse dans la fenêtre de Google…',
   'drive.connect.about':
-    'Enregistrez votre sauvegarde dans votre propre Google Drive, et restaurez-la sur un autre ordinateur.',
-  'drive.access': 'Noteme n’y voit que les sauvegardes qu’il enregistre, aucun de vos autres fichiers.',
+    'Enregistrez une sauvegarde dans votre propre Google Drive, ou gardez les mêmes notes sur tous vos ordinateurs.',
+  'drive.access': 'Noteme n’y voit que ce qu’il y enregistre, aucun de vos autres fichiers.',
   'drive.disconnect': 'Déconnecter',
   'drive.disconnected': 'Cet ordinateur est déconnecté de Google Drive. Vos sauvegardes y sont toujours.',
   'drive.save': 'Enregistrer dans Google Drive',
@@ -108,6 +108,31 @@ export const backupFr: Translation<typeof backupEn> = {
   'drive.none': 'Il n’y a pas encore de sauvegarde de Noteme dans votre Google Drive.',
   'drive.choose': 'Quelle sauvegarde ?',
   'drive.here': 'cet ordinateur',
+  'sync.switch': 'Synchroniser vos ordinateurs',
+  'sync.description':
+    'Les mêmes notes, images, événements et espaces de travail sur chacun, peu après une modification',
+  'sync.about':
+    'Activez la synchronisation sur chacun de vos ordinateurs. Elle remplace celle de votre profil Chrome, qu’elle y désactive. Ce que vous supprimez sur l’un est supprimé aussi sur les autres, sauf si vous l’y avez modifié entre-temps. Quand une note est modifiée sur deux d’entre eux, la version la plus récente reste et l’autre va dans les Archives. Vos réglages n’en font pas partie. Ce qui est dans votre Google Drive n’est pas chiffré.',
+  'sync.running': 'Synchronisation…',
+  'sync.last': (date) => `Dernière synchronisation : ${date}`,
+  'sync.never': 'Pas encore synchronisé',
+  'sync.now': 'Synchroniser',
+  'sync.connect': 'Reconnecter',
+  'sync.failed': 'Vos ordinateurs ne sont pas synchronisés',
+  'sync.failed.refused': 'Google ne laisse plus entrer Noteme sur cet ordinateur. Reconnectez-vous pour continuer.',
+  'sync.failed.offline': 'Il n’y a pas de connexion. Noteme réessaie tout seul.',
+  'sync.failed.full': 'Il n’y a plus de place dans votre Google Drive. Faites-en, et Noteme réessaie tout seul.',
+  'sync.failed.unsupported':
+    'Ce navigateur ne permet pas à Noteme de se connecter à Google. Enregistrez plutôt un fichier de sauvegarde.',
+  'sync.failed.other': 'Google n’a pas répondu comme prévu. Noteme réessaie tout seul.',
+  'sync.newer': 'Mettez Noteme à jour sur cet ordinateur',
+  'sync.failed.newer':
+    'Un autre ordinateur a un Noteme plus récent, et ce qu’il enregistre ne peut pas encore être lu ici. Le reste est synchronisé.',
+  'sync.many': 'Avez-vous supprimé ces notes ?',
+  'sync.many.text': (count) =>
+    `${count > 0 ? (count < 2 ? `${number(count)} note a disparu` : `${number(count)} notes ont disparu`) : 'Beaucoup de notes ont disparu'} de cet ordinateur. Rien n’est synchronisé tant que vous n’avez pas répondu.`,
+  'sync.many.delete': 'Les supprimer aussi sur les autres',
+  'sync.many.keep': 'Les faire revenir',
   'drive.failed': 'Cela n’a pas marché avec Google Drive',
   'drive.failed.refused': 'Noteme n’a pas reçu l’accès. Vous pouvez réessayer quand vous voulez.',
   'drive.failed.offline': 'Il n’y a pas de connexion. Réessayez une fois en ligne.',

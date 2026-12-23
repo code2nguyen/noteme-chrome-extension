@@ -7,7 +7,18 @@
  */
 const FILES = 'https://www.googleapis.com/drive/v3/files';
 const UPLOADS = 'https://www.googleapis.com/upload/drive/v3/files';
-const FIELDS = 'id,appProperties';
+const FIELDS = 'id,appProperties,sha256Checksum';
+
+/** What a file is for (its `noteme` property): a backup, what a computer syncs (sync/), or a picture of its notes. */
+export type DriveFileKind = 'backup' | 'sync' | 'picture';
+
+export interface DriveFile {
+  id: string;
+  /** Private to Noteme: Drive shows them to no other program, and lets none change them. */
+  properties: Record<string, string>;
+  /** The SHA-256 of what is in it now, as Drive has it. */
+  sum?: string;
+}
 
 /** The files Noteme made, and none of the user's others. */
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -67,25 +78,49 @@ export class DriveClient {
       new Promise<unknown>((resolve) => setTimeout(resolve, 1000 * (2 ** attempt + Math.random()))),
   ) {}
 
-  /** The backups in the user's Drive, the latest first. One in the bin is not one. */
+  /** The backups in the user's Drive, the latest first. */
   async list(): Promise<DriveBackup[]> {
-    const found: DriveBackup[] = [];
+    const backups = (await this.files('backup')).flatMap((file) => parseBackup(file) ?? []);
+    return backups.sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+  }
+
+  /** The files of a kind. One in the bin is not one. */
+  async files(kind: DriveFileKind): Promise<DriveFile[]> {
+    const found: DriveFile[] = [];
     let page: string | undefined;
     do {
       const query = new URLSearchParams({
-        q: "appProperties has { key='noteme' and value='backup' } and trashed = false and 'me' in owners",
+        q: `appProperties has { key='noteme' and value='${kind}' } and trashed = false and 'me' in owners`,
         fields: `nextPageToken,files(${FIELDS})`,
-        pageSize: '100',
+        pageSize: '1000',
         ...(page ? { pageToken: page } : {}),
       });
       const answer = (await this.json(await this.request(`${FILES}?${query}`))) as {
         files?: unknown;
         nextPageToken?: unknown;
       };
-      found.push(...(Array.isArray(answer.files) ? answer.files : []).flatMap((file) => parseBackup(file) ?? []));
+      found.push(...(Array.isArray(answer.files) ? answer.files : []).flatMap(parseFile));
       page = typeof answer.nextPageToken === 'string' ? answer.nextPageToken : undefined;
     } while (page);
-    return found.sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+    return found;
+  }
+
+  /** A file as it is now (a list may be late), when it is still there and not in the bin. */
+  async look(id: string): Promise<DriveFile | undefined> {
+    try {
+      const file = await this.json(await this.request(`${FILES}/${encodeURIComponent(id)}?fields=${FIELDS},trashed`));
+      return (file as { trashed?: unknown }).trashed === true ? undefined : parseFile(file)[0];
+    } catch (error) {
+      if (error instanceof DriveError && error.reason === 'gone') {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  /** Save a file, a new one or in the place of `id`, whose name stays as it is. Returns its id. */
+  put(kind: DriveFileKind, content: Blob, name: string, properties: Record<string, string>, id?: string) {
+    return this.upload(content, name, { noteme: kind, ...properties }, id);
   }
 
   /**
@@ -96,12 +131,17 @@ export class DriveClient {
     const last = (await this.list()).find(({ device }) => device === label.device);
     const keptBefore = !!last && holdsFarLess(label, last);
     const before = keptBefore ? undefined : last;
+    const { device, created, system, holds } = label;
+    const properties = {
+      ...{ device, created, system },
+      ...Object.fromEntries(KINDS.map((kind) => [kind, String(holds[kind])])),
+    };
     try {
-      await this.upload(backup, name, label, before?.id);
+      await this.put('backup', backup, name, properties, before?.id);
     } catch (error) {
       // Deleted between the two.
       if (before && error instanceof DriveError && error.reason === 'gone') {
-        await this.upload(backup, name, label);
+        await this.put('backup', backup, name, properties);
       } else {
         throw error;
       }
@@ -119,13 +159,19 @@ export class DriveClient {
    * A resumable upload: asked for first, then sent whole. When the connection is lost, Google says how much it has, and
    * the rest is sent. An address no longer valid is asked for again.
    */
-  private async upload(backup: Blob, name: string, label: BackupLabel, id?: string): Promise<void> {
-    let session = await this.openUpload(backup, name, label, id);
+  private async upload(content: Blob, name: string, appProperties: object, id?: string): Promise<string> {
+    const done = async (response: Response) =>
+      id ?? String(((await this.json(response)) as { id?: unknown } | null)?.id ?? '');
+    let session = await this.openUpload(content, name, appProperties, id);
     let sent = 0;
     for (let attempt = 0; ;) {
-      const response = await this.send(session, backup.slice(sent), sent > 0 ? { from: sent, of: backup.size } : null);
+      const response = await this.send(
+        session,
+        content.slice(sent),
+        sent > 0 ? { from: sent, of: content.size } : null,
+      );
       if (response?.ok) {
-        return;
+        return done(response);
       }
       const failure = await failureOf(response);
       const isOver = failure.reason === 'gone';
@@ -133,12 +179,12 @@ export class DriveClient {
         throw isOver ? new DriveError('other', failure.message) : failure;
       }
       await this.wait(attempt++);
-      const asked = isOver ? response : await this.send(session, null, { of: backup.size });
+      const asked = isOver ? response : await this.send(session, null, { of: content.size });
       if (asked?.ok) {
-        return;
+        return done(asked);
       }
       if (asked?.status === 404 || asked?.status === 410) {
-        session = await this.openUpload(backup, name, label, id);
+        session = await this.openUpload(content, name, appProperties, id);
         sent = 0;
         continue;
       }
@@ -153,17 +199,12 @@ export class DriveClient {
     }
   }
 
-  private async openUpload(backup: Blob, name: string, label: BackupLabel, id?: string): Promise<string> {
-    const { device, created, system, holds } = label;
-    const appProperties = {
-      ...{ noteme: 'backup', device, created, system },
-      ...Object.fromEntries(KINDS.map((kind) => [kind, String(holds[kind])])),
-    };
+  private async openUpload(content: Blob, name: string, appProperties: object, id?: string): Promise<string> {
     const response = await this.request(
       `${UPLOADS}${id ? `/${encodeURIComponent(id)}` : ''}?uploadType=resumable&fields=id`,
       {
         method: id ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': backup.type },
+        headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': content.type },
         // Its name is the user's once it is there.
         body: JSON.stringify(id ? { appProperties } : { name, appProperties }),
       },
@@ -240,10 +281,27 @@ function holdsFarLess(backup: BackupLabel, last: BackupLabel): boolean {
   return KINDS.some((kind) => backup.holds[kind] < last.holds[kind] / 2);
 }
 
-function parseBackup(file: unknown): DriveBackup | undefined {
-  const { id, appProperties } = (file ?? {}) as { id?: unknown; appProperties?: Record<string, unknown> };
-  const { device, created, system } = appProperties ?? {};
-  if (typeof id !== 'string' || typeof created !== 'string' || Number.isNaN(Date.parse(created))) {
+function parseFile(file: unknown): DriveFile[] {
+  const {
+    id,
+    appProperties,
+    sha256Checksum: sum,
+  } = (file ?? {}) as {
+    id?: unknown;
+    appProperties?: Record<string, unknown>;
+    sha256Checksum?: unknown;
+  };
+  const properties = Object.entries(appProperties ?? {}).filter(
+    (property): property is [string, string] => typeof property[1] === 'string',
+  );
+  return typeof id === 'string'
+    ? [{ id, properties: Object.fromEntries(properties), ...(typeof sum === 'string' ? { sum } : {}) }]
+    : [];
+}
+
+function parseBackup({ id, properties }: DriveFile): DriveBackup | undefined {
+  const { device, created, system } = properties;
+  if (!created || Number.isNaN(Date.parse(created))) {
     return undefined;
   }
   return {
@@ -251,6 +309,6 @@ function parseBackup(file: unknown): DriveBackup | undefined {
     created,
     device: String(device ?? ''),
     system: String(system ?? ''),
-    holds: Object.fromEntries(KINDS.map((kind) => [kind, Number(appProperties?.[kind]) || 0])) as BackupHoldings,
+    holds: Object.fromEntries(KINDS.map((kind) => [kind, Number(properties[kind]) || 0])) as BackupHoldings,
   };
 }

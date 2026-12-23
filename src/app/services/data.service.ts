@@ -21,6 +21,7 @@ import { ImageStore, referencedImages } from './image-store';
 import { INSTANCE_ID } from './instance-id';
 import { normalizeItemData } from './migration';
 import { StoreSyncService } from './store-sync.service';
+import { WritingHold } from './writing-lock';
 import { createEmptyItemData, getCurrentDate, isNotNullOrUndefined, nothingWritten, uuid } from './utils';
 
 /** A note just deleted, as it was stored (a 2.x one in its own form): what `undeleteNote` writes again. */
@@ -40,16 +41,42 @@ export class DataService {
    * note still reads as empty there. Once they are saved, the store has the note as written.
    */
   private readonly unsaved = new Map<string, Partial<ItemData>>();
+  /** Keeps the sync with Google Drive from writing in a note under them. */
+  private readonly writing = new WritingHold();
 
   constructor() {
-    inject(StoreSyncService).unsaved = (itemDataId) => this.unsaved.has(itemDataId);
+    inject(StoreSyncService).unsaved = (itemDataId) => this.isUnsaved(itemDataId);
     this.actions.pipe(ofType(ItemDataApiActions.updateItemDataSuccess)).subscribe(({ itemData }) => {
       // An edit made while the one before it was being written still waits for its own save.
       const edit = this.unsaved.get(itemData.id);
       if (edit && holdsUpdate(itemData, edit)) {
-        this.unsaved.delete(itemData.id);
+        this.forget(itemData.id);
       }
     });
+    // Its edits are dropped with it (item-data.effects.ts), and are not to be laid over the note if it comes back.
+    this.actions
+      .pipe(ofType(ItemDataApiActions.deleteItemDataSuccess))
+      .subscribe(({ itemDataId }) => this.forget(itemDataId));
+    // Those its editor sends as it goes too. As long as the note is there, it may not be deleted after all: they are
+    // still to be saved then.
+    this.actions.pipe(ofType(ItemDataApiActions.updateItemDataDropped)).subscribe(({ itemDataId }) => {
+      if (!this.inStore(itemDataId)) {
+        this.forget(itemDataId);
+      } else if (this.unsaved.size === 1) {
+        this.writing.finish();
+      }
+    });
+  }
+
+  isUnsaved(itemDataId: string): boolean {
+    return this.unsaved.has(itemDataId);
+  }
+
+  private forget(itemDataId: string): void {
+    this.unsaved.delete(itemDataId);
+    if (this.unsaved.size === 0) {
+      this.writing.finish();
+    }
   }
 
   /** A write of this tab's edits to a note went through: a failed write never says so, nor an edit of another tab. */
@@ -67,6 +94,7 @@ export class DataService {
 
   updateDataItem(itemData: Partial<ItemData>): void {
     if (itemData.id) {
+      this.writing.begin();
       this.unsaved.set(itemData.id, mergeItemDataUpdates([this.unsaved.get(itemData.id) ?? {}, itemData]));
     }
     this.store.dispatch(ItemDataActions.updateItemData({ itemData }));
@@ -176,8 +204,8 @@ export class DataService {
   }
 
   /**
-   * Write a deleted note again, as it was and where it was, under a new id, which it is returned with. A deleted id is
-   * never used again: every open tab drops the saves to it (item-data.effects.ts), and its removal may still be on its
+   * Write a deleted note again, as it was and where it was, under a new id, which it is returned with. It does
+   * not take back the one it had: every open tab drops the saves to it (item-data.effects.ts), and its removal may still be on its
    * way to chrome.storage.sync, whose echo would take the note off the board a second time. The card says which ids it
    * had: a device that still holds the note under one of them drops it (ChromeStorageApi.takeInRemote). Null when it
    * could not be written: `note` is then its only copy.

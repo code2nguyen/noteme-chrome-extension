@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import {
   archivePreview,
   card,
+  focusedTag,
   mockPhotoSources,
   newNote,
   newPage,
@@ -203,7 +204,7 @@ const legacyData = {
 
 test('the extension replaces the new tab page', async ({ newTab }) => {
   const page = await newTab();
-  expect(page.url()).toMatch(/^chrome-extension:\/\/[a-p]{32}\/index\.html#\/$/);
+  await expect(page).toHaveURL(/^chrome-extension:\/\/[a-p]{32}\/index\.html#\/$/);
   await expect(page.locator('.home__time')).toBeVisible();
   await expect(page.locator('.home__photo')).toHaveAttribute('src', /^(blob:|assets\/bg\/)/);
   // Shortcuts are an optional permission: Home offers them instead of asking Chrome on its own.
@@ -605,6 +606,35 @@ test('a note brought back on another computer takes the place of the one deleted
   await expect.poll(() => stored(next, 'local', 'ITEM_DATA__old')).toBeUndefined();
   await expect(next.locator('ntm-note-card')).toHaveCount(1);
   await expect(notepadSurface(card(next))).toHaveText('Bring me back');
+});
+
+test('a note deleted here that the sync with Google Drive brings back can be written in again', async ({ newTab }) => {
+  const page = await newTab();
+  await setSync(page, false);
+  await openBoard(page);
+  await newNote(page);
+  await page.keyboard.type('Bring me back');
+  const id = await card(page).evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  const keys = [`ITEM_DATA__${id}`, `ART_BOARD_ITEM__${id}`];
+  await expect.poll(() => stored(page, 'local', keys[0])).toMatchObject({ data: 'Bring me back' });
+  const [text, noteCard] = await Promise.all(keys.map((key) => stored(page, 'local', key)));
+  await card(page).getByRole('button', { name: 'Note actions' }).click();
+  await card(page).locator('c2-menu-item[value="delete"]').click();
+  await expect(page.locator('ntm-note-card')).toHaveCount(0);
+  await expect.poll(() => stored(page, 'local', keys[0])).toBeUndefined();
+
+  // Edited on another computer meanwhile, it stays there: the worker writes it here again, under its own id.
+  const from = { sourceId: 'worker', trust: 'local', modifiedDate: new Date().toISOString() };
+  await seed(page, 'local', {
+    ...board([id]),
+    [keys[0]]: { ...text, data: 'Edited there', ...from },
+    [keys[1]]: { ...noteCard, silent: false, ...from },
+  });
+  await expect(notepadSurface(card(page))).toHaveText('Edited there');
+  await notepadSurface(card(page)).click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' and here');
+  await expect.poll(() => stored(page, 'local', keys[0])).toMatchObject({ data: 'Edited there and here' });
 });
 
 test('a tab left right after an Undo still sends it: the note is there once', async ({ newTab }) => {
@@ -2115,4 +2145,206 @@ test('access to Google Drive taken back while it is used is said, and never leav
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
   expect(drive.asked).toBe(asked);
   expect(drive.files.size).toBe(0);
+});
+
+/** What the pages ask of the background worker, which is not told: the tests write its answers themselves. */
+async function askedOfWorker(context: BrowserContext) {
+  const asked: unknown[] = [];
+  await context.exposeFunction('askWorker', (command: unknown) => void asked.push(command));
+  await context.addInitScript(() => {
+    if (typeof chrome === 'undefined' || !chrome.runtime) return;
+    const { askWorker } = globalThis as unknown as { askWorker: (command: unknown) => Promise<void> };
+    chrome.runtime.sendMessage = askWorker as typeof chrome.runtime.sendMessage;
+  });
+  return asked;
+}
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+test('the sync with Google Drive is switched on in Settings, which says how it goes and what to do', async ({
+  context,
+  newTab,
+}) => {
+  const drive = await fakeDrive(context);
+  const asked = await askedOfWorker(context);
+  const page = await newTab();
+  // The worker, which this test answers for, syncs by itself once Chrome's sync is off.
+  await setSync(page, false);
+  const panel = await openBackup(page);
+  const status = (record: object) => seed(page, 'local', { DEVICE__DRIVE_SYNC_STATUS: record });
+  const control = panel.getByRole('switch', { name: 'Keep your computers in sync' });
+  const state = panel.getByRole('status');
+  const banner = panel.locator('c2-banner');
+  const syncNow = panel.getByRole('button', { name: 'Sync now' });
+  // An earlier connection ended badly.
+  await status({ at: '2026-01-05T12:00:00.000Z', problem: 'refused' });
+  await expect(control).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Connect, Google Drive' }).click();
+
+  // Off, and what it does to deleted notes is there to read.
+  await expect(control).toHaveJSProperty('checked', false);
+  await expect(panel).toContainText('What you delete on one is deleted on the others too');
+  await expect(banner).toHaveCount(0);
+  await shot(page, 'drive-sync-off');
+  expect(asked).toEqual([]);
+  await control.click();
+  await expect(state).toHaveText('Syncing…');
+  expect(await stored(page, 'local', 'DEVICE__DRIVE_SYNC')).toEqual({ on: true });
+  expect(asked).toEqual([{ noteme: 'drive-sync' }]);
+
+  // The time the earlier account was synced is not this one's.
+  await status({ at: '2026-01-05T12:00:00.000Z', running: new Date().toISOString() });
+  await expect(state).toHaveText('Syncing…');
+  await status({ at: '2026-01-05T12:00:00.000Z' });
+  await expect(state).toHaveText('Not synced yet');
+  const at = new Date().toISOString();
+  await status({ at });
+  await expect(state).toHaveText(/^Last synced .*20\d\d/);
+  await shot(page, 'drive-sync-on');
+  await syncNow.click();
+  await expect(state).toHaveText('Syncing…');
+  expect(asked.splice(0)).toHaveLength(2);
+  await status({ at, running: new Date().toISOString() });
+  await expect(state).toHaveText('Syncing…');
+  // Chrome stopped the worker in the middle of it.
+  await status({ at, running: minutesAgo(6) });
+  await expect(state).toHaveText(/^Last synced/);
+  await expect(banner).toHaveCount(0);
+
+  for (const [problem, words] of [
+    ['offline', 'There is no connection. Noteme tries again by itself.'],
+    ['full', 'There is no room left in your Google Drive.'],
+    ['newer', 'Update Noteme on this computer'],
+    ['unsupported', 'This browser cannot sign in to Google for Noteme.'],
+    ['gone', 'Google did not answer as expected. Noteme tries again by itself.'],
+    ['other', 'Google did not answer as expected. Noteme tries again by itself.'],
+  ]) {
+    await status({ at, problem });
+    await expect(banner).toContainText(words);
+    await shot(page, `drive-sync-${problem}`);
+  }
+
+  // Access taken back: a click asks Google again, then for the sync.
+  drive.granted = false;
+  await status({ at, problem: 'refused' });
+  await expect(banner).toContainText('Google no longer lets Noteme in on this computer.');
+  await shot(page, 'drive-sync-refused');
+  const { asked: windows } = drive;
+  await banner.getByRole('button', { name: 'Connect again' }).click();
+  await expect.poll(() => asked.splice(0)).toEqual([{ noteme: 'drive-sync' }]);
+  expect(drive.asked).toBe(windows + 1);
+  await expect(banner).toHaveCount(0);
+  await expect(state).toBeFocused();
+
+  // Many notes gone: nothing syncs before the answer.
+  const question = panel.getByRole('group', { name: 'Did you delete these notes?' });
+  for (const [answer, many] of [
+    ['Bring them back', 'keep'],
+    ['Delete them on the others too', 'delete'],
+  ]) {
+    await status({ at, problem: 'many', many: 40 });
+    await expect(question).toContainText('40 notes are gone from this computer. Nothing syncs until you answer.');
+    await expect(syncNow).toHaveCount(0);
+    await shot(page, 'drive-sync-many');
+    await question.getByRole('button', { name: answer }).click();
+    await expect(question).toHaveCount(0);
+    await expect.poll(() => asked.splice(0)).toEqual([{ noteme: 'drive-sync', many }]);
+    await status({ at, running: new Date().toISOString(), problem: 'many', many: 40 });
+    await expect(state).toHaveText('Syncing…');
+    await expect(question).toHaveCount(0);
+  }
+  await status({ at: new Date().toISOString() });
+  await expect(state).toHaveText(/^Last synced/);
+
+  // Disconnected, it is off, and still is when connected again; on again, it says nothing of before.
+  await panel.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(panel.getByRole('button', { name: 'Connect, Google Drive' })).toBeVisible();
+  expect(await stored(page, 'local', 'DEVICE__DRIVE_SYNC')).toEqual({ on: false });
+  await panel.getByRole('button', { name: 'Connect, Google Drive' }).click();
+  await expect(control).toHaveJSProperty('checked', false);
+  await status({ at: minutesAgo(60), problem: 'offline' });
+  await control.click();
+  await expect(state).toHaveText('Syncing…');
+  await page.reload();
+  await expect(state).toHaveText('Not synced yet');
+  await expect(banner).toHaveCount(0);
+  await control.click();
+  await expect(control).toHaveJSProperty('checked', false);
+  expect(await stored(page, 'local', 'DEVICE__DRIVE_SYNC')).toEqual({ on: false });
+});
+
+test('the sync with Google Drive and the one with the Chrome profile switch each other off', async ({
+  context,
+  newTab,
+}) => {
+  await fakeDrive(context);
+  await askedOfWorker(context);
+  const page = await newTab();
+  const panel = await openBackup(page);
+  const chromes = page.locator('ntm-settings-panel').getByRole('switch', { name: 'Sync with your Chrome profile' });
+  const drives = panel.getByRole('switch', { name: 'Keep your computers in sync' });
+  const inDevice = async () => (await stored(page, 'local', 'DEVICE__SETTINGS')).sync;
+  await expect(chromes).toHaveJSProperty('checked', true);
+  await panel.getByRole('button', { name: 'Connect, Google Drive' }).click();
+  await expect(panel).toContainText('It takes the place of the sync with your Chrome profile');
+  await drives.click();
+  await expect(chromes).toHaveJSProperty('checked', false);
+  await expect(drives).toHaveJSProperty('checked', true);
+  // What the background worker goes by.
+  await expect.poll(inDevice).toBe(false);
+  await chromes.click();
+  await expect(drives).toHaveJSProperty('checked', false);
+  await expect(chromes).toHaveJSProperty('checked', true);
+  await expect.poll(inDevice).toBe(true);
+  expect(await stored(page, 'local', 'DEVICE__DRIVE_SYNC')).toEqual({ on: false });
+});
+
+test('a tab that opens asks for a sync with Google Drive, once it is switched on', async ({ context, newTab }) => {
+  const asked = await askedOfWorker(context);
+  const page = await newTab();
+  await expect(page.locator('.home__time')).toBeVisible();
+  await page.evaluate(() => new Promise((resolve) => requestIdleCallback(() => setTimeout(resolve, 200))));
+  expect(asked).toEqual([]);
+  await seed(page, 'local', { DEVICE__DRIVE_SYNC: { on: true } });
+  await newTab();
+  await expect.poll(() => asked).toEqual([{ noteme: 'drive-sync' }]);
+});
+
+test('a plan added while another tab or the worker changes the plans is not lost, nor is theirs', async ({
+  newTab,
+}) => {
+  const page = await newTab();
+  const other = await newTab();
+  await seed(page, 'local', { PLAN__ITEMS: { items: [{ id: 'kept', title: 'Dentist', date: '2026-10-15' }] } });
+  // It has read the plans, and has yet to write them back.
+  await other.evaluate(() => {
+    const tab = globalThis as unknown as { write: () => void };
+    return new Promise<void>((started) => {
+      void navigator.locks.request('noteme:plans', async () => {
+        const { items } = JSON.parse((await chrome.storage.local.get('PLAN__ITEMS'))['PLAN__ITEMS'] as string);
+        started();
+        await new Promise<void>((resolve) => (tab.write = resolve));
+        const theirs = { id: 'theirs', title: 'Train', date: '2026-10-15' };
+        await chrome.storage.local.set({
+          PLAN__ITEMS: JSON.stringify({ items: [...items, theirs], sourceId: 'worker' }),
+        });
+      });
+    });
+  });
+  await page.bringToFront();
+  await page.goto(page.url().split('#')[0] + '#/plan?view=month&date=2026-10-01');
+  // Not on the plan it shows.
+  await page.locator('c2-month-planner .day[data-date="2026-10-15"]').click({ position: { x: 8, y: 8 } });
+  const sheet = page.locator('c2-sheet.plan__day');
+  await expect(sheet.locator('.plan__day-item')).toHaveText([/Dentist/]);
+  await expect.poll(() => focusedTag(page)).toBe('c2-text-field');
+  await page.keyboard.type('Gym');
+  await page.keyboard.press('Enter');
+  // Shown before it is saved.
+  await expect(sheet.locator('.plan__day-item')).toHaveText([/Dentist/, /Gym/]);
+  await other.evaluate(() => (globalThis as unknown as { write: () => void }).write());
+  await expect
+    .poll(async () => (await stored(page, 'local', 'PLAN__ITEMS')).items.map(({ title }: { title: string }) => title))
+    .toEqual(['Dentist', 'Train', 'Gym']);
+  await expect(sheet.locator('.plan__day-item')).toHaveCount(3);
 });

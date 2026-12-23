@@ -308,7 +308,7 @@ favicon (optional): Shows the icons of those sites.
 ```
 
 ```
-identity (optional): Lets the user connect their own Google Drive, to save a backup of their notes there and restore it on another computer. Requested only when the user clicks Connect in Settings; Noteme works without it. The only scope is drive.file, which gives access to the files Noteme creates and to no others.
+identity (optional): Lets the user connect their own Google Drive, to save a backup of their notes there and restore it on another computer, and, if they switch it on, to keep their notes the same on their computers. Requested only when the user clicks Connect in Settings; Noteme works without it. The only scope is drive.file, which gives access to the files Noteme creates and to no others.
 ```
 
 The background service worker and the `nm` address-bar keyword need no permission. If the review asks about them: the

@@ -44,6 +44,60 @@
       }
     </div>
     @if (drive.state().connected) {
+      @if (sync.on() !== null) {
+        <c2-list-item class="backup__switch">
+          {{ words('sync.switch') }}
+          <span slot="description">{{ words('sync.description') }}</span>
+          <c2-switch slot="control" [checked]="sync.on()" [disabled]="busy()" (change)="toggleSync($event)"></c2-switch>
+        </c2-list-item>
+        @if (sync.on()) {
+          <div class="backup__row">
+            <p #syncState class="backup__state" role="status" tabindex="-1">{{ syncText() }}</p>
+            @if (sync.problem() !== 'many' && sync.problem() !== 'refused') {
+              <c2-button class="backup__button backup__cancel" [running]="sync.syncing()" (click)="syncNow()">{{
+                words('sync.now')
+              }}</c2-button>
+            }
+          </div>
+          <!-- It stands there for as long as it lasts: a callout, which only this says aloud when it comes. -->
+          <div aria-live="polite">
+            @if (syncProblem(); as problem) {
+              <c2-banner
+                class="backup__banner"
+                callout
+                [variant]="problem.variant"
+                [attr.heading]="problem.heading"
+                [attr.message]="problem.text"
+              >
+                @if (problem.refused) {
+                  <c2-button
+                    slot="actions"
+                    class="backup__button"
+                    [running]="step().is === 'connecting' || step().is === 'asked'"
+                    [disabled]="busy()"
+                    (click)="connectAgain()"
+                    >{{ words('sync.connect') }}</c2-button
+                  >
+                }
+              </c2-banner>
+            }
+          </div>
+          @if (sync.problem() === 'many') {
+            <div class="backup__preview" role="group" aria-labelledby="sync-many">
+              <h4 id="sync-many" class="backup__file">{{ words('sync.many') }}</h4>
+              <p class="backup__text">{{ words('sync.many.text', sync.many()) }}</p>
+              <div class="backup__actions">
+                <c2-button class="backup__button backup__cancel" (click)="syncNow('delete')">{{
+                  words('sync.many.delete')
+                }}</c2-button>
+                <c2-button class="backup__button" (click)="syncNow('keep')">{{ words('sync.many.keep') }}</c2-button>
+              </div>
+            </div>
+          }
+        } @else {
+          <p class="backup__text backup__about">{{ words('sync.about') }}</p>
+        }
+      }
       <div class="backup__row">
         <div class="backup__what">
           <span>{{ words('drive.save') }}</span>

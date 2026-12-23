@@ -112,7 +112,22 @@
   line-height: 1.5;
 }
 
+// How the sync goes. The focus comes here when the button that had it goes.
+.backup__state {
+  flex: 1 1 160px;
+  margin: 0;
+  outline: none;
+  font-size: calc(14px * var(--ntm-text-scale));
+  line-height: 1.4;
+  color: var(--c2-theme--color-on-surface-variant);
+}
+
+.backup__about {
+  margin-bottom: 8px;
+}
+
 // As the switches of the sheet (settings-panel.scss).
+.backup__switch,
 .backup__older {
   --c2-list-item--padding-left: 0;
   --c2-list-item--padding-right: 0;
@@ -122,6 +137,10 @@
   --c2-list-item__hover--background: transparent;
   --c2-list-item__description--font-size: calc(13px * var(--ntm-text-scale));
   --c2-list-item__description--line-height: 1.4;
+}
+
+.backup__switch {
+  --c2-list-item--font-size: calc(15px * var(--ntm-text-scale));
 }
 
 .backup__actions {

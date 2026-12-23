@@ -1,39 +1,50 @@
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { I18n } from '../i18n/i18n.service';
 import { INSTANCE_ID } from '../services/instance-id';
 import { STORAGE_API } from '../services/storage.api';
 import { PLAN_KEY } from '../services/storage-keys';
+import { Toasts } from '../services/toasts';
 import { uuid } from '../services/utils';
 import { findPlan, parsePlans, PlanItem, PlanOccurrence } from './plan';
+import { withPlansLock } from './plans-lock';
 
 export { PLAN_KEY };
 
+type Change = (items: PlanItem[]) => PlanItem[];
+
 /**
- * The plans, as a signal. Each change writes the whole list (a few KB at most); another tab's change arrives through
- * chrome.storage's change event and replaces the list. A change made before the stored list has been read shows at
- * once and is replayed onto that list when it arrives, so the first write never drops what is stored; if that read
- * failed, the next change reads again.
+ * The plans, as a signal. A change shows at once, then is made to the list as it is stored at that moment, which is
+ * read and written back under a lock (plans-lock.ts): another tab, or the background worker, may have changed it
+ * since, and a plan of theirs left out of the list would be deleted. Their changes arrive through chrome.storage's
+ * change event, and the list is read again. A change made before the stored list has been read is replayed onto it, so
+ * the first write never drops what is stored; if a read fails nothing is written, the change goes on being shown, and
+ * it is saved with the next one. One that could not be written is taken back, and said.
  */
 @Injectable({ providedIn: 'root' })
 export class PlanService {
   private readonly storage = inject(STORAGE_API);
   private readonly instanceId = inject(INSTANCE_ID);
+  private readonly toasts = inject(Toasts);
+  private readonly t = inject(I18n).t;
   private readonly state = signal<PlanItem[]>([]);
   readonly items = this.state.asReadonly();
   readonly loaded = signal(false);
-  private pending: ((items: PlanItem[]) => PlanItem[])[] = [];
-  private reading = false;
+  /** The changes still to be saved: `items` shows them, made to the list as last read. */
+  private unsaved: Change[] = [];
 
   constructor() {
-    this.read();
+    // Without waiting for the lock: the first draw is after this. A save that comes meanwhile reads for itself.
+    this.storage.get(PLAN_KEY).subscribe({
+      next: (raw) => !this.loaded() && this.show(parsePlans(raw)),
+      error: (error: unknown) => console.error('Could not read the plans', error),
+    });
     if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
       const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
         const change = changes[PLAN_KEY];
-        if (area !== 'local' || !change) {
-          return;
-        }
-        const value = parseRecord(change.newValue);
-        if (value?.sourceId !== this.instanceId) {
-          this.state.set(parsePlans(value));
+        // Read again rather than taken from the event, which may be older than what this tab wrote since.
+        if (area === 'local' && change && parseRecord(change.newValue)?.sourceId !== this.instanceId) {
+          this.reload();
         }
       };
       chrome.storage.onChanged.addListener(listener);
@@ -60,6 +71,8 @@ export class PlanService {
     if (!occurrence.seriesId || !occurrence.occurrenceDate) return;
     const seriesId = occurrence.seriesId;
     const date = occurrence.occurrenceDate;
+    // Not in the change, which is made more than once: to what is shown, then to what is stored.
+    const newId = uuid();
     this.change((items) => {
       const updated = items.map((item) =>
         item.id === seriesId && item.repeat
@@ -79,7 +92,7 @@ export class PlanService {
       } = changed as PlanOccurrence;
       const saved = { ...fields, seriesId, occurrenceDate: date };
       return occurrence.virtual
-        ? [...updated, { ...saved, id: uuid() }]
+        ? [...updated, { ...saved, id: newId }]
         : updated.map((item) => (item.id === occurrence.id ? { ...saved, id: item.id } : item));
     });
   }
@@ -114,54 +127,56 @@ export class PlanService {
     return findPlan(this.state(), id);
   }
 
-  /** Take in what this tab wrote to the storage itself (a backup restored): its own changes are not told to it. */
+  /** Take in what is stored: another tab wrote it, or this one did (a backup restored), which is not told of it. */
   reload(): void {
-    this.storage.get(PLAN_KEY).subscribe({
-      next: (raw) => this.loaded() && this.state.set(parsePlans(raw)),
-      error: (error: unknown) => console.error('Could not read the plans', error),
-    });
+    this.save();
   }
 
-  private change(apply: (items: PlanItem[]) => PlanItem[]): void {
-    if (this.loaded()) {
-      this.write(apply(this.state()));
-    } else {
-      this.pending.push(apply);
-      this.state.set(apply(this.state()));
-      // The first read failed: try again, so the change is not held forever. Writing without the stored list would
-      // replace the plans already saved.
-      this.read();
-    }
+  private change(apply: Change): void {
+    this.unsaved.push(apply);
+    this.state.update(apply);
+    this.save();
   }
 
-  /** Read the stored plans, then replay onto them the changes made meanwhile. */
-  private read(): void {
-    if (this.reading || this.loaded()) {
-      return;
-    }
-    this.reading = true;
-    this.storage.get(PLAN_KEY).subscribe({
-      next: (raw) => {
-        const changes = this.pending;
-        this.pending = [];
-        this.loaded.set(true);
-        const items = changes.reduce((list, change) => change(list), parsePlans(raw));
-        if (changes.length > 0) {
-          this.write(items);
-        } else {
-          this.state.set(items);
-        }
-      },
-      error: (error: unknown) => {
-        this.reading = false;
+  /** Read the stored plans, and write them back with the changes made here, if there are any. */
+  private save(): void {
+    withPlansLock(async () => {
+      let stored: PlanItem[];
+      try {
+        stored = parsePlans(await firstValueFrom(this.storage.get(PLAN_KEY)));
+      } catch (error) {
+        // Written without them, the changes would replace the plans already saved.
         console.error('Could not read the plans', error);
-      },
-    });
+        return;
+      }
+      const changes = this.unsaved;
+      if (changes.length === 0) {
+        this.show(stored);
+        return;
+      }
+      // Those made from here on wait for their own turn.
+      const count = changes.length;
+      const items = changes.reduce((list, change) => change(list), stored);
+      const isSaved = await this.write(items);
+      this.unsaved = this.unsaved.slice(count);
+      this.show(isSaved ? items : stored);
+    }).catch((error: unknown) => console.error('Could not save the plans', error));
   }
 
-  private write(items: PlanItem[]): void {
-    this.state.set(items);
-    this.storage.set(PLAN_KEY, { items }).subscribe();
+  private async write(items: PlanItem[]): Promise<boolean> {
+    try {
+      await firstValueFrom(this.storage.set(PLAN_KEY, { items }), { defaultValue: undefined });
+      return true;
+    } catch (error) {
+      console.error('Could not save the plans', error);
+      this.toasts.show({ kind: 'failed', id: 'plan-failed', message: this.t('plan.saveFailed') });
+      return false;
+    }
+  }
+
+  private show(stored: PlanItem[]): void {
+    this.loaded.set(true);
+    this.state.set(this.unsaved.reduce((list, change) => change(list), stored));
   }
 }
 

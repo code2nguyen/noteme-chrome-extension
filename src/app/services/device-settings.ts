@@ -18,6 +18,8 @@ export interface DeviceSettings {
   clock: ClockSetting;
   /** The Plan feature is switched on. */
   plan: boolean;
+  /** Notes sync through the Chrome profile (Settings › Sync). */
+  sync: boolean;
   /** Notifications for plans, switched on in Settings › Plan. */
   reminders: boolean;
   reminderLead: ReminderLead;
@@ -27,6 +29,7 @@ export const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
   language: 'auto',
   clock: '24h',
   plan: true,
+  sync: true,
   reminders: false,
   reminderLead: 10,
 };
@@ -49,6 +52,7 @@ export function parseDeviceSettings(raw: unknown): DeviceSettings {
         : DEFAULT_DEVICE_SETTINGS.language,
     clock: stored['clock'] === '12h' ? '12h' : '24h',
     plan: typeof stored['plan'] === 'boolean' ? stored['plan'] : DEFAULT_DEVICE_SETTINGS.plan,
+    sync: typeof stored['sync'] === 'boolean' ? stored['sync'] : DEFAULT_DEVICE_SETTINGS.sync,
     reminders: stored['reminders'] === true,
     reminderLead: REMINDER_LEADS.includes(lead as ReminderLead)
       ? (lead as ReminderLead)

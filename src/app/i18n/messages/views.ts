@@ -173,5 +173,6 @@ export const viewsEn = {
   'plan.alert.off': 'Notifications are off on this device.',
   'plan.alert.enable': 'Enable notifications',
   'plan.alert.allDay': 'All-day events alert at 9:00 on their first day.',
+  'plan.saveFailed': 'The plans could not be saved. Try again.',
   'plan.save': 'Save',
 };

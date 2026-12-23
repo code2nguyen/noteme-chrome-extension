@@ -5,7 +5,8 @@ import { StorageApi } from './storage.api';
 import { StoreSyncService } from './store-sync.service';
 import { withIdListsLock } from './id-lists-lock';
 import { INSTANCE_ID } from './instance-id';
-import { fitsChromeSyncItem, SYNC_ENABLED, syncsWithChromeProfile } from './sync-policy';
+import { SYNC_ENABLED } from './sync-enabled';
+import { fitsChromeSyncItem, syncsWithChromeProfile } from './sync-policy';
 import {
   ART_BOARD_ITEM_PREFIX,
   ITEM_DATA_PREFIX,

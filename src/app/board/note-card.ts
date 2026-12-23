@@ -66,6 +66,8 @@ export class NoteCard {
   readonly unpin = output<void>();
 
   readonly value = signal('');
+  /** The text as this card last received it, or sent it to be saved. */
+  private known = '';
   readonly blinking = signal(false);
   /** A page is being torn off: its copy falls out of the note while it animates. */
   readonly tearing = signal(false);
@@ -102,7 +104,8 @@ export class NoteCard {
         .pipe(filter((itemData) => firstBinding || itemData.sourceId !== this.instanceId))
         .subscribe((itemData) => {
           firstBinding = false;
-          this.value.set(itemData.data ?? '');
+          this.known = itemData.data ?? '';
+          this.value.set(this.known);
         });
       onCleanup(() => subscription.unsubscribe());
     });
@@ -146,9 +149,16 @@ export class NoteCard {
     }
   }
 
-  /** Each edit, and a torn-off page, which clears the notepad with a `change` but no `input`. */
+  /**
+   * Each edit, and a torn-off page, which clears the notepad with a `change` but no `input`. A `change` also comes when
+   * the focus leaves the text, or the note is taken off the board: there is nothing to save then, unless a save failed.
+   */
   onTextInput(event: Event): void {
     const value = (event.target as Notepad).value;
+    if (event.type === 'change' && value === this.known && !this.dataService.isUnsaved(this.item().id)) {
+      return;
+    }
+    this.known = value;
     this.dataService.updateDataItem({ id: this.item().id, data: value, dataType: DataType.MARKDOWN });
   }
 

@@ -401,6 +401,20 @@ describe('a restore that does not go through whole', () => {
     expect(await device.shown()).toEqual({ board: ['Written meanwhile'], archive: ['In the backup'] });
   });
 
+  it('adds the plans to those stored at that moment, with nobody else changing them', async () => {
+    const from = new FakeDevice();
+    await from.putPlans({ id: 'p', title: 'Dentist', date: '2026-02-03' });
+    const to = new FakeDevice();
+    // Another tab has the lock first.
+    const withPlans = to.withPlans;
+    to.withPlans = async (change) => {
+      await to.putPlans({ id: 'q', title: 'Gym', date: '2026-02-04' });
+      return withPlans(change);
+    };
+    expect(await restoreOn(to, await backupOf(from))).toMatchObject({ plans: 1, failedOthers: 0 });
+    expect(await to.get('PLAN__ITEMS')).toMatchObject({ items: [{ id: 'q' }, { id: 'p' }] });
+  });
+
   it('puts back on the board the notes an interrupted restore left off the lists', async () => {
     const file = await backupOf(await sixty());
     const to = new FakeDevice();

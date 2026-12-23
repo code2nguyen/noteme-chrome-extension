@@ -46,6 +46,7 @@ export class FakeDevice implements BackupDevice {
     return edit ? ({ ...stored, id, ...edit, empty: false } as ItemData) : stored;
   }
   withLists = <T>(change: () => Promise<T>) => change();
+  withPlans = <T>(change: () => Promise<T>) => change();
   alone = <T>(change: () => Promise<T>) => change();
   imageIds = async () => new Set(this.images.keys());
   readImage = async (id: string) => this.images.get(id);

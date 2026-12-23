@@ -79,7 +79,7 @@ export const settingsFr: Translation<typeof settingsEn> = {
     'Chrome n’accepte plus de modifications pour le moment. Noteme enverra le reste sous peu.',
   'settings.sync.error.other': (detail: string) => `Chrome a répondu : ${detail}`,
   'settings.sync.text':
-    'Désactivée, tout reste sur cet ordinateur. Feuilles, flux et agenda restent sur cet ordinateur dans tous les cas pour le moment : leur synchronisation via votre Google Drive arrive bientôt.',
+    'Feuilles, flux et agenda ne passent jamais par là. Pour les avoir aussi sur vos autres ordinateurs, connectez Google Drive sous Sauvegarde et synchronisez plutôt par lui : une seule des deux synchronisations est active, et activer l’une désactive l’autre. Sans aucune des deux, tout reste sur cet ordinateur.',
   'settings.about': (topic: string) => `À propos : ${topic}`,
   'settings.news': 'Voir les nouveautés',
   'settings.storage': 'Stockage',

@@ -33,11 +33,13 @@ export class ItemDataEffects {
   private readonly store = inject(Store);
   private readonly storageApi = inject(STORAGE_API);
   /**
-   * Items deleted here or elsewhere (another tab, another device). Ids are never reused, so a save still waiting for
-   * one of them is dropped. A deletion counts from its request, so an edit typed just before Delete is dropped too,
-   * and stops counting if the item could not be deleted.
+   * Items deleted here or elsewhere (another tab, another device): a save still waiting for one of them is dropped. A
+   * deletion counts from its request, so an edit typed just before Delete is dropped too. It stops counting if the item
+   * could not be deleted, or once it is back (`trackReturns$`).
    */
   private readonly deleted = new Set<string>();
+  /** How many times each deleted item came back: an edit typed before it did was made to the item that was deleted. */
+  private readonly returns = new Map<string, number>();
 
   trackDeletions$ = createEffect(
     () =>
@@ -70,6 +72,22 @@ export class ItemDataEffects {
       this.actions$.pipe(
         ofType(ArtBoardItemApiActions.deleteArtBoardItemFailure),
         tap(({ artBoardItemId }) => this.deleted.delete(artBoardItemId)),
+      ),
+    { dispatch: false },
+  );
+
+  // This computer never uses a deleted id again, but the sync with Google Drive brings a note back under its own when it
+  // was edited on another computer meanwhile. Only a creation from elsewhere is one: this tab's own may be answered
+  // after the deletion of what it created (and says no `sourceId`).
+  trackReturns$ = createEffect(
+    () =>
+      this.actions$.pipe(
+        ofType(ItemDataApiActions.createItemDataSuccess),
+        filter(({ itemData: { id, sourceId } }) => !!sourceId && sourceId !== this.id && this.deleted.has(id)),
+        tap(({ itemData: { id } }) => {
+          this.deleted.delete(id);
+          this.returns.set(id, this.returnsOf(id) + 1);
+        }),
       ),
     { dispatch: false },
   );
@@ -116,16 +134,25 @@ export class ItemDataEffects {
   updateItemData$ = createEffect(({ debounce = 300, scheduler = asyncScheduler } = {}) =>
     this.actions$.pipe(
       ofType(ItemDataActions.updateItemData),
-      map(({ itemData }) => itemData),
-      groupBy((itemData) => itemData.id),
+      map(({ itemData }) => ({ itemData, returns: this.returnsOf(itemData.id) })),
+      groupBy(({ itemData }) => itemData.id),
       mergeMap((updates$) =>
         updates$.pipe(
           buffer(updates$.pipe(debounceTime(debounce, scheduler))),
-          // Typed just before Delete: writing it now would bring the deleted item's data back.
-          filter(() => !updates$.key || !this.deleted.has(updates$.key)),
-          map(mergeItemDataUpdates),
-          mergeMap((itemData) =>
-            this.store.select(selectItemDataById(itemData.id!)).pipe(
+          // Typed just before Delete, or sent by the editor as it goes: writing it now would bring the deleted item's data
+          // back, or put it over the data the item came back with.
+          map((edits) =>
+            edits.filter(
+              ({ returns }) =>
+                !(updates$.key && this.deleted.has(updates$.key)) && returns === this.returnsOf(updates$.key),
+            ),
+          ),
+          mergeMap((edits) => {
+            if (edits.length === 0) {
+              return of(ItemDataApiActions.updateItemDataDropped({ itemDataId: updates$.key ?? '' }));
+            }
+            const itemData = mergeItemDataUpdates(edits.map(({ itemData }) => itemData));
+            return this.store.select(selectItemDataById(itemData.id!)).pipe(
               take(1),
               mergeMap((oldItemData) => {
                 const updatedDataItem = {
@@ -141,8 +168,8 @@ export class ItemDataEffects {
                   catchError((error) => of(ItemDataApiActions.updateItemDataFailure({ error }))),
                 );
               }),
-            ),
-          ),
+            );
+          }),
         ),
       ),
     ),
@@ -182,4 +209,8 @@ export class ItemDataEffects {
       }),
     ),
   );
+
+  private returnsOf(id: string | undefined): number {
+    return (id && this.returns.get(id)) || 0;
+  }
 }

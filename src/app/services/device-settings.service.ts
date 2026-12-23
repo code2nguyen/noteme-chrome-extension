@@ -16,7 +16,7 @@ const NOTIFICATIONS: chrome.permissions.Permissions = { permissions: ['notificat
 
 /**
  * Keeps the record the background worker reads (device-settings.ts) in step with the settings: the language, the
- * clock and whether Plan is on are copied into it as they change; the reminders are set here, since they are this
+ * clock, whether Plan is on and whether the Chrome profile syncs are copied into it as they change; the reminders are set here, since they are this
  * device's (their permission is granted on it) and are not part of the synced settings. Only in the extension:
  * `ng serve` has no worker.
  */
@@ -71,6 +71,7 @@ export class DeviceSettingsService {
       language: settings.language,
       clock: settings.clock,
       plan: hasFeature(settings, 'plan'),
+      sync: settings.sync,
       reminders,
       reminderLead,
     };

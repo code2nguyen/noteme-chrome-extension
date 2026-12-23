@@ -136,10 +136,11 @@ library and the toasts are read the first time they are used. The build's budget
 today's sizes, so a change that makes the first load heavier fails the build.
 
 The page is the whole app but for a small background service worker (`src/worker`, built into `background.js` by
-`scripts/build-worker.ts` with esbuild): it answers the address bar, saves what is right-clicked on a web page, and
-shows the reminders, with one `chrome.alarms` alarm per plan to come. What only it says is in `src/worker/texts.ts`,
-not in the app's messages, which weigh on every new tab. It shares the app's framework-free code (search, plans, texts)
-and can import nothing that needs a document: Angular, NgRx or a c2 element in its imports fails the build. What it needs from the settings, which
+`scripts/build-worker.ts` with esbuild): it answers the address bar, saves what is right-clicked on a web page, syncs
+with Google Drive and shows the reminders, with one `chrome.alarms` alarm per plan to come. What only it says is in
+`src/worker/texts.ts`, not in the app's messages, which weigh on every new tab. It shares the app's framework-free code
+(search, plans, texts) and can import nothing that needs a document: Angular, NgRx or a c2 element in its imports fails
+the build. What it needs from the settings, which
 live in `localStorage` where it cannot read, the app copies to `DEVICE__SETTINGS` in `chrome.storage.local`. A note
 added from the address bar or a web page is written by the worker to `chrome.storage.local` only, with a `SYNC__RETRY__` marker per
 record: an open Noteme tab (or the next one opened) sends it to `chrome.storage.sync`.
@@ -149,14 +150,14 @@ record: an open Noteme tab (or the next one opened) sends it to `chrome.storage.
 None of those the extension is installed with shows a warning, or asks anything again on an update:
 
 - `storage`, `unlimitedStorage`: the notes, on the device and in the Chrome profile.
-- `alarms`: the reminders.
+- `alarms`: the reminders, and the sync with Google Drive.
 - `contextMenus`: "Save to Noteme" in the menu of a right-click.
 - `activeTab` and `scripting`: read the page's title, and the selection with its line breaks, which Chrome's menu does
   not give. Chrome opens a tab to Noteme only once the user uses Noteme in it, and until the tab leaves the page;
   Noteme reads it only when "Save to Noteme" is chosen. Where Chrome refuses (its store, a frame of another site, a PDF), the menu's own text is saved.
 
-Asked for when they are first needed: `topSites` and `favicon` (site shortcuts), `notifications` (reminders). There is
-no host permission and no content script.
+Asked for when they are first needed: `topSites` and `favicon` (site shortcuts), `notifications` (reminders) and
+`identity` (Google Drive). There is no host permission and no content script.
 
 `AGENTS.md` and `CLAUDE.md` hold the rules for coding agents (use a `c2-*` element for every control, check its API
 with the c2n MCP server, validate the markup); `npx c2n-skill install` refreshes the c2n skill and MCP configuration.
@@ -214,7 +215,8 @@ Chrome, `drive-auth.ts` has the token from Chrome, `drive.service.ts` ties them 
 
 - **Access.** The scope is `drive.file`: Google shows Noteme only the files it made, none of the user's others. Chrome
   keeps the account and its tokens; Noteme stores none. `identity` is an optional permission, without a warning, asked
-  for by the click on Connect. Nothing is sent to Google before that, nor without a click after it.
+  for by the click on Connect. Nothing is sent to Google before that, nor without a click after it unless the sync is
+  switched on (below).
 - **What is saved.** The backup file, readable by whoever can open the user's Drive. Its private properties
   (`appProperties`) say which computer saved it, when, on which system and how much
   of each kind it holds.
@@ -229,7 +231,58 @@ Chrome, `drive-auth.ts` has the token from Chrome, `drive.service.ts` ties them 
 - **Disconnect** forgets the account on this computer only. Taking the access back for every computer is done in the
   Google account (Security > Third-party connections).
 
-The OAuth client is in `src/manifest.json` (`oauth2`) and only lets the store's ID sign in. To try it with a build:
+### Syncing with Google Drive
+
+Switched on in Settings › Backup, it keeps the notes of every kind, their pictures, the Archive, the plans and the
+workspaces the same on every computer connected to the same Drive. The settings stay each computer's own. The code is in
+`src/app/backup/drive/sync`, and the background worker runs it (`src/worker/drive-sync.ts`): half a minute after a change,
+every 5 minutes, and when a Noteme tab is opened or looked at again.
+
+- **One file for each computer.** Drive cannot refuse a write made without knowing of another, so no file has two
+  writers: each computer says all it has in its own file, and reads those of the others. A file is only read again once it
+  was saved again, and only saved when what it says has changed.
+- **Who had seen what.** Beside a note's words, its card, its place on the board, each plan and each workspace, the file says which change of each computer it
+  includes (a version vector, `replica.ts`). A version written by someone who had seen the other takes its place. Two
+  written apart are told from that: the newer one stays, and a note's other words go to the Archive as a note of their
+  own, the same one on every computer. Dates only choose between those two, so a computer whose clock is wrong loses
+  nothing.
+- **Deleting.** What is missing from a file is not taken for deleted: a deletion is a record. A note written in elsewhere
+  before its deletion was known there comes back, one that only moved does not. When more than half of the notes, and at
+  least 5, are gone from a computer at once, nothing syncs until Settings has asked whether they were deleted.
+- **Old copies.** A computer that joins may have the notes as they were long ago, from Chrome's sync. Each note and plan
+  remembers the versions it had before (`past`: the first 4 and the last 16, by the start of their hash): one of those is
+  an old copy, not another version. It goes to no Archive, and brings no deleted note back. A deleted plan does come back: only a restored backup brings one.
+- **While someone writes.** A note changed in the last 5 seconds waits for the next sync. A tab holds a Web Lock for as
+  long as it has words it has not saved (`services/writing-lock.ts`), and the worker writes in no note meanwhile: the tab
+  would save them over what came from Drive. Whatever is left for the next sync is remembered as it was, as if there had
+  been none, and nothing is sent until nothing is left.
+- **Not next to Chrome's sync.** That one keeps the newer of two notes by their dates, whoever had seen what, so each would
+  undo what the other does. Switching one on in Settings switches the other off on that computer, and the worker does not
+  run while Chrome's is on.
+- **Another account, a copied profile.** A computer knows its file by the last 10 savings of it. One whose file is no longer there starts as a new one, and takes nothing
+  for deleted. One that finds that another saved its file takes a name of its own.
+- **Changed by someone else.** Another program that may write to the Drive could put anything in a file. Its private
+  properties, which only Noteme can write, have the SHA-256 of its content: one that does not match is not read, and its
+  computer saves it again.
+- **Pictures** are files of their own, sent once, and looked for again once a day. Those no note shows any more are not deleted from Drive.
+
+The file is gzip-compressed text with one JSON record a line, not encrypted, and is read as carefully as a backup:
+
+```json
+{ "format": "noteme-sync", "version": 1 }
+{ "type": "note", "card": { "id": "…" }, "text": { "id": "…" }, "marks": { "card": { "clock": { "<computer>": 1798027200000 }, "at": 1798027200000 }, "place": { "clock": {}, "at": 0 }, "text": { "clock": {}, "at": 0, "past": ["<hash>"] } } }
+{ "type": "plan", "plan": { "id": "…" }, "clock": {}, "at": 0 }
+{ "type": "workspace", "workspace": { "id": "…" }, "clock": {}, "at": 0 }
+{ "type": "deleted", "kind": "text", "id": "…", "past": ["<hash>"], "clock": {}, "at": 0 }
+{ "type": "end", "records": 4 }
+```
+
+What a computer remembers between two syncs is in `DEVICE__DRIVE_LEDGER`, how the last one went in
+`DEVICE__DRIVE_SYNC_STATUS`, and whether it is on in `DEVICE__DRIVE_SYNC`.
+
+### The OAuth client
+
+It is in `src/manifest.json` (`oauth2`) and only lets the store's ID sign in. To try it with a build:
 
 ```sh
 npm run build && npm run google:key

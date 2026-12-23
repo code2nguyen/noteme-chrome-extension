@@ -40,6 +40,10 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
 - Only quick notes and to-do lists sync (`services/sync-policy.ts`). `chrome.storage.sync` allows 8 KB per item and
   about 100 KB in all. A write it refuses is marked for retry (`SYNC__RETRY__<key>`, one marker per key) and sent again
   as the record is then. Check new record types against the quota and the policy.
+- **Google Drive** (`backup/drive/sync`, "Syncing with Google Drive" in the README). A change to the merge has to keep
+  `replica.spec.ts` and `sync-run.spec.ts` true for any history: every computer ends with the same, and words only go when
+  someone who had seen them replaced or deleted them. Missing is never deleted. A kind of thing the user makes that is
+  not in `KINDS` does not sync, and `SYNC_VERSION` goes up when an older Noteme would lose it.
 - Two tabs run at once. A list stored under one key and read-modify-written by both tabs loses one tab's change; prefer
   one key per record.
 
@@ -54,8 +58,11 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
   adds a note), saves what is right-clicked on a web page ("Save to Noteme") and shows the plans' reminders. Apart from its own state in `chrome.storage.session` (the reminders
   already shown, the badge's note), the one thing it writes is a note added from the address bar
   or from a web page (`newNoteRecords`): in `chrome.storage.local` only, in one `set`, with the board's id lists changed under the Web
-  Lock the tabs take for them (`id-lists-lock.ts`) and a `SYNC__RETRY__` marker per record for a tab to send. It never
-  writes plans, and never writes chrome.storage.sync. It also owns the toolbar button (manifest `action`, no popup):
+  Lock the tabs take for them (`id-lists-lock.ts`) and a `SYNC__RETRY__` marker per record for a tab to send. With the
+  Google Drive sync on, it also writes notes, workspaces and plans (`backup/drive/sync`), under that lock and the plans'
+  (`plan/plans-lock.ts`), and in no note while a tab has words it has not saved (`services/writing-lock.ts`): whatever
+  saves a note's words has to go through `DataService.updateDataItem`, which holds that lock. It never writes in
+  chrome.storage.sync, and does not sync with Drive while Chrome's sync is on. It also owns the toolbar button (manifest `action`, no popup):
   a check badge for a few seconds after a note is added, and a click opens the board. Chrome stops it when idle: it must keep nothing in
   memory that it cannot read again, and register its listeners at start. It opens only this extension's own pages;
   a note's text in an address-bar row is escaped (`escapeXml`), since Chrome reads the row as XML. Its record
@@ -67,7 +74,7 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
   without that click, or needs a host permission or a content script in the manifest.
 - **Manifest V3:** no remote code, `eval`, `new Function` or scripts loaded from a URL.
 - **Network:** the only outside calls are Wikimedia Commons (`home/background*.ts`: the search API and the photos it
-  returns) and, once the user has connected it and only on their click, their own Google Drive
+  returns) and, once the user has connected it, on their click or with the sync they switched on, their own Google Drive
   (`backup/drive`: `www.googleapis.com`, scope `drive.file`). A new host or scope is a privacy question as much as a code one. Commons answers are untrusted: credits are stripped
   to plain text and rendered by interpolation. Flag `innerHTML`, `bypassSecurityTrust*` or `[innerHTML]` fed with
   anything but a constant (`flow/box-menu.ts` uses a constant glyph table).

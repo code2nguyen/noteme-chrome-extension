@@ -166,5 +166,6 @@ export const viewsVi: Translation<typeof viewsEn> = {
   'plan.alert.off': 'Thông báo đang tắt trên thiết bị này.',
   'plan.alert.enable': 'Bật thông báo',
   'plan.alert.allDay': 'Sự kiện cả ngày được nhắc lúc 9:00 vào ngày đầu tiên.',
+  'plan.saveFailed': 'Không thể lưu kế hoạch. Hãy thử lại.',
   'plan.save': 'Lưu',
 };

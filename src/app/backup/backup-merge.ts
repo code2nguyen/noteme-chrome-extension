@@ -3,8 +3,8 @@
  * user confirms, and `restore` (backup-restore.ts) carries it out. Framework-free and pure.
  *
  * It adds, and never removes. A note is recognised by its id, or by the ids it had before (`replaces`). One that is
- * not here comes back under a new id: it may have been deleted, and a deleted id is never used again
- * (DataService.undeleteNote). Of two versions of a note the newer one is the note, and the other is kept in the Archive
+ * not here comes back under a new id: it may have been deleted, and a note is not written again
+ * under an id that was deleted here (DataService.undeleteNote). Of two versions of a note the newer one is the note, and the other is kept in the Archive
  * whenever it may hold words the newer one does not.
  */
 import type { PlanItem } from '../plan/plan';
