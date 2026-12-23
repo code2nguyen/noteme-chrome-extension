@@ -13,6 +13,38 @@ export interface NewsText {
  * without its three languages does not compile.
  */
 export const NEWS_TEXTS: Record<NewsId, Record<Language, NewsText>> = {
+  'backup-file': {
+    en: {
+      title: 'A backup of everything',
+      text: 'Save all your notes and their pictures in one file, and restore from it here or on another computer.',
+      steps: [
+        [
+          'Backup is in Settings',
+          'Open Settings from here, then scroll down to Backup. Restoring a file deletes nothing.',
+        ],
+      ],
+    },
+    fr: {
+      title: 'Une sauvegarde de tout',
+      text: 'Enregistrez toutes vos notes et leurs images dans un fichier, et restaurez-les ici ou sur un autre ordinateur.',
+      steps: [
+        [
+          'La sauvegarde est dans les Réglages',
+          'Ouvrez les Réglages depuis ici, puis descendez jusqu’à Sauvegarde. Restaurer un fichier ne supprime rien.',
+        ],
+      ],
+    },
+    vi: {
+      title: 'Sao lưu mọi thứ',
+      text: 'Lưu tất cả ghi chú và hình ảnh vào một tệp, rồi khôi phục tại đây hoặc trên máy tính khác.',
+      steps: [
+        [
+          'Sao lưu nằm trong Cài đặt',
+          'Mở Cài đặt từ đây, rồi cuộn xuống phần Sao lưu. Khôi phục một tệp không xóa gì cả.',
+        ],
+      ],
+    },
+  },
   'undo-bell': {
     en: {
       title: 'Undo from the bell',

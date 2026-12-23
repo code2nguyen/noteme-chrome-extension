@@ -1,13 +1,9 @@
 import { Injectable } from '@angular/core';
 import { Subject } from 'rxjs';
-import type { ItemData } from '../store/models';
+import { IMAGE_SCHEME, MAX_IMAGE_BYTES } from './image-refs';
 import { uuid } from './utils';
 
-/** How a note refers to an image of the store: `![alt](noteme-image:<id>)`. */
-export const IMAGE_SCHEME = 'noteme-image:';
-
-/** The largest image a note takes, so one paste cannot fill the device. */
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export { IMAGE_SCHEME, imageIds, MAX_IMAGE_BYTES, referencedImages } from './image-refs';
 
 /**
  * An image no note has referred to for less than this is kept: a paste not saved yet, a line cut to be pasted
@@ -32,25 +28,6 @@ export class ImageRefusedError extends Error {
   constructor(readonly reason: 'type' | 'size') {
     super(reason === 'size' ? 'The image is too large' : 'Not an image');
   }
-}
-
-const ID = /noteme-image:([0-9a-f-]{36})/g;
-
-/** The ids of the store's images a note's text refers to. */
-export function imageIds(text: string): string[] {
-  return [...text.matchAll(ID)].map((match) => match[1]);
-}
-
-/** The ids of the store's images the notes refer to. */
-export function referencedImages(items: readonly Pick<Partial<ItemData>, 'data'>[]): Set<string> {
-  const ids = new Set<string>();
-  for (const item of items) {
-    const text = typeof item.data === 'string' ? item.data : JSON.stringify(item.data ?? '');
-    for (const id of imageIds(text)) {
-      ids.add(id);
-    }
-  }
-  return ids;
 }
 
 /**
@@ -109,6 +86,22 @@ export class ImageStore {
     }
     return /^(data:image\/|https:)/i.test(src) ? src : '';
   };
+
+  /** The ids of every image kept here. */
+  async ids(): Promise<ReadonlySet<string>> {
+    return new Set(await this.request<string[]>('readonly', (store) => store.getAllKeys()));
+  }
+
+  async read(id: string): Promise<Blob | undefined> {
+    return (await this.request<StoredImage | undefined>('readonly', (store) => store.get(id)))?.blob;
+  }
+
+  /** Puts an image back under the id the notes know it by. One that is here is left as it is. */
+  async restore(id: string, blob: Blob): Promise<void> {
+    if (!(await this.read(id))) {
+      await this.request('readwrite', (store) => store.put({ id, blob, created: Date.now() } satisfies StoredImage));
+    }
+  }
 
   /** Starts the grace period of these images now: the note that refers to them is being deleted, and may come back. */
   async keep(ids: ReadonlySet<string>, now = Date.now()): Promise<void> {

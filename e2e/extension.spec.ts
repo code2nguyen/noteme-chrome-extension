@@ -10,6 +10,9 @@ import {
   newPage,
   notepadSurface,
   openBoard,
+  pickBackup,
+  restoreBackup,
+  saveBackup,
   pageSurface,
   shot,
   undo,
@@ -1308,4 +1311,123 @@ test('a new install is told of nothing new; a Noteme used before What’s new is
   await expect(next.locator('ntm-home .home__clock')).toBeVisible();
   await expect.poll(seen).not.toBeNull();
   await expect(next.locator('ntm-news-sign')).toHaveCount(0);
+});
+
+/** Everything the extension stores on the device and in the profile, taken away: as on a computer never used. */
+async function forgetEverything(page: Page): Promise<void> {
+  // What this tab still had to send goes as it is left (each record marked until it is there), not after the clearing.
+  await page.reload();
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        Object.keys(await chrome.storage.local.get(null)).filter((k) => /^SYNC__RETRY__/.test(k)),
+      ),
+    )
+    .toEqual([]);
+  await page.evaluate(async () => {
+    await chrome.storage.sync.clear();
+    await chrome.storage.local.clear();
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(async () => Object.keys(await chrome.storage.local.get(null)).filter((k) => !/^DEVICE__/.test(k))),
+    )
+    .toEqual([]);
+}
+
+test('a backup restores 2.x notes in their own form, in every open tab, and nothing in the profile with sync off', async ({
+  newTab,
+}) => {
+  const page = await newTab();
+  await setSync(page, false);
+  await seed(page, 'local', legacyData);
+  const file = await saveBackup(page);
+  await forgetEverything(page);
+
+  const board = await newTab();
+  await openBoard(board);
+  await expect(board.locator('ntm-note-card')).toHaveCount(0);
+  await page.bringToFront();
+  const panel = await pickBackup(page, file);
+  await expect(panel).toContainText('The file has 2 notes.');
+  await expect(panel).toContainText('2 notes in it are of a kind Noteme no longer shows.');
+  await panel.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(panel.locator('c2-banner')).toContainText('Restored: 2 notes.');
+
+  // The board open in the other tab has them, with their words.
+  await expect(board.locator('ntm-note-card')).toHaveCount(2);
+  await expect(board.locator('c2-notepad .ProseMirror', { hasText: 'Shopping list' })).toBeVisible();
+  const ids: string[] = await stored(page, 'local', '_ART_BOARD_ITEM__IDS');
+  expect(ids).toHaveLength(4);
+  const records = await Promise.all(ids.map((id) => stored(page, 'local', `ITEM_DATA__${id}`)));
+  for (const was of ['quill', 'code', 'vocab', 'v1'] as const) {
+    const { data, dataType } = legacyData[`ITEM_DATA__${was}`];
+    expect(records).toContainEqual(expect.objectContaining({ data, dataType }));
+  }
+  expect(await page.evaluate(() => chrome.storage.sync.get(null))).toEqual({});
+
+  // Both tabs restore the same file: it comes back once.
+  await board.goto(board.url().split('#')[0] + '#/?settings=1');
+  await expect(await pickBackup(board, file)).toContainText('Nothing to restore');
+});
+
+test('with sync on, restored notes reach the profile, but for the words too long for it', async ({ newTab }) => {
+  const page = await newTab();
+  await setSync(page, true);
+  await openBoard(page);
+  await newNote(page);
+  await page.keyboard.type('Short enough');
+  const id = await card(page).evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  // Sent: nothing of it is still on its way when everything is taken away.
+  await expect
+    .poll(async () => (await stored(page, 'sync', `ITEM_DATA__${id}`))?.data, { timeout: 15_000 })
+    .toBe('Short enough');
+  for (const key of [`ART_BOARD_ITEM__${id}`, '_ART_BOARD_ITEM__IDS']) {
+    await expect.poll(() => stored(page, 'sync', key), { timeout: 15_000 }).toBeTruthy();
+  }
+  const long = 'A long story. '.repeat(1000);
+  await seed(page, 'local', {
+    ...board([id, 'long']),
+    ART_BOARD_ITEM__long: { ...legacyData.ART_BOARD_ITEM__quill, id: 'long' },
+    ITEM_DATA__long: { ...legacyData.ITEM_DATA__quill, id: 'long', dataType: 'markdown', data: long },
+  });
+  const file = await saveBackup(page);
+  await forgetEverything(page);
+  await page.reload();
+  const panel = await restoreBackup(page, file);
+  await expect(panel.locator('c2-banner')).toContainText('Restored: 2 notes.');
+
+  const profile = () => page.evaluate(() => chrome.storage.sync.get(null)) as Promise<Record<string, string>>;
+  const cards = async () => Object.keys(await profile()).filter((key) => key.startsWith('ART_BOARD_ITEM__'));
+  const texts = async () => Object.keys(await profile()).filter((key) => key.startsWith('ITEM_DATA__'));
+  await expect.poll(cards, { timeout: 15_000 }).toHaveLength(1);
+  await expect.poll(texts, { timeout: 15_000 }).toHaveLength(1);
+  expect((await profile())[(await texts())[0]]).toContain('Short enough');
+  // The card of the long one stays here with its words: alone, it would be a blank note on the other computers.
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        Object.keys(await chrome.storage.local.get(null)).filter((k) => /^SYNC__HELD__/.test(k)),
+      ),
+    )
+    .toHaveLength(1);
+  expect(await cards()).toHaveLength(1);
+});
+
+test('a note the profile still has is not restored a second time next to it', async ({ newTab }) => {
+  const page = await newTab();
+  await setSync(page, true);
+  await openBoard(page);
+  await newNote(page);
+  await page.keyboard.type('In the profile');
+  const id = await card(page).evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  await expect
+    .poll(async () => (await stored(page, 'sync', `ITEM_DATA__${id}`))?.data, { timeout: 15_000 })
+    .toBe('In the profile');
+  await expect.poll(() => stored(page, 'sync', `ART_BOARD_ITEM__${id}`), { timeout: 15_000 }).toBeTruthy();
+  const file = await saveBackup(page);
+  // Another computer of the same profile, before it has taken anything in.
+  await page.evaluate(() => chrome.storage.local.clear());
+  await expect(await pickBackup(page, file)).toContainText('Nothing to restore');
+  expect(await stored(page, 'local', '_ART_BOARD_ITEM__IDS')).toEqual([id]);
 });

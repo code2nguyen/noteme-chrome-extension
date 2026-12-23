@@ -13,6 +13,7 @@ export interface NewsTour {
 
 /** `null` for a feature there is nothing to point at for: it has no "Show me". */
 export const TOURS: Record<NewsId, NewsTour | null> = {
+  'backup-file': { view: '/main-board', steps: [['.navbar__settings', '.navbar__more-button']] },
   'undo-bell': { view: '/main-board', steps: [['.bell__button'], ['.bell__button']] },
   'more-menu': { view: '/main-board', steps: [['.navbar__more-button', '.navbar__settings']] },
 };

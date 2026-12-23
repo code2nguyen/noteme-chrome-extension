@@ -18,9 +18,11 @@ export function parseTasks(data: string | null | undefined): TodoTask[] {
   if (!Array.isArray(raw)) {
     return [];
   }
-  return raw.filter(
-    (task): task is TodoTask => !!task && typeof task === 'object' && typeof (task as TodoTask).label === 'string',
-  );
+  return raw
+    .filter(
+      (task): task is TodoTask => !!task && typeof task === 'object' && typeof (task as TodoTask).label === 'string',
+    )
+    .map((task) => (task.note == null || typeof task.note === 'string' ? task : { ...task, note: undefined }));
 }
 
 export function serializeTasks(tasks: readonly TodoTask[]): string {

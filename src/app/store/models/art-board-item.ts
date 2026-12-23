@@ -23,6 +23,11 @@ export interface ArtBoardItem {
   restoredDate?: string;
   /** The ids it had before it was deleted and brought back (DataService.undeleteNote): another device drops them. */
   replaces?: string[];
+  /**
+   * The note of a backup its words were restored from, and the date of those words: what tells a note written in since
+   * from one that is still as the backup had it (backup/backup-merge.ts).
+   */
+  restoredFrom?: { id: string; version: string };
   sourceId?: string;
   // On changing layout we set silent to true, to batch the modifications.
   silent?: boolean;

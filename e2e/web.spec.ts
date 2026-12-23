@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
+import { gunzipSync } from 'node:zlib';
 import {
   archivePreview,
   archiveRows,
@@ -14,7 +15,11 @@ import {
   newPage,
   notepadSurface,
   notifications,
+  openBackup,
   openBoard,
+  pickBackup,
+  restoreBackup,
+  saveBackup,
   pageSurface,
   shot,
   tiles,
@@ -2302,8 +2307,9 @@ test('arrange: cards move and resize without a mode, and the order is kept after
   await openBoard(page);
   await expect(notepadSurface(card(page, 0))).toHaveText('Second');
   await expect(notepadSurface(card(page, 1))).toHaveText('First');
-  const [first, second] = [await tiles(page).nth(0).boundingBox(), await tiles(page).nth(1).boundingBox()];
-  expect(first!.x).toBeLessThan(second!.x);
+  // Once the board has laid them out.
+  const left = async (index: number) => (await tiles(page).nth(index).boundingBox())?.x ?? NaN;
+  await expect.poll(async () => (await left(0)) < (await left(1))).toBe(true);
   // The resized card keeps its height after the reload.
   const resized = (await page.locator(`c2-masonry-item[item-id="${id}"]`).boundingBox())!;
   expect(resized.height).toBeGreaterThan(heightBefore + 20);
@@ -5142,4 +5148,337 @@ test('a tour ends when its view is left, and speaks Noteme’s language', async 
   await page.goBack();
   await expect(page.locator('ntm-home')).toBeVisible();
   await expect(tourPanel(page)).toBeHidden();
+});
+
+const PICTURE = '0b6f7f5e-2f8e-4a4f-9d55-6f1c1a4e2b10';
+
+/** A note of every kind, one of them with a picture and one archived, a workspace and a plan. */
+const seedEveryKind = (page: Page) =>
+  page.evaluate(
+    async ([samples, picture]) => {
+      const put = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+      const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      const notes: SampleNote[] = [
+        ['note', 'ntm-text-note-element', 'markdown', '', `The lake\n![Lake](noteme-image:${picture})`],
+        ['archived', 'ntm-text-note-element', 'markdown', '', 'An old idea'],
+        ...samples,
+      ];
+      const ids = notes.map(([id]) => id);
+      put('_ART_BOARD_ITEM__IDS', ids);
+      put(
+        '_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard',
+        ids.filter((id) => id !== 'archived'),
+      );
+      notes.forEach(([id, extensionId, dataType, title, data], order) => {
+        put(`ART_BOARD_ITEM__${id}`, {
+          id,
+          extensionId,
+          ...(id === 'archived' ? { archivedDate: at(5) } : { boardId: 'defaultArtBoard' }),
+          ...(id === 'list' ? { starred: true, starredDate: at(5) } : {}),
+          colorIndex: 0,
+          properties: {},
+          gridPosition: { order, rows: 10, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
+          modifiedDate: at(order + 1),
+        });
+        put(`ITEM_DATA__${id}`, {
+          id,
+          data,
+          dataType,
+          empty: false,
+          properties: { title, ...(id === 'page' ? { tags: ['travel'] } : {}) },
+          createdDate: at(order + 1),
+          modifiedDate: at(order + 1),
+        });
+      });
+      put('WORKSPACE__work', {
+        id: 'work',
+        name: 'Work',
+        icon: 'work',
+        color: 'blue',
+        createdDate: at(1),
+        modifiedDate: at(1),
+      });
+      put('PLAN__ITEMS', { items: [{ id: 'plan', title: 'Dentist', date: '2030-02-01' }] });
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 24;
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((made) => resolve(made!), 'image/png'));
+      await new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('noteme-images', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('images', { keyPath: 'id' });
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const write = open.result.transaction('images', 'readwrite');
+          write.objectStore('images').put({ id: picture, blob, created: Date.now() });
+          write.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+        };
+      });
+    },
+    [SAMPLES, PICTURE] as const,
+  );
+
+/** The records of the notes, workspaces and plans, as they are stored: what a restore may change. */
+const noteRecords = (page: Page) =>
+  page.evaluate(() =>
+    Object.entries(localStorage)
+      .filter(([key]) => /^noteme-dev:(ART_BOARD_ITEM|ITEM_DATA|_ART|WORKSPACE|PLAN)/.test(key))
+      .sort()
+      .map((entry) => entry.join(' ')),
+  );
+
+/** As on a computer where Noteme was just installed. */
+async function emptyProfile(page: Page): Promise<void> {
+  await page.goto('about:blank');
+  await page.goto('/');
+  await page.evaluate(async () => {
+    localStorage.clear();
+    await new Promise((resolve) => {
+      const gone = indexedDB.deleteDatabase('noteme-images');
+      gone.onsuccess = gone.onblocked = resolve;
+    });
+  });
+  await page.reload();
+}
+
+test('a backup brings notes of every kind back on another computer, with their pictures, once', async ({ page }) => {
+  await seedEveryKind(page);
+  await page.evaluate(() => localStorage.setItem('noteme-settings', JSON.stringify({ theme: 'dark', sync: false })));
+  await page.reload();
+  /** The editor in each tile, in the board's order. */
+  const editors = () =>
+    tiles(page).evaluateAll((all) =>
+      all.map(
+        (tile) => tile.querySelector('c2-notepad, c2-todo-list, c2-spreadsheet, c2-table')?.localName ?? 'preview',
+      ),
+    );
+  await openBoard(page);
+  await expect.poll(async () => new Set(await editors()).size).toBe(5);
+  const order = await editors();
+  const file = await saveBackup(page);
+  const panel = page.locator('ntm-backup-panel');
+  await expect(panel.locator('c2-banner')).toContainText('in your downloads, with 6 notes, 1 paper, and 1 picture');
+
+  await emptyProfile(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await pickBackup(page, file);
+  await expect(panel.getByRole('heading', { name: /^Backup of / })).toBeVisible();
+  await expect(panel).toContainText('The file has 6 notes, 1 paper, 1 picture, 1 plan, and 1 workspace.');
+  await expect(panel).toContainText('Your settings will come back too.');
+  // Nothing is written before the user says so.
+  expect(await noteRecords(page)).toEqual([]);
+  await panel.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(panel.locator('c2-banner')).toContainText('Restored: 6 notes, 1 paper, 1 picture, and 1 plan.');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  // Whether this computer syncs is its own choice.
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('noteme-settings')!).sync)).toBe(true);
+
+  const restored = await noteRecords(page);
+  await pickBackup(page, file);
+  await expect(panel).toContainText('Nothing to restore: all of it is already here.');
+  await expect(panel.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Close' }).click();
+  expect(await noteRecords(page)).toEqual(restored);
+
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/settings=1/);
+  await openBoard(page);
+  await expect(tiles(page)).toHaveCount(6);
+  // In the same places, and the picture is drawn from the file.
+  await expect.poll(editors).toEqual(order);
+  await expect(page.locator('c2-notepad img')).toHaveJSProperty('naturalWidth', 24);
+  for (const text of ['Trip plan', 'People']) {
+    await expect(tiles(page).filter({ hasText: text })).toHaveCount(1);
+  }
+  await page.goto('/#/main-board?view=archive');
+  await expect(archiveRows(page)).toHaveCount(1);
+  await expect(archiveRows(page)).toContainText('An old idea');
+});
+
+test('what a restore changes is said before and after: a workspace, a paper, a note no longer shown', async ({
+  page,
+}) => {
+  await seedEveryKind(page);
+  // A vocabulary note of 2.x, kept though nothing shows it.
+  const put = (key: string, change: object) =>
+    page.evaluate(
+      ([key, change]) => {
+        const was = JSON.parse(localStorage.getItem(`noteme-dev:${key}`) ?? '{}');
+        localStorage.setItem(`noteme-dev:${key}`, JSON.stringify({ ...was, ...change }));
+      },
+      [key, change] as const,
+    );
+  const before = '2024-01-01T00:00:00.000Z';
+  await put('ART_BOARD_ITEM__vocab', { id: 'vocab', extensionId: 'vocab', properties: {}, modifiedDate: before });
+  await put('ITEM_DATA__vocab', { id: 'vocab', dataType: 'json', data: { a: 1 }, empty: false, modifiedDate: before });
+  await page.reload();
+  const file = await saveBackup(page);
+  const panel = page.locator('ntm-backup-panel');
+
+  await put('WORKSPACE__work', { name: 'Office', modifiedDate: before });
+  await put('ITEM_DATA__page', { data: 'Older words', modifiedDate: before });
+  await page.evaluate(() => {
+    localStorage.removeItem('noteme-dev:ART_BOARD_ITEM__vocab');
+    localStorage.removeItem('noteme-dev:ITEM_DATA__vocab');
+  });
+  await page.reload();
+  await pickBackup(page, file);
+  await expect(panel.locator('.backup__plan li')).toHaveText([
+    '1 note of a kind Noteme no longer shows will be kept too.',
+    '1 workspace will get its newer name, icon and colour.',
+    /^1 note differs here and in the file/,
+    '6 notes are already here.',
+  ]);
+  await panel.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(panel.locator('c2-banner')).toContainText('Restored: 1 paper. 1 other version of a note is in');
+  expect((await noteRecords(page)).find((record) => record.includes('WORKSPACE__work'))).toContain('"name":"Work"');
+});
+
+test('restoring over a note written in since keeps it, and its other version goes to the Archive', async ({ page }) => {
+  await openBoard(page);
+  await newNote(page);
+  await page.keyboard.type('Milk and eggs');
+  await expect
+    .poll(async () => (await noteRecords(page)).some((record) => record.includes('Milk and eggs')))
+    .toBe(true);
+  const file = await saveBackup(page);
+  const panel = page.locator('ntm-backup-panel');
+
+  const note = await page.evaluate(() =>
+    Object.keys(localStorage).find((name) => name.startsWith('noteme-dev:ITEM_DATA__'))!,
+  );
+  // Newer here: it stays, on the board behind Settings too.
+  const write = (data: string, hours: number) =>
+    page.evaluate(
+      ([key, data, hours]) => {
+        const modifiedDate = new Date(Date.now() + hours * 3_600_000).toISOString();
+        const note = { ...JSON.parse(localStorage.getItem(key)!), data, modifiedDate };
+        localStorage.setItem(key, JSON.stringify(note));
+      },
+      [note, data, hours] as const,
+    );
+  await write('Bread', 1);
+  await page.reload();
+  await pickBackup(page, file);
+  await expect(panel).toContainText('1 note is newer here and stays as it is.');
+  // The words of the file are not here: it does not say they are, and offers them.
+  await expect(panel).not.toContainText('Nothing to restore');
+  await expect(panel.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
+  await panel.getByRole('switch', { name: 'Keep the older versions too' }).click();
+  await expect(panel).toContainText('1 note differs here and in the file');
+  await panel.getByRole('button', { name: 'Restore', exact: true }).scrollIntoViewIfNeeded();
+  await shot(page, 'backup-older');
+  await panel.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(panel.locator('c2-banner')).toContainText('1 other version of a note is in the Archive.');
+  // Once.
+  await pickBackup(page, file);
+  await expect(panel).toContainText('1 note is newer here and stays as it is.');
+  await expect(panel.getByRole('switch')).toHaveCount(0);
+
+  // Older here, but not what the backup was written from as far as anyone can tell: both are kept.
+  await write('Something else', -2);
+  await page.reload();
+  await pickBackup(page, file);
+  await expect(panel).toContainText('1 note differs here and in the file');
+  await panel.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(panel.locator('c2-banner')).toContainText('1 other version of a note is in the Archive.');
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/settings=1/);
+  await openBoard(page);
+  await expect(page.locator('ntm-note-card')).toHaveCount(1);
+  await expect(notepadSurface(card(page))).toHaveText('Milk and eggs');
+  await page.goto('/#/main-board?view=archive');
+  await expect(archiveRows(page)).toHaveCount(2);
+  await expect(archiveRows(page).filter({ hasText: 'Something else' })).toHaveCount(1);
+  await expect(archiveRows(page).filter({ hasText: 'Milk and eggs' })).toHaveCount(1);
+});
+
+test('a file that is damaged, cut short, newer or no backup at all says so, and changes nothing by itself', async ({
+  page,
+}) => {
+  await seedEveryKind(page);
+  await page.reload();
+  const file = await saveBackup(page);
+  const lines = gunzipSync(file).toString('utf8').trimEnd().split('\n');
+  await emptyProfile(page);
+  const refused = async (text: string | Buffer, why: string) => {
+    const panel = await pickBackup(page, Buffer.from(text as string));
+    await expect(panel.locator('c2-banner')).toContainText(why);
+    await expect(panel.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
+  };
+  await refused('%PDF-1.7', 'It is not a Noteme backup');
+  await refused(file.subarray(0, 10), 'It is not a Noteme backup');
+  await refused(
+    [lines[0].replace('"version":1', '"version":2'), ...lines.slice(1)].join('\n'),
+    'A newer version of Noteme made it.',
+  );
+  expect(await noteRecords(page)).toEqual([]);
+
+  // One bad record, and the last ones cut off: the rest can be restored.
+  const damaged = lines
+    .slice(0, -1)
+    .map((line) => (line.includes('"id":"flow"') ? line.slice(0, 40) : line))
+    .join('\n');
+  const panel = await pickBackup(page, Buffer.from(damaged));
+  await expect(panel.locator('c2-banner')).toContainText('The file is incomplete');
+  await expect(panel.locator('c2-banner')).toContainText('A part of the file is damaged and is left out.');
+  await panel.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(panel.locator('c2-banner')).toContainText('Restored: 5 notes, 1 paper, 1 picture, and 1 plan.');
+});
+
+test('a restore the storage has no room for says what is missing, and is completed later', async ({ page }) => {
+  await seedEveryKind(page);
+  await page.reload();
+  const file = await saveBackup(page);
+  await emptyProfile(page);
+  // Room for three notes.
+  await openBackup(page);
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    let left = 3;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('noteme-dev:ITEM_DATA__') && left-- <= 0) {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      }
+      set.call(this, key, value);
+    };
+  });
+  const panel = await restoreBackup(page, file);
+  const banner = panel.locator('c2-banner');
+  await expect(banner).toContainText('Could not be saved: 4 notes.');
+  await expect(banner).toContainText('There is no room left on this computer.');
+  const ids = (records: string[], prefix: string) =>
+    records.flatMap((record) => new RegExp(`^noteme-dev:${prefix}__([\\w-]+) `).exec(record)?.[1] ?? []);
+  const records = await noteRecords(page);
+  expect(ids(records, 'ART_BOARD_ITEM')).toHaveLength(3);
+  expect(ids(records, 'ITEM_DATA')).toEqual(ids(records, 'ART_BOARD_ITEM'));
+
+  // Room again, in a new tab: the same file brings what is missing.
+  await page.reload();
+  await restoreBackup(page, file);
+  await expect(banner).toContainText('Restored: ');
+  await expect.poll(async () => ids(await noteRecords(page), 'ART_BOARD_ITEM')).toHaveLength(7);
+});
+
+test('a backup has the words that could not be saved yet', async ({ page, errors }) => {
+  await openBoard(page);
+  await newNote(page);
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('noteme-dev:ITEM_DATA__')) {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      }
+      set.call(this, key, value);
+    };
+  });
+  await page.keyboard.type('Only on screen');
+  await expect.poll(() => errors.length).toBeGreaterThan(0);
+  // Settings over the board: this tab is the only one that has them.
+  await page.evaluate(() => (location.hash = '#/main-board?settings=1'));
+  const file = await saveBackup(page);
+  expect(gunzipSync(file).toString('utf8')).toContain('Only on screen');
+  expect(errors.filter((error) => !error.includes('quota'))).toEqual([]);
+  errors.length = 0;
 });

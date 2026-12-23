@@ -1,6 +1,7 @@
 import type { Language } from '../language';
 import { commonEn } from './common';
 import { settingsEn } from './settings';
+import { backupEn } from './backup';
 import { homeEn } from './home';
 import { boardEn } from './board';
 import { archiveEn } from './archive';
@@ -8,7 +9,7 @@ import { viewsEn } from './views';
 import type { Translation } from './types';
 
 /** Every message in English, the source the other languages are typed against. Each area adds its record here. */
-export const en = { ...commonEn, ...settingsEn, ...homeEn, ...boardEn, ...archiveEn, ...viewsEn };
+export const en = { ...commonEn, ...settingsEn, ...backupEn, ...homeEn, ...boardEn, ...archiveEn, ...viewsEn };
 
 export type Catalog = typeof en;
 export type MessageKey = keyof Catalog;

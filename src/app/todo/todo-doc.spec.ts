@@ -17,6 +17,7 @@ describe('todo-doc', () => {
     expect(parseTasks('{not json')).toEqual([]);
     expect(parseTasks('{"tasks": []}')).toEqual([]);
     expect(parseTasks('[null, 3, {"id": "x"}, {"label": "Keep"}]')).toEqual([{ label: 'Keep' }]);
+    expect(tasksText(parseTasks('[{"label": "Keep", "note": 3}]'))).toBe('Keep');
   });
 
   it('writes the tasks as text, a line each, without the archived ones', () => {

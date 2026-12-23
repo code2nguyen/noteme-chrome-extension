@@ -1,0 +1,97 @@
+<section class="backup" aria-labelledby="settings-backup">
+  <div class="backup__head">
+    <h2 id="settings-backup" class="backup__title">{{ t('backup.title') }}</h2>
+    <c2-toggletip class="backup__help" placement="top-start" [attr.label]="t('settings.about', t('backup.title'))">
+      {{ t('backup.about') }}
+    </c2-toggletip>
+  </div>
+
+  <div class="backup__row">
+    <div class="backup__what">
+      <span>{{ t('backup.save') }}</span>
+      <span class="backup__description">{{ t('backup.save.description') }}</span>
+    </div>
+    <c2-button
+      class="backup__button"
+      [running]="step().is === 'saving'"
+      [disabled]="busy()"
+      [attr.aria-label]="t('backup.save')"
+      (click)="save()"
+      >{{ t('backup.save.action') }}</c2-button
+    >
+  </div>
+  <div class="backup__row">
+    <div class="backup__what">
+      <span>{{ t('backup.restore') }}</span>
+      <span class="backup__description">{{ t('backup.restore.description') }}</span>
+    </div>
+    <c2-button
+      class="backup__button"
+      [disabled]="busy()"
+      [attr.aria-label]="t('backup.restore') + ', ' + t('backup.restore.choose')"
+      (click)="chooseFile()"
+      >{{ t('backup.restore.choose') }}</c2-button
+    >
+  </div>
+
+  <!-- Focus comes here when what had it goes: the file picked, the buttons under it. -->
+  <div #answer class="backup__answer" tabindex="-1">
+    @switch (step().is) {
+      @case ('reading') {
+        <p class="backup__text" role="status">{{ t('backup.reading') }}</p>
+      }
+      @case ('said') {
+        <c2-banner
+          class="backup__banner"
+          [variant]="said().variant"
+          [attr.heading]="said().heading ?? null"
+          [attr.message]="said().text"
+        ></c2-banner>
+      }
+      @case ('picked') {
+        <div class="backup__preview" role="group" aria-labelledby="backup-file">
+          <h3 id="backup-file" class="backup__file">{{ picked().title }}</h3>
+          @for (line of picked().holds; track line) {
+            <p class="backup__text">{{ line }}</p>
+          }
+          @if (picked().warnings.length > 0) {
+            <c2-banner
+              class="backup__banner"
+              variant="warning"
+              [attr.message]="picked().warnings.join(' ')"
+            ></c2-banner>
+          }
+          <ul class="backup__plan">
+            @for (line of picked().changes; track line) {
+              <li>{{ line }}</li>
+            }
+          </ul>
+          @if (picked().hasOlder) {
+            <c2-list-item class="backup__older">
+              {{ t('backup.older') }}
+              <span slot="description">{{ t('backup.older.description') }}</span>
+              <c2-switch
+                slot="control"
+                [checked]="picked().keepOlder"
+                [disabled]="restoring()"
+                (change)="keepOlder($event)"
+              ></c2-switch>
+            </c2-list-item>
+          }
+          <div class="backup__actions">
+            @if (picked().nothing) {
+              <c2-button class="backup__button" (click)="cancel()">{{ t('backup.close') }}</c2-button>
+            } @else {
+              <c2-button class="backup__button backup__cancel" [disabled]="restoring()" (click)="cancel()">{{
+                t('common.cancel')
+              }}</c2-button>
+              <c2-button class="backup__button" [running]="restoring()" (click)="restore()">{{
+                restoring() ? t('backup.restoring') : t('backup.confirm')
+              }}</c2-button>
+            }
+          </div>
+        </div>
+      }
+    }
+  </div>
+</section>

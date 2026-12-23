@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { localeTag, resolveLanguage } from './language';
+import { localeTag, numberText, resolveLanguage } from './language';
 import { CATALOGS } from './messages/all';
 
 describe('resolveLanguage', () => {
@@ -35,4 +35,10 @@ describe('catalogs', () => {
       }
     }
   });
+});
+
+it('writes numbers as each language does', () => {
+  expect(CATALOGS.en['backup.notes'](1500)).toBe('1,500 notes');
+  expect(CATALOGS.fr['backup.notes'](1500)).toMatch(/^1\s500 notes$/);
+  expect(numberText('vi', 1500)).toBe('1.500');
 });

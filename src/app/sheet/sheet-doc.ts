@@ -116,7 +116,7 @@ export function sheetText(sheet: SheetDoc): string {
       .map((cell) => cell.trim())
       .filter((cell) => cell && !cell.startsWith('='))
       .join(' · ');
-  const header = line(sheet.columns.map((column) => column.label ?? ''));
+  const header = line(sheet.columns.map((column) => cellText(column.label)));
   return [header, ...sheet.data.map(line)].filter(Boolean).join('\n');
 }
 

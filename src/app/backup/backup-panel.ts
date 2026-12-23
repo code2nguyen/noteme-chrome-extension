@@ -1,0 +1,329 @@
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  CUSTOM_ELEMENTS_SCHEMA,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import '@c2n/components/banner';
+import '@c2n/components/button';
+import '@c2n/components/list-item';
+import '@c2n/components/switch';
+import '@c2n/components/toggletip';
+import type { Switch } from '@c2n/components/switch';
+import { ExtensionId } from '../extension-id';
+import { I18n } from '../i18n/i18n.service';
+import type { MessageKey } from '../i18n/messages';
+import { isSupportedNote, normalizeArtBoardItem } from '../services/migration';
+import { ArtBoardItem } from '../store/models';
+import { DEFAULT_WORKSPACE_ID } from '../workspace/workspace';
+import { BackupFile, BackupRefusedError, readBackup } from './backup-format';
+import { changesNothing, RestorePlan } from './backup-merge';
+import type { MadeBackup, RestoreResult } from './backup-restore';
+import { BackupService } from './backup.service';
+
+type Step =
+  | { is: 'idle' | 'saving' | 'reading' }
+  /** A file was read: what it holds and would change, for the user to confirm. */
+  | {
+      is: 'picked';
+      file: BackupFile;
+      plan: RestorePlan;
+      withOlder: RestorePlan;
+      keepOlder: boolean;
+      restoring: boolean;
+    }
+  | { is: 'said'; say: Said };
+
+interface Said {
+  variant: 'success' | 'warning' | 'error';
+  heading?: string;
+  text: string;
+}
+
+type Counts = Partial<Record<'notes' | 'papers' | 'pictures' | 'plans' | 'workspaces' | 'others', number>>;
+
+/** How long a file handed to the browser to be saved stays readable, in ms. */
+const DOWNLOAD_TIME = 60_000;
+
+/** Settings › Backup: a file with everything the user made, and restoring one, once they saw what that would do. */
+@Component({
+  selector: 'ntm-backup-panel',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  templateUrl: './backup-panel.html',
+  styleUrl: './backup-panel.scss',
+})
+export class BackupPanel {
+  private readonly backup = inject(BackupService);
+  private readonly i18n = inject(I18n);
+  private readonly injector = inject(Injector);
+  private readonly answer = viewChild.required<ElementRef<HTMLElement>>('answer');
+  readonly t = this.i18n.t;
+
+  /** Whether the settings sheet is open: it starts afresh each time. */
+  readonly open = input(false);
+
+  readonly step = signal<Step>({ is: 'idle' });
+  readonly restoring = computed(() => {
+    const step = this.step();
+    return step.is === 'picked' && step.restoring;
+  });
+  readonly busy = computed(() => this.step().is === 'saving' || this.step().is === 'reading' || this.restoring());
+  readonly said = computed<Said>(() => {
+    const step = this.step();
+    return step.is === 'said' ? step.say : { variant: 'success', text: '' };
+  });
+  readonly picked = computed(() => {
+    const step = this.step();
+    return step.is === 'picked'
+      ? {
+          ...this.describe(step.file, step.keepOlder ? step.withOlder : step.plan),
+          keepOlder: step.keepOlder,
+          hasOlder: step.withOlder.add.length > step.plan.add.length,
+        }
+      : { title: '', holds: [], warnings: [], changes: [], nothing: true, keepOlder: false, hasOlder: false };
+  });
+
+  constructor() {
+    effect(() => {
+      if (!this.open()) {
+        untracked(() => !this.busy() && this.step.set({ is: 'idle' }));
+      }
+    });
+  }
+
+  async save(): Promise<void> {
+    if (this.busy()) {
+      return;
+    }
+    this.step.set({ is: 'saving' });
+    try {
+      const made = await this.backup.backUp();
+      download(made.file, `noteme-backup-${localDay(new Date())}.jsonl.gz`);
+      this.say(this.savedMessage(made));
+    } catch (error) {
+      console.error(error);
+      this.say({ variant: 'error', text: this.t('backup.save.failed') });
+    }
+    // At the end of the sheet, the answer may be under its edge. Focus stays on Save.
+    this.onceDrawn((answer) => answer.scrollIntoView({ block: 'nearest' }));
+  }
+
+  /**
+   * The browser's own file dialog, asked by a c2-button. c2-upload would do it too, but its queue of files is not needed
+   * here and its part of the theme is 9 kB, which every new tab would load.
+   */
+  chooseFile(): void {
+    // c2n-ignore: never drawn, it only opens the dialog.
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.addEventListener('change', () => void this.read(input.files?.[0]));
+    input.click();
+  }
+
+  private async read(file: File | undefined): Promise<void> {
+    if (!file || this.busy()) {
+      return;
+    }
+    this.step.set({ is: 'reading' });
+    try {
+      const read = await readBackup(file);
+      this.step.set({
+        is: 'picked',
+        file: read,
+        ...(await this.backup.preview(read)),
+        keepOlder: false,
+        restoring: false,
+      });
+    } catch (error) {
+      const reason = error instanceof BackupRefusedError ? error.reason : 'other';
+      if (reason === 'other') {
+        console.error(error);
+      }
+      this.say({
+        variant: 'error',
+        heading: this.t('backup.refused'),
+        text: this.t(`backup.refused.${reason}` as const),
+      });
+    }
+    this.focusAnswer();
+  }
+
+  /** Whether the older versions the file has of the notes here go to the Archive. */
+  keepOlder(event: Event): void {
+    const step = this.step();
+    if (step.is === 'picked' && !step.restoring) {
+      this.step.set({ ...step, keepOlder: (event.target as Switch).checked });
+    }
+  }
+
+  cancel(): void {
+    this.step.set({ is: 'idle' });
+    this.focusAnswer();
+  }
+
+  async restore(): Promise<void> {
+    const step = this.step();
+    if (step.is !== 'picked' || step.restoring) {
+      return;
+    }
+    this.step.set({ ...step, restoring: true });
+    try {
+      this.say(this.restoredMessage(await this.backup.restore(step.file, step.keepOlder)));
+    } catch (error) {
+      console.error(error);
+      this.say({ variant: 'error', heading: this.t('backup.unsaved'), text: this.t('backup.unsaved.again') });
+    }
+    this.focusAnswer();
+  }
+
+  private say(say: Said): void {
+    this.step.set({ is: 'said', say });
+  }
+
+  private focusAnswer(): void {
+    this.onceDrawn((answer) => answer.focus());
+  }
+
+  private onceDrawn(act: (answer: HTMLElement) => void): void {
+    afterNextRender(() => this.open() && act(this.answer().nativeElement), { injector: this.injector });
+  }
+
+  /** What a file holds and restoring it would do, in the user's words. */
+  private describe(file: BackupFile, plan: RestorePlan) {
+    const t = this.t;
+    const older = file.notes.filter(({ card }) => !isShown(card)).length;
+    const holds = this.list({
+      ...countNotes(file.notes.map(({ card }) => card)),
+      pictures: file.images.size,
+      plans: file.plans.length,
+      workspaces: countWorkspaces(file.workspaces),
+    });
+    const back = [...plan.add.filter(({ kind }) => kind === 'missing'), ...plan.relist].map(({ card }) => card);
+    const added = this.list({
+      ...countNotes(back),
+      pictures: plan.images.length,
+      plans: plan.plans.length,
+      workspaces: plan.workspaces.length - plan.workspacesChanged,
+    });
+    const olderBack = back.filter((card) => !isShown(card)).length;
+    const both =
+      plan.add.filter(({ kind }) => kind !== 'missing').length + plan.update.filter(({ kept }) => kept).length;
+    const relisted = new Set(plan.relist.map(({ card }) => card.id));
+    const updated = plan.update.filter(({ card, kept }) => !kept && !relisted.has(card.id)).length;
+    const nothing = changesNothing(plan);
+    const allHere = nothing && plan.newer === 0;
+    const line = (count: number, key: 'older' | 'workspaces' | 'update' | 'archive' | 'keep' | 'same') =>
+      count > 0 ? [t(`backup.will.${key}` as const, count)] : [];
+    const made = new Date(file.created);
+    return {
+      title: t('backup.file', made.toLocaleString(this.i18n.locale(), { dateStyle: 'long', timeStyle: 'short' })),
+      holds: [
+        holds ? t('backup.file.holds', holds) : t('backup.file.empty'),
+        ...(older > 0 ? [t('backup.file.older', older)] : []),
+      ],
+      warnings: [
+        ...(file.cut ? [t('backup.file.cut')] : []),
+        ...(file.damaged > 0 ? [t('backup.file.damaged', file.damaged)] : []),
+      ],
+      changes: [
+        ...(allHere && (holds || older) ? [t('backup.will.nothing')] : []),
+        ...(added ? [t('backup.will.add', added)] : []),
+        ...line(olderBack, 'older'),
+        ...line(plan.workspacesChanged, 'workspaces'),
+        ...line(updated, 'update'),
+        ...line(both, 'archive'),
+        ...line(plan.newer, 'keep'),
+        ...(allHere ? [] : line(plan.same, 'same')),
+        ...(plan.settings ? [t('backup.will.settings')] : []),
+      ],
+      nothing,
+    };
+  }
+
+  private savedMessage({ notes, images, missingImages }: MadeBackup): Said {
+    const what = this.list({ ...countNotes(notes), pictures: images });
+    const text = what ? this.t('backup.saved', what) : this.t('backup.saved.empty');
+    return missingImages > 0
+      ? { variant: 'warning', text: `${text} ${this.t('backup.saved.missing', missingImages)}` }
+      : { variant: 'success', text };
+  }
+
+  private restoredMessage(result: RestoreResult): Said {
+    const t = this.t;
+    const back = this.list({
+      // One put back on the board, then given newer words, is one note.
+      ...countNotes([...new Map([...result.added, ...result.updated].map((card) => [card.id, card])).values()]),
+      pictures: result.images,
+      plans: result.plans,
+    });
+    const text = [
+      back ? t('backup.restored', back) : '',
+      result.archived > 0 ? t('backup.restored.archived', result.archived) : '',
+    ];
+    const failed = this.list({
+      notes: result.failedNotes,
+      pictures: result.failedImages,
+      others: result.failedOthers,
+    });
+    if (failed) {
+      return {
+        variant: 'error',
+        heading: t('backup.unsaved'),
+        text: [
+          t('backup.unsaved.what', failed),
+          result.full ? t('backup.unsaved.full') : '',
+          ...text,
+          t('backup.unsaved.again'),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      };
+    }
+    return { variant: 'success', text: text.filter(Boolean).join(' ') || t('backup.restored.done') };
+  }
+
+  /** "12 notes, 3 papers and 4 pictures", without what there is none of. */
+  private list(counts: Counts): string {
+    const parts = Object.entries(counts)
+      .filter(([, count]) => !!count)
+      .map(([what, count]) => this.t(`backup.${what}` as MessageKey & `backup.${keyof Counts}`, count!));
+    return new Intl.ListFormat(this.i18n.locale(), { type: 'conjunction' }).format(parts);
+  }
+}
+
+const isShown = (card: ArtBoardItem) => isSupportedNote(normalizeArtBoardItem(card));
+
+function countNotes(cards: ArtBoardItem[]): Counts {
+  const shown = cards.filter(isShown);
+  const papers = shown.filter(({ extensionId }) => extensionId === ExtensionId.Page).length;
+  return { notes: shown.length - papers, papers };
+}
+
+/** The one there always is does not count. */
+const countWorkspaces = (workspaces: { id: string }[]) =>
+  workspaces.filter(({ id }) => id !== DEFAULT_WORKSPACE_ID).length;
+
+/** `2026-01-31`, by the clock of this computer. */
+function localDay(date: Date): string {
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+/** Hand a file to the browser to be saved with its downloads. */
+function download(file: Blob, name: string): void {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_TIME);
+}
