@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { firstValueFrom } from 'rxjs';
 import { PlanService } from '../plan/plan.service';
+import { withPlansLock } from '../plan/plans-lock';
 import { DataService } from '../services/data.service';
 import { withIdListsLock } from '../services/id-lists-lock';
 import { ImageStore } from '../services/image-store';
@@ -47,6 +48,7 @@ export class BackupService {
     remove: async (keys) => firstValueFrom(this.storage.remove(keys), { defaultValue: undefined }),
     asTyped: (id, stored) => this.data.asTyped(id, stored),
     withLists: withIdListsLock,
+    withPlans: withPlansLock,
     alone: (change) => (navigator.locks ? navigator.locks.request(RESTORE_LOCK, change) : change()),
     // Without IndexedDB there are none, and none can be added: the words still come back.
     imageIds: () => this.images.ids().catch(() => new Set<string>()),

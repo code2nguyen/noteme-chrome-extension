@@ -28,6 +28,8 @@ export interface BackupDevice {
   asTyped(id: string, stored: ItemData | undefined): ItemData | undefined;
   /** Runs a change of the lists of ids alone: no other tab changes them meanwhile (services/id-lists-lock.ts). */
   withLists<T>(change: () => Promise<T>): Promise<T>;
+  /** Runs a change of the plans alone, which are one record (plan/plans-lock.ts). */
+  withPlans<T>(change: () => Promise<T>): Promise<T>;
   /** Runs one restore at a time, whatever the number of tabs. */
   alone<T>(restore: () => Promise<T>): Promise<T>;
   imageIds(): Promise<ReadonlySet<string>>;
@@ -364,13 +366,14 @@ class Restore {
     if (plans.length === 0) {
       return;
     }
-    const saved = await this.attempt(async () => {
+    const add = async () => {
       const stored = await this.device.get(PLAN_KEY);
       const items = (stored as { items?: unknown } | null | undefined)?.items;
       const here = Array.isArray(items) ? (items as PlanItem[]) : [];
       const ids = new Set(here.map((plan) => plan?.id));
       await this.device.set(PLAN_KEY, { items: [...here, ...plans.filter(({ id }) => !ids.has(id))] });
-    });
+    };
+    const saved = await this.attempt(() => this.device.withPlans(add));
     if (saved) {
       this.result.plans = plans.length;
     } else {

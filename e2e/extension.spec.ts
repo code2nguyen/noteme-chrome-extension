@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import {
   archivePreview,
   card,
+  focusedTag,
   mockPhotoSources,
   newNote,
   newPage,
@@ -1688,4 +1689,43 @@ test('access to Google Drive taken back while it is used is said, and never leav
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
   expect(drive.asked).toBe(asked);
   expect(drive.files.size).toBe(0);
+});
+
+test('a plan added while another tab or the worker changes the plans is not lost, nor is theirs', async ({
+  newTab,
+}) => {
+  const page = await newTab();
+  const other = await newTab();
+  await seed(page, 'local', { PLAN__ITEMS: { items: [{ id: 'kept', title: 'Dentist', date: '2026-10-15' }] } });
+  // It has read the plans, and has yet to write them back.
+  await other.evaluate(() => {
+    const tab = globalThis as unknown as { write: () => void };
+    return new Promise<void>((started) => {
+      void navigator.locks.request('noteme:plans', async () => {
+        const { items } = JSON.parse((await chrome.storage.local.get('PLAN__ITEMS'))['PLAN__ITEMS'] as string);
+        started();
+        await new Promise<void>((resolve) => (tab.write = resolve));
+        const theirs = { id: 'theirs', title: 'Train', date: '2026-10-15' };
+        await chrome.storage.local.set({
+          PLAN__ITEMS: JSON.stringify({ items: [...items, theirs], sourceId: 'worker' }),
+        });
+      });
+    });
+  });
+  await page.bringToFront();
+  await page.goto(page.url().split('#')[0] + '#/plan?view=month&date=2026-10-01');
+  // Not on the plan it shows.
+  await page.locator('c2-month-planner .day[data-date="2026-10-15"]').click({ position: { x: 8, y: 8 } });
+  const sheet = page.locator('c2-sheet.plan__day');
+  await expect(sheet.locator('.plan__day-item')).toHaveText([/Dentist/]);
+  await expect.poll(() => focusedTag(page)).toBe('c2-text-field');
+  await page.keyboard.type('Gym');
+  await page.keyboard.press('Enter');
+  // Shown before it is saved.
+  await expect(sheet.locator('.plan__day-item')).toHaveText([/Dentist/, /Gym/]);
+  await other.evaluate(() => (globalThis as unknown as { write: () => void }).write());
+  await expect
+    .poll(async () => (await stored(page, 'local', 'PLAN__ITEMS')).items.map(({ title }: { title: string }) => title))
+    .toEqual(['Dentist', 'Train', 'Gym']);
+  await expect(sheet.locator('.plan__day-item')).toHaveCount(3);
 });

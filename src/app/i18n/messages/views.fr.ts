@@ -166,5 +166,6 @@ export const viewsFr: Translation<typeof viewsEn> = {
   'plan.alert.off': 'Les notifications sont désactivées sur cet appareil.',
   'plan.alert.enable': 'Activer les notifications',
   'plan.alert.allDay': 'Les événements de toute la journée sont rappelés à 9 h le premier jour.',
+  'plan.saveFailed': 'L’agenda n’a pas pu être enregistré. Réessayez.',
   'plan.save': 'Enregistrer',
 };

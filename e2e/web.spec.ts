@@ -3642,9 +3642,9 @@ test.describe('plan', () => {
     await expect(dialog(page)).toHaveJSProperty('open', false);
     await expect(planner.getByRole('button', { name: /^Dentist/ })).toBeVisible();
     await page.waitForTimeout(400); // the dialog's closing fade
-    expect(await stored(page)).toEqual([
-      expect.objectContaining({ title: 'Dentist', date: '2026-10-15', start: '10:00', end: '11:00' }),
-    ]);
+    await expect
+      .poll(() => stored(page))
+      .toEqual([expect.objectContaining({ title: 'Dentist', date: '2026-10-15', start: '10:00', end: '11:00' })]);
     await shot(page, '16-plan-week');
 
     await page.reload();
@@ -3657,7 +3657,7 @@ test.describe('plan', () => {
     await planner.getByRole('button', { name: /^Dentist/ }).click();
     await dialog(page).locator('.plan__dialog-delete').click();
     await expect(planner.getByRole('button', { name: /^Dentist/ })).toHaveCount(0);
-    expect(await stored(page)).toEqual([]);
+    await expect.poll(() => stored(page)).toEqual([]);
   });
 
   test('month: click a day to add, with or without a time; drag across days for a longer plan', async ({ page }) => {
@@ -3694,9 +3694,13 @@ test.describe('plan', () => {
     await page.mouse.move(5, 5);
     await page.waitForTimeout(400); // the dialog's closing fade
     await shot(page, '18-plan-month');
-    expect(await stored(page)).toEqual(
-      expect.arrayContaining([expect.objectContaining({ title: 'Đà Lạt', date: '2026-10-20', endDate: '2026-10-22' })]),
-    );
+    await expect
+      .poll(() => stored(page))
+      .toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ title: 'Đà Lạt', date: '2026-10-20', endDate: '2026-10-22' }),
+        ]),
+      );
 
     // The week of the 15th shows the timed plan in its grid and the all-day one above it.
     await page.locator('.plan-bar__views c2-button', { hasText: 'Week' }).click();
@@ -3726,7 +3730,9 @@ test.describe('plan', () => {
     await save();
     await expect(planner.getByRole('button', { name: /^Pack/ })).toBeVisible();
     await expect(page.locator('.plan__all-day')).toHaveCount(0);
-    expect(await stored(page)).toEqual([expect.objectContaining({ title: 'Pack', start: '09:00', end: '10:00' })]);
+    await expect
+      .poll(() => stored(page))
+      .toEqual([expect.objectContaining({ title: 'Pack', start: '09:00', end: '10:00' })]);
 
     await planner.getByRole('button', { name: /^Pack/ }).click();
     await expect(dialog(page)).toHaveJSProperty('open', true);
@@ -3734,16 +3740,17 @@ test.describe('plan', () => {
     await save();
     await expect(page.locator('.plan__all-day .plan__chip')).toHaveText([/Pack/]);
     await expect(planner.getByRole('button', { name: /^Pack/ })).toHaveCount(0);
-    const [allDay] = await stored(page);
-    expect(allDay.start).toBeUndefined();
-    expect(allDay.end).toBeUndefined();
+    await expect.poll(async () => Object.keys((await stored(page))[0])).not.toContain('start');
+    expect(Object.keys((await stored(page))[0])).not.toContain('end');
 
     // An end before the start: the plan lasts an hour from its start.
     await page.locator('.plan__all-day .plan__chip', { hasText: 'Pack' }).click();
     await time('From').fill('10:00');
     await time('To').fill('09:00');
     await save();
-    expect(await stored(page)).toEqual([expect.objectContaining({ title: 'Pack', start: '10:00', end: '11:00' })]);
+    await expect
+      .poll(() => stored(page))
+      .toEqual([expect.objectContaining({ title: 'Pack', start: '10:00', end: '11:00' })]);
   });
 
   test('a weekly series keeps its color and alert; deleting one date leaves the rest', async ({ page }) => {
@@ -3767,15 +3774,17 @@ test.describe('plan', () => {
     await shot(page, 'plan-series-dialog');
     await dialog(page).locator('.plan__dialog-save').click();
     await expect(dialog(page)).toHaveJSProperty('open', false);
-    expect(await stored(page)).toEqual([
-      expect.objectContaining({
-        title: 'Team sync',
-        date: '2026-10-15',
-        color: 'coral',
-        alertMinutes: 5,
-        repeat: expect.objectContaining({ frequency: 'weekly', until: '2026-10-29' }),
-      }),
-    ]);
+    await expect
+      .poll(() => stored(page))
+      .toEqual([
+        expect.objectContaining({
+          title: 'Team sync',
+          date: '2026-10-15',
+          color: 'coral',
+          alertMinutes: 5,
+          repeat: expect.objectContaining({ frequency: 'weekly', until: '2026-10-29' }),
+        }),
+      ]);
 
     await page.goto('/#/plan?view=week&date=2026-10-22');
     await expect(planner.getByRole('button', { name: /^Team sync/ })).toHaveCSS('background-color', 'rgb(185, 79, 88)');
@@ -3787,14 +3796,14 @@ test.describe('plan', () => {
     await shot(page, 'plan-delete-menu');
     await dialog(page).locator('c2-menu-item[value="occurrence"]').click();
     await expect(planner.getByRole('button', { name: /^Team sync/ })).toHaveCount(0);
-    expect((await stored(page))[0].repeat.skipped).toContain('2026-10-22');
+    await expect.poll(async () => (await stored(page))[0].repeat.skipped).toContain('2026-10-22');
 
     await page.goto('/#/plan?view=week&date=2026-10-29');
     await planner.getByRole('button', { name: /^Team sync/ }).click();
     await dialog(page).locator('.plan__dialog-delete').click();
     await dialog(page).locator('c2-menu-item[value="series"]').click();
     await expect(planner.getByRole('button', { name: /^Team sync/ })).toHaveCount(0);
-    expect(await stored(page)).toEqual([]);
+    await expect.poll(() => stored(page)).toEqual([]);
   });
 
   test('a weekly series can repeat on Monday and Friday', async ({ page }) => {
@@ -3829,9 +3838,11 @@ test.describe('plan', () => {
       .toBe(true);
     await shot(page, 'plan-weekdays');
     await dialog(page).locator('.plan__dialog-save').click();
-    expect(await stored(page)).toEqual([
-      expect.objectContaining({ repeat: expect.objectContaining({ frequency: 'weekly', weekdays: [1, 5] }) }),
-    ]);
+    await expect
+      .poll(() => stored(page))
+      .toEqual([
+        expect.objectContaining({ repeat: expect.objectContaining({ frequency: 'weekly', weekdays: [1, 5] }) }),
+      ]);
     await expect(planner.getByRole('button', { name: /^Training/ })).toHaveCount(1); // Friday, not Thursday.
     await page.goto('/#/plan?view=week&date=2026-10-22');
     await expect(planner.getByRole('button', { name: /^Training/ })).toHaveCount(2);
