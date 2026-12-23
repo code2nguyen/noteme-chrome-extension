@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { Subject } from 'rxjs';
 import { IMAGE_SCHEME, MAX_IMAGE_BYTES } from './image-refs';
+import { ImageDb, StoredImage } from './image-db';
 import { uuid } from './utils';
 
 export { IMAGE_SCHEME, imageIds, MAX_IMAGE_BYTES, referencedImages } from './image-refs';
@@ -10,18 +11,6 @@ export { IMAGE_SCHEME, imageIds, MAX_IMAGE_BYTES, referencedImages } from './ima
  * elsewhere, an undo, a note restored. Counted from when it was last seen referred to (or saved).
  */
 export const IMAGE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
-
-const DB_NAME = 'noteme-images';
-const STORE = 'images';
-
-interface StoredImage {
-  id: string;
-  blob: Blob;
-  /** When it was saved, in ms. */
-  created: number;
-  /** When a cleanup last found a note referring to it, in ms. */
-  seen?: number;
-}
 
 /** Why a pasted or dropped image was refused. */
 export class ImageRefusedError extends Error {
@@ -37,7 +26,7 @@ export class ImageRefusedError extends Error {
  */
 @Injectable({ providedIn: 'root' })
 export class ImageStore {
-  private db?: Promise<IDBDatabase>;
+  private readonly db = new ImageDb();
   /** Object URLs of the images drawn, by id: one each, for as long as the tab is open. */
   private readonly urls = new Map<string, Promise<string>>();
 
@@ -53,7 +42,7 @@ export class ImageStore {
         throw new ImageRefusedError('size');
       }
       const id = uuid();
-      await this.request('readwrite', (store) =>
+      await this.db.request('readwrite', (store) =>
         store.put({ id, blob: file, created: Date.now() } satisfies StoredImage),
       );
       return IMAGE_SCHEME + id;
@@ -72,9 +61,9 @@ export class ImageStore {
       const id = src.slice(IMAGE_SCHEME.length);
       let url = this.urls.get(id);
       if (!url) {
-        url = this.request<StoredImage | undefined>('readonly', (store) => store.get(id)).then((image) =>
-          image ? URL.createObjectURL(image.blob) : '',
-        );
+        url = this.db
+          .request<StoredImage | undefined>('readonly', (store) => store.get(id))
+          .then((image) => (image ? URL.createObjectURL(image.blob) : ''));
         this.urls.set(id, url);
         // Not found is not remembered: the image may be saved by another tab meanwhile.
         void url.then(
@@ -88,19 +77,17 @@ export class ImageStore {
   };
 
   /** The ids of every image kept here. */
-  async ids(): Promise<ReadonlySet<string>> {
-    return new Set(await this.request<string[]>('readonly', (store) => store.getAllKeys()));
+  ids(): Promise<ReadonlySet<string>> {
+    return this.db.ids();
   }
 
-  async read(id: string): Promise<Blob | undefined> {
-    return (await this.request<StoredImage | undefined>('readonly', (store) => store.get(id)))?.blob;
+  read(id: string): Promise<Blob | undefined> {
+    return this.db.read(id);
   }
 
   /** Puts an image back under the id the notes know it by. One that is here is left as it is. */
-  async restore(id: string, blob: Blob): Promise<void> {
-    if (!(await this.read(id))) {
-      await this.request('readwrite', (store) => store.put({ id, blob, created: Date.now() } satisfies StoredImage));
-    }
+  restore(id: string, blob: Blob): Promise<void> {
+    return this.db.add(id, blob);
   }
 
   /** Starts the grace period of these images now: the note that refers to them is being deleted, and may come back. */
@@ -108,7 +95,7 @@ export class ImageStore {
     if (ids.size === 0) {
       return;
     }
-    await this.request('readwrite', (store) => {
+    await this.db.request('readwrite', (store) => {
       const cursor = store.openCursor();
       cursor.onsuccess = () => {
         const current = cursor.result;
@@ -131,7 +118,7 @@ export class ImageStore {
   async removeUnreferenced(referenced: ReadonlySet<string>, now = Date.now()): Promise<number> {
     const stale: string[] = [];
     // One pass: an image referred to is marked seen now; one unreferenced since its grace began is deleted.
-    await this.request('readwrite', (store) => {
+    await this.db.request('readwrite', (store) => {
       const cursor = store.openCursor();
       cursor.onsuccess = () => {
         const current = cursor.result;
@@ -154,30 +141,5 @@ export class ImageStore {
       this.urls.delete(id);
     }
     return stale.length;
-  }
-
-  /** Runs a request in a transaction and resolves with its result once the transaction completes. */
-  private async request<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest): Promise<T> {
-    const db = await this.open();
-    return new Promise<T>((resolve, reject) => {
-      const transaction = db.transaction(STORE, mode);
-      const request = run(transaction.objectStore(STORE));
-      transaction.oncomplete = () => resolve(request.result as T);
-      transaction.onerror = () => reject(transaction.error ?? request.error);
-      transaction.onabort = () => reject(transaction.error ?? new DOMException('Aborted', 'AbortError'));
-    });
-  }
-
-  private open(): Promise<IDBDatabase> {
-    this.db ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'id' });
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    }).catch((error: unknown) => {
-      this.db = undefined;
-      throw error;
-    });
-    return this.db;
   }
 }

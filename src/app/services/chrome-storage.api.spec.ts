@@ -9,7 +9,8 @@ import { DataType } from '../store/models/data-type';
 import { ChromeStorageApi, SYNC_RETRY_PREFIX } from './chrome-storage.api';
 import { INSTANCE_ID } from './instance-id';
 import { StoreSyncService } from './store-sync.service';
-import { SYNC_ENABLED } from './sync-policy';
+import { SYNC_ENABLED } from './sync-enabled';
+
 import { parseSyncStatus, SYNC_STATUS_KEY } from './sync-status';
 
 /** A storage area that keeps its records in a map. */

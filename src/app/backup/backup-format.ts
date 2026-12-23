@@ -114,7 +114,7 @@ async function toLine(record: BackupRecord): Promise<string> {
   }
 }
 
-async function* lines(header: BackupHeader, records: AsyncIterable<BackupRecord>): AsyncGenerator<string> {
+async function* backupLines(header: BackupHeader, records: AsyncIterable<BackupRecord>): AsyncGenerator<string> {
   yield JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, ...header });
   let count = 0;
   for await (const record of records) {
@@ -125,9 +125,13 @@ async function* lines(header: BackupHeader, records: AsyncIterable<BackupRecord>
 }
 
 /** Write a backup. The records are taken one at a time, so the pictures are never all in memory. */
-export async function writeBackup(header: BackupHeader, records: AsyncIterable<BackupRecord>): Promise<Blob> {
+export function writeBackup(header: BackupHeader, records: AsyncIterable<BackupRecord>): Promise<Blob> {
+  return packLines(backupLines(header, records));
+}
+
+/** Lines of text as a gzip-compressed file. They are taken one at a time. */
+export async function packLines(source: AsyncIterator<string>): Promise<Blob> {
   const encoder = new TextEncoder();
-  const source = lines(header, records);
   const text = new ReadableStream<Uint8Array<ArrayBuffer>>({
     async pull(controller) {
       const { done, value } = await source.next();
@@ -146,17 +150,18 @@ export async function writeBackup(header: BackupHeader, records: AsyncIterable<B
 // Reading: the file is untrusted. It may be damaged, made by hand, or made to do harm.
 // ---------------------------------------------------------------------------------------------------------------------
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
-const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value);
+export const isObject = (value: unknown): value is Json =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-const isId = (value: unknown): value is string => isText(value) && value.length > 0 && value.length <= 200;
+export const isId = (value: unknown): value is string => isText(value) && value.length > 0 && value.length <= 200;
 
 const DAY = 24 * 60 * 60 * 1000;
 
 /** A date that can be compared: one from the future would win over every edit made from now on. */
-function isDate(value: unknown): value is string {
+export function isDate(value: unknown): value is string {
   const time = isText(value) ? Date.parse(value) : NaN;
   return !Number.isNaN(time) && time < Date.now() + DAY;
 }
@@ -223,7 +228,7 @@ const AUTO_HEIGHT: ReadonlySet<unknown> = new Set([ExtensionId.Page, ExtensionId
 const OBJECT_TYPES: ReadonlySet<unknown> = new Set([DataType.DELTA, DataType.JSON]);
 
 /** A note of the file, or undefined when nothing can be made of it. `made` dates what has no date of its own. */
-function parseNote(record: Json, made: string): BackupNote | undefined {
+export function parseNote(record: Json, made: string): BackupNote | undefined {
   const { card: rawCard, text: rawText } = record;
   if (!isObject(rawCard) || !isObject(rawText) || !isId(rawCard['id']) || rawText['id'] !== rawCard['id']) {
     return undefined;
@@ -272,7 +277,7 @@ function parseImage({ id, mime, data }: Json): { id: string; image: Blob } | und
   }
 }
 
-function parseLine(line: string): Json | undefined {
+export function parseLine(line: string): Json | undefined {
   try {
     const value: unknown = JSON.parse(line);
     return isObject(value) ? value : undefined;
@@ -285,7 +290,10 @@ function parseLine(line: string): Json | undefined {
  * The lines of a stream, one longer than any record as undefined. What comes before an error is still given. A stream
  * longer than `maxSize` characters is refused.
  */
-async function* readLines(stream: ReadableStream<Uint8Array>, maxSize: number): AsyncGenerator<string | undefined> {
+export async function* readLines(
+  stream: ReadableStream<Uint8Array>,
+  maxSize: number,
+): AsyncGenerator<string | undefined> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let parts: string[] = [];
@@ -342,7 +350,7 @@ async function* readLines(stream: ReadableStream<Uint8Array>, maxSize: number): 
 }
 
 /** The file's text, unpacked if it is packed: some programs unpack a .gz as they save it. */
-async function unpacked(file: Blob): Promise<ReadableStream<Uint8Array>> {
+export async function unpacked(file: Blob): Promise<ReadableStream<Uint8Array>> {
   const [first, second] = new Uint8Array(await file.slice(0, 2).arrayBuffer());
   return first === 0x1f && second === 0x8b ? file.stream().pipeThrough(new DecompressionStream('gzip')) : file.stream();
 }

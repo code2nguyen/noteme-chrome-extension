@@ -129,7 +129,7 @@ library and the toasts are read the first time they are used. The build's budget
 today's sizes, so a change that makes the first load heavier fails the build.
 
 The page is the whole app but for a small background service worker (`src/worker`, built into `background.js` by
-`scripts/build-worker.ts` with esbuild): it answers the address bar and shows the reminders, with one `chrome.alarms`
+`scripts/build-worker.ts` with esbuild): it answers the address bar, syncs with Google Drive and shows the reminders, with one `chrome.alarms`
 alarm per plan to come. It shares the app's framework-free code (search, plans, texts) and can import nothing that
 needs a document: Angular, NgRx or a c2 element in its imports fails the build. What it needs from the settings, which
 live in `localStorage` where it cannot read, the app copies to `DEVICE__SETTINGS` in `chrome.storage.local`. A note
@@ -192,7 +192,8 @@ Chrome, `drive-auth.ts` has the token from Chrome, `drive.service.ts` ties them 
 
 - **Access.** The scope is `drive.file`: Google shows Noteme only the files it made, none of the user's others. Chrome
   keeps the account and its tokens; Noteme stores none. `identity` is an optional permission, without a warning, asked
-  for by the click on Connect. Nothing is sent to Google before that, nor without a click after it.
+  for by the click on Connect. Nothing is sent to Google before that, nor without a click after it unless the sync is
+  switched on (below).
 - **What is saved.** The backup file, readable by whoever can open the user's Drive. Its private properties
   (`appProperties`) say which computer saved it, when, on which system and how much
   of each kind it holds.
@@ -207,7 +208,53 @@ Chrome, `drive-auth.ts` has the token from Chrome, `drive.service.ts` ties them 
 - **Disconnect** forgets the account on this computer only. Taking the access back for every computer is done in the
   Google account (Security > Third-party connections).
 
-The OAuth client is in `src/manifest.json` (`oauth2`) and only lets the store's ID sign in. To try it with a build:
+### Syncing with Google Drive
+
+Switched on in Settings › Backup, it keeps the notes of every kind, their pictures, the Archive, the plans and the
+workspaces the same on every computer connected to the same Drive. The settings stay each computer's own. The code is in
+`src/app/backup/drive/sync`, and the background worker runs it (`src/worker/drive-sync.ts`): half a minute after a change,
+every 5 minutes, and when a Noteme tab is opened or looked at again.
+
+- **One file for each computer.** Drive cannot refuse a write made without knowing of another, so no file has two
+  writers: each computer says all it has in its own file, and reads those of the others. A file is only read again once it
+  was saved again, and only saved when what it says has changed.
+- **Who had seen what.** Beside each note, card, plan and workspace, the file says which change of each computer it
+  includes (a version vector, `replica.ts`). A version written by someone who had seen the other takes its place. Two
+  written apart are told from that: the newer one stays, and a note's other words go to the Archive as a note of their
+  own, the same one on every computer. Dates only choose between those two, so a computer whose clock is wrong loses
+  nothing.
+- **Deleting.** What is missing from a file is not taken for deleted: a deletion is a record. A note written in elsewhere
+  before its deletion was known there comes back, one that only moved does not. When more than half of the notes, and at
+  least 5, are gone from a computer at once, nothing syncs until Settings has asked whether they were deleted.
+- **While someone writes.** A note changed in the last 5 seconds waits for the next sync, and so does one a tab changes
+  while the sync runs.
+- **With Chrome's sync.** Both can be on. What Chrome carries counts as changed by the Chrome profile
+  (`DRIVE__PROFILE`, in `chrome.storage.sync`), so that a version that came both ways is not two. What comes from Drive is
+  marked for a tab to send to Chrome.
+- **Another account, a copied profile.** A computer whose file is no longer there starts as a new one, and takes nothing
+  for deleted. One that finds that another saved its file takes a name of its own.
+- **Changed by someone else.** Another program that may write to the Drive could put anything in a file. Its private
+  properties, which only Noteme can write, have the SHA-256 of its content: one that does not match is not read, and its
+  computer saves it again.
+- **Pictures** are files of their own, sent once. Those no note shows any more are not deleted from Drive.
+
+The file is gzip-compressed text with one JSON record a line, not encrypted, and is read as carefully as a backup:
+
+```json
+{ "format": "noteme-sync", "version": 1 }
+{ "type": "note", "card": { "id": "…" }, "text": { "id": "…" }, "marks": { "card": { "clock": { "<computer>": 1798027200000 }, "at": 1798027200000 }, "text": { "clock": {}, "at": 0 } } }
+{ "type": "plan", "plan": { "id": "…" }, "clock": {}, "at": 0 }
+{ "type": "workspace", "workspace": { "id": "…" }, "clock": {}, "at": 0 }
+{ "type": "deleted", "kind": "text", "id": "…", "was": "<hash>", "clock": {}, "at": 0 }
+{ "type": "end", "records": 4 }
+```
+
+What a computer remembers between two syncs is in `DEVICE__DRIVE_LEDGER`, how the last one went in
+`DEVICE__DRIVE_SYNC_STATUS`, and whether it is on in `DEVICE__DRIVE_SYNC`.
+
+### The OAuth client
+
+It is in `src/manifest.json` (`oauth2`) and only lets the store's ID sign in. To try it with a build:
 
 ```sh
 npm run build && npm run google:key

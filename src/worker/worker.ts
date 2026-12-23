@@ -1,7 +1,8 @@
 /**
  * Noteme's background service worker (manifest `background`), built on its own by scripts/build-worker.ts: no Angular,
  * no DOM. It answers the address bar ("nm words" searches the notes, "nm + words" adds them as a note, which the
- * toolbar button's badge confirms) and shows the reminders of the plans. Chrome stops it when idle and starts it again
+ * toolbar button's badge confirms), shows the reminders of the plans and syncs with Google Drive (drive-sync.ts). Chrome
+ * stops it when idle and starts it again
  * for an event, so it keeps nothing in memory that it cannot read again, and registers every listener right away.
  */
 import type Fuse from 'fuse.js';
@@ -24,6 +25,7 @@ import {
 import { DEVICE_SETTINGS_KEY, DeviceSettings, parseDeviceSettings } from '../app/services/device-settings';
 import { noteLabel } from '../app/services/search-index';
 import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX, PLAN_KEY } from '../app/services/storage-keys';
+import { listenForDriveSync } from './drive-sync';
 import {
   escapeXml,
   newNoteRecords,
@@ -379,6 +381,8 @@ function listenToNotifications(): void {
     }
   });
 }
+
+listenForDriveSync();
 
 listenToNotifications();
 chrome.permissions.onAdded.addListener(listenToNotifications);
