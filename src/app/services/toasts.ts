@@ -12,8 +12,11 @@ export interface Message {
   id?: string;
 }
 
-/** Takes back what a message told, and returns the message that says so. */
-export type Undo = () => Message;
+/**
+ * Takes back what a message told, and returns the message that says so: at once, or once it is written. A `failed` one
+ * says it could not be, and the Undo is then offered again. It never rejects.
+ */
+export type Undo = () => Message | Promise<Message>;
 
 /** A message as the bell lists it, with its Undo if it has one. */
 export interface RecentMessage extends Message {
@@ -78,14 +81,35 @@ export class Toasts {
 
   /** Undoes a listed message, once. The message that says so takes its row, so the others stay where they are. */
   undo(message: RecentMessage): void {
-    if (!message.undo || !this.listed().includes(message)) {
+    const undo = message.undo;
+    if (!undo || !this.listed().includes(message)) {
       return;
     }
-    const entry = this.entry(message.undo(), message.id);
-    this.listed.update((listed) => listed.map((other) => (other === message ? entry : other)));
-    this.seenAt.set(entry.at);
-    // An open list shows it, unless that was the last Undo: the list then closes at once (bell.ts).
-    this.say(entry, !this.open() || !this.listed().some(({ undo }) => undo));
+    const answer = undo();
+    if (!(answer instanceof Promise)) {
+      this.undone(message, answer, undo);
+      return;
+    }
+    // Until it answers, the row stays as it is, without its Undo.
+    const waiting = this.entry(message, message.id);
+    this.replace(message, waiting);
+    void answer.then((said) => this.undone(waiting, said, undo));
+  }
+
+  private undone(message: RecentMessage, said: Message, undo: Undo): void {
+    const failed = said.kind === 'failed';
+    const entry = this.entry(said, message.id, failed ? undo : undefined);
+    this.replace(message, entry);
+    if (!failed) {
+      this.seenAt.set(entry.at);
+    }
+    // An open list shows it, unless there is no other Undo in it: the list then closes at once (bell.ts).
+    this.say(entry, !this.open() || !this.listed().some((other) => other.id !== entry.id && other.undo));
+  }
+
+  private replace(message: RecentMessage, by: RecentMessage): void {
+    // By id: a row waiting for its answer may have been given another time meanwhile (bellCovered).
+    this.listed.update((listed) => listed.map((other) => (other.id === message.id ? by : other)));
   }
 
   /**

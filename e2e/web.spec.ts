@@ -1020,6 +1020,75 @@ test.describe('undo after Delete', () => {
     await expect(page.locator(flowTitle)).toHaveJSProperty('value', 'Moving house');
   });
 
+  test('a page deleted from its view comes back with its pictures, though the cleanup of images was due', async ({
+    page,
+  }) => {
+    await openBoard(page);
+    await newPage(page);
+    await page.keyboard.type('Da Lat');
+    await page.keyboard.press('Enter');
+    await pasteScreenshot(pageSurface(page));
+    await expect.poll(() => drawnWidth(pageSurface(page))).toBe(400);
+    await expect.poll(() => isStored(page, 'noteme-image:')).toBe(true);
+    // Pasted a month ago, and no cleanup since.
+    await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const open = indexedDB.open('noteme-images', 1);
+        open.onsuccess = () => resolve(open.result);
+      });
+      const transaction = db.transaction('images', 'readwrite');
+      const images = transaction.objectStore('images');
+      images.getAll().onsuccess = ({ target }) => {
+        for (const image of (target as IDBRequest).result) {
+          images.put({ id: image.id, blob: image.blob, created: Date.now() - 30 * 86_400_000 });
+        }
+      };
+      await new Promise((resolve) => (transaction.oncomplete = resolve));
+      db.close();
+      localStorage.removeItem('noteme:images-cleaned');
+    });
+    // Opened by its link: the board, and its cleanup, come with the deletion.
+    await page.reload();
+    await expect.poll(() => drawnWidth(pageSurface(page))).toBe(400);
+    await page.locator('ntm-page-view .page-bar c2-menu c2-icon-button').last().click();
+    await page.locator('ntm-page-view c2-menu-item[value="delete"]').click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('noteme:images-cleaned'))).not.toBeNull();
+    await undo(page);
+    await expect(tiles(page)).toHaveCount(1);
+    await page.reload();
+    await tiles(page).locator('.page-card').click();
+    await expect.poll(() => drawnWidth(pageSurface(page))).toBe(400);
+  });
+
+  test('a note that cannot be written back says so, and can still be undone', async ({ page, errors }) => {
+    await openBoard(page);
+    await newNote(page);
+    await page.keyboard.type('Do not lose me');
+    await expect.poll(() => isStored(page, 'Do not lose me')).toBe(true);
+    await deleteFromCard(card(page));
+    await expect(toast(page)).toContainText('deleted');
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.includes('ITEM_DATA__') && !Object.hasOwn(window, 'roomAgain')) {
+          throw new DOMException('full', 'QuotaExceededError');
+        }
+        write.call(this, key, value);
+      };
+    });
+    await undo(page);
+    await expect(toast(page)).toContainText('Couldn’t bring back “Do not lose me”');
+    await expectToastLook(toast(page), 'rgb(184, 59, 50)', 'warning');
+    await expect(page.locator('ntm-note-card')).toHaveCount(0);
+    expect(errors.splice(0)).toEqual([expect.stringContaining('create Art Board Item Failure')]);
+
+    await page.evaluate(() => Object.assign(window, { roomAgain: true }));
+    await undo(page);
+    await expect(toast(page)).toContainText('“Do not lose me” is back');
+    await expect(texts(page)).toHaveText(['Do not lose me']);
+    expect(await isStored(page, 'Do not lose me')).toBe(true);
+  });
+
   test('a message is under the bell, on one line or two in a small window, and a click goes through it', async ({
     page,
   }) => {

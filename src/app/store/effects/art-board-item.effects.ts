@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
-import { asyncScheduler, defer, EMPTY, forkJoin, from, iif, lastValueFrom, Observable, of } from 'rxjs';
+import { asyncScheduler, defer, EMPTY, forkJoin, from, lastValueFrom, Observable, of } from 'rxjs';
 import {
   catchError,
   debounceTime,
@@ -24,9 +24,9 @@ import {
   layoutSyncKey,
   STORAGE_API,
 } from '../../services/storage.api';
-import { ArtBoardItem } from '../models';
+import { ArtBoardItem, ItemData } from '../models';
 import { getCurrentDate, isNotNullOrUndefined, without } from '../../services/utils';
-import { normalizeArtBoardItem } from '../../services/migration';
+import { normalizeArtBoardItem, normalizeItemData } from '../../services/migration';
 import { SearchService } from '../../services/search.service';
 import { INSTANCE_ID } from '../../services/instance-id';
 import { withIdListsLock } from '../../services/id-lists-lock';
@@ -83,7 +83,9 @@ export class ArtBoardItemEffects {
               ]),
             ),
             map(() => ArtBoardItemApiActions.createArtBoardItemSuccess({ artBoardItem })),
-            catchError((error) => of(ArtBoardItemApiActions.createArtBoardItemFailure({ error }))),
+            catchError((error) =>
+              of(ArtBoardItemApiActions.createArtBoardItemFailure({ artBoardItemId: artBoardItem.id, error })),
+            ),
           ),
         );
       }),
@@ -193,26 +195,27 @@ export class ArtBoardItemEffects {
       mergeMap(({ boardId, artBoardItemId }) =>
         this.oneAtATime(() =>
           forkJoin([
-            iif(() => !!boardId, this.storageApi.get<string[]>(artBoardArtBoardItemIdsKey(boardId!)), of([])),
+            boardId ? this.storageApi.get<string[]>(artBoardArtBoardItemIdsKey(boardId)) : of([]),
             this.storageApi.get<string[]>(artBoardItemIdsKey()),
+            // Before it goes, for the Undo: the store may not have read it, and holds a 2.x note as markdown.
+            this.storageApi.get<ItemData>(itemDataKey(artBoardItemId)),
           ]).pipe(
-            mergeMap(([artBoardArtBoardItemIds, artBoardItemIds]) =>
+            mergeMap(([artBoardArtBoardItemIds, artBoardItemIds, itemData]) =>
               forkJoin([
-                iif(
-                  () => !!boardId,
-                  this.storageApi.set(
-                    artBoardArtBoardItemIdsKey(boardId!),
-                    without(artBoardArtBoardItemIds ?? [], artBoardItemId),
-                  ),
-                  of(null),
-                ),
+                // An archived note is on no board.
+                boardId
+                  ? this.storageApi.set(
+                      artBoardArtBoardItemIdsKey(boardId),
+                      without(artBoardArtBoardItemIds ?? [], artBoardItemId),
+                    )
+                  : of(null),
                 this.storageApi.set(artBoardItemIdsKey(), without(artBoardItemIds ?? [], artBoardItemId)),
                 this.storageApi.remove(artBoardItemKey(artBoardItemId)),
-              ]),
+              ]).pipe(map(() => itemData ?? null)),
             ),
-            mergeMap(() =>
+            mergeMap((itemData) =>
               of(
-                ArtBoardItemApiActions.deleteArtBoardItemSuccess({ artBoardItemId }),
+                ArtBoardItemApiActions.deleteArtBoardItemSuccess({ artBoardItemId, itemData }),
                 ItemDataActions.deleteItemData({ itemDataId: artBoardItemId }),
               ),
             ),
@@ -223,13 +226,14 @@ export class ArtBoardItemEffects {
     ),
   );
 
-  // Its words before its card: a tab that sees the card come back finds them. An archived note is on no board.
+  // Its words before its card: a tab that sees the card come back finds them. An archived note is on no board. A 2.x
+  // note is written in its own form (migration.ts), and only read as markdown.
   undeleteArtBoardItem$ = createEffect(() =>
     this.actions$.pipe(
       ofType(ArtBoardItemActions.undeleteArtBoardItem),
       mergeMap(({ artBoardItem, itemData }) =>
         this.oneAtATime(() =>
-          this.storageApi.set(itemDataKey(itemData.id), itemData).pipe(
+          defer(() => this.storageApi.set(itemDataKey(itemData.id), itemData)).pipe(
             mergeMap(() =>
               this.storageApi.set(artBoardItemKey(artBoardItem.id), {
                 ...artBoardItem,
@@ -251,11 +255,17 @@ export class ArtBoardItemEffects {
             ),
             mergeMap(() =>
               of(
-                ItemDataApiActions.createItemDataSuccess({ itemData }),
+                ItemDataApiActions.createItemDataSuccess({ itemData: normalizeItemData(itemData) }),
                 ArtBoardItemApiActions.createArtBoardItemSuccess({ artBoardItem }),
               ),
             ),
-            catchError((error) => of(ArtBoardItemApiActions.createArtBoardItemFailure({ error }))),
+            // Undo can be asked again, and writes another note then: nothing is left of this one.
+            catchError((error) =>
+              this.storageApi.remove([artBoardItemKey(artBoardItem.id), itemDataKey(itemData.id)]).pipe(
+                catchError(() => of(undefined)),
+                map(() => ArtBoardItemApiActions.createArtBoardItemFailure({ artBoardItemId: artBoardItem.id, error })),
+              ),
+            ),
           ),
         ),
       ),

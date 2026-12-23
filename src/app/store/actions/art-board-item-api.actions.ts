@@ -1,5 +1,5 @@
 import { createAction, props } from '@ngrx/store';
-import { ArtBoardItem } from '../models';
+import { ArtBoardItem, ItemData } from '../models';
 
 export const loadArtBoardItemsSuccess = createAction(
   '[Art Board Item Api] Retrieve all Art Board Items of a board Success',
@@ -17,7 +17,7 @@ export const createArtBoardItemSuccess = createAction(
 
 export const createArtBoardItemFailure = createAction(
   '[Art Board Item Api] create Art Board Item Failure',
-  props<{ error: unknown }>(),
+  props<{ artBoardItemId: string; error: unknown }>(),
 );
 
 export const updateArtBoardItemSuccess = createAction(
@@ -40,9 +40,13 @@ export const updateArtBoardItemFailure = createAction(
   props<{ error: unknown }>(),
 );
 
+/**
+ * Said by the effect that deleted the note, with its data as it was stored (null when there was none), and by every
+ * change of the storage that removes a note, this tab's own included, without it (store-sync.service.ts).
+ */
 export const deleteArtBoardItemSuccess = createAction(
   '[Art Board Item Api] delete Art Board Item Success',
-  props<{ artBoardItemId: string }>(),
+  props<{ artBoardItemId: string; itemData?: ItemData | null }>(),
 );
 
 export const deleteArtBoardItemFailure = createAction(

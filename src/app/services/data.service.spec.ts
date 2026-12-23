@@ -5,13 +5,14 @@ import { Actions } from '@ngrx/effects';
 import type { Action } from '@ngrx/store';
 import { Store } from '@ngrx/store';
 import { of, Subject } from 'rxjs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ExtensionId } from '../extension-id';
 import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataApiActions } from '../store/actions';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
 import { DataType } from '../store/models/data-type';
 import { DataService } from './data.service';
+import { ImageStore } from './image-store';
 import { INSTANCE_ID } from './instance-id';
 import { createEmptyItemData } from './utils';
 
@@ -27,6 +28,8 @@ const item: ArtBoardItem = {
   gridPosition: { order: 4, rows: 10, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
 };
 
+const IMAGE = '0b6f7f5e-2f8e-4a4f-9d55-6f1c1a4e2b10';
+
 const saved: ItemData = {
   id: 'gone',
   data: 'Bus at 22:00',
@@ -41,18 +44,23 @@ const saved: ItemData = {
 function setUp(stored: ItemData | undefined) {
   const actions = new Subject<Action>();
   const dispatched: Action[] = [];
+  const keep = vi.fn(async (_ids: ReadonlySet<string>) => undefined);
   const injector = Injector.create({
     providers: [
       { provide: Actions, useValue: new Actions(actions) },
       { provide: Store, useValue: { select: () => of(stored), dispatch: (action: Action) => dispatched.push(action) } },
       { provide: INSTANCE_ID, useValue: 'tab' },
+      { provide: ImageStore, useValue: { keep } },
     ],
   });
   const service = runInInjectionContext(injector, () => new DataService());
-  return { service, actions, dispatched };
+  return { service, actions, dispatched, keep };
 }
 
-const deleted = ArtBoardItemApiActions.deleteArtBoardItemSuccess({ artBoardItemId: 'gone' });
+/** The note is deleted, and storage held `itemData` for it. */
+const deletedWith = (itemData: ItemData | null) =>
+  ArtBoardItemApiActions.deleteArtBoardItemSuccess({ artBoardItemId: 'gone', itemData });
+const deleted = deletedWith(null);
 
 describe('DataService.deleteNote', () => {
   it('deletes the note at once, and hands it back as it was once it is gone', async () => {
@@ -102,18 +110,100 @@ describe('DataService.deleteNote', () => {
     refused.actions.next(ArtBoardItemApiActions.deleteArtBoardItemFailure({ artBoardItemId: 'gone', error: 'full' }));
     expect(await kept).toBeNull();
   });
+
+  it('hands back what storage held when the store does not have it: never read, or read too early', async () => {
+    for (const inStore of [undefined, createEmptyItemData('gone')]) {
+      const { service, actions } = setUp(inStore);
+      const note = service.deleteNote(item);
+      actions.next(deletedWith(saved));
+      expect((await note)?.itemData).toEqual(saved);
+    }
+  });
+
+  it('waits for this tab’s own deletion: chrome.storage tells of it first, without what was stored', async () => {
+    const { service, actions } = setUp(undefined);
+    const note = service.deleteNote(item);
+    actions.next(ArtBoardItemApiActions.deleteArtBoardItemSuccess({ artBoardItemId: 'gone' }));
+    actions.next(deletedWith(saved));
+    expect((await note)?.itemData).toEqual(saved);
+  });
+
+  it('hands back a 2.x note as it is stored, not as the store reads it, unless it was just edited', async () => {
+    const delta = {
+      ...saved,
+      dataType: DataType.DELTA,
+      data: { ops: [{ insert: 'red', attributes: { color: '#f00' } }, { insert: '\n' }] },
+    } as unknown as ItemData;
+    const migrated: ItemData = { ...saved, dataType: DataType.MARKDOWN, data: 'red' };
+    const untouched = setUp(migrated);
+    const note = untouched.service.deleteNote(item);
+    untouched.actions.next(deletedWith(delta));
+    expect((await note)?.itemData).toEqual(delta);
+
+    const edited = setUp(migrated);
+    edited.service.updateDataItem({ id: 'gone', properties: { title: 'Colours' } });
+    const other = edited.service.deleteNote(item);
+    edited.actions.next(deletedWith(delta));
+    expect((await other)?.itemData).toMatchObject({ dataType: DataType.MARKDOWN, data: 'red' });
+  });
+
+  it('hands nothing back once all that was written is erased, but keeps a title, a tag or an image', async () => {
+    const after = async (dataType: DataType, data: string, properties: ItemData['properties'] = {}) => {
+      const { service, actions } = setUp(saved);
+      const note = service.deleteNote(item);
+      actions.next(deletedWith({ ...saved, dataType, data, properties }));
+      return note;
+    };
+    expect(await after(DataType.MARKDOWN, ' \n')).toBeNull();
+    expect(await after(DataType.PAGE, '<br>\n\n<br>', { title: ' ', tags: [], pageWidth: 'wide' })).toBeNull();
+    expect(await after(DataType.PAGE, '', { title: 'Trip' })).not.toBeNull();
+    expect(await after(DataType.PAGE, '', { tags: ['trip'] })).not.toBeNull();
+    expect(await after(DataType.PAGE, `![](noteme-image:${IMAGE})`)).not.toBeNull();
+  });
+
+  it('keeps its images from the cleanup before the note goes, and those only storage knew of after', async () => {
+    const withImage = { ...saved, data: `![](noteme-image:${IMAGE})` };
+    const { service, dispatched, keep } = setUp(withImage);
+    keep.mockImplementation(async () => void expect(dispatched).toEqual([]));
+    void service.deleteNote(item);
+    expect(keep).toHaveBeenCalledExactlyOnceWith(new Set([IMAGE]));
+
+    const unread = setUp(undefined);
+    const note = unread.service.deleteNote(item);
+    unread.actions.next(deletedWith(withImage));
+    await note;
+    expect(unread.keep).toHaveBeenLastCalledWith(new Set([IMAGE]));
+  });
 });
 
 describe('DataService.undeleteNote', () => {
-  it('writes the note again as it was, under an id of its own, saying which one it had', () => {
-    const { service, dispatched } = setUp(undefined);
-    const back = service.undeleteNote({ artBoardItem: item, itemData: saved });
-    expect(back.id).not.toBe('gone');
-    expect(back).toEqual({ ...item, id: back.id, replaces: ['gone'] });
-    const again = service.undeleteNote({ artBoardItem: back, itemData: saved });
-    expect(again.replaces).toEqual(['gone', back.id]);
-    expect(dispatched.slice(0, 1)).toEqual([
-      ArtBoardItemActions.undeleteArtBoardItem({ artBoardItem: back, itemData: { ...saved, id: back.id } }),
+  it('writes the note again as it was, under an id of its own that says which one it had, and hands it over once written', async () => {
+    const { service, actions, dispatched } = setUp(undefined);
+    const undone = service.undeleteNote({ artBoardItem: item, itemData: saved });
+    const { artBoardItem } = dispatched[0] as ReturnType<typeof ArtBoardItemActions.undeleteArtBoardItem>;
+    expect(artBoardItem.id).not.toBe('gone');
+    expect(artBoardItem).toEqual({ ...item, id: artBoardItem.id, replaces: ['gone'] });
+    expect(dispatched).toEqual([
+      ArtBoardItemActions.undeleteArtBoardItem({ artBoardItem, itemData: { ...saved, id: artBoardItem.id } }),
     ]);
+    // Another note's failure says nothing of this one.
+    actions.next(ArtBoardItemApiActions.createArtBoardItemFailure({ artBoardItemId: 'other', error: 'full' }));
+    actions.next(ArtBoardItemApiActions.createArtBoardItemSuccess({ artBoardItem }));
+    expect(await undone).toEqual(artBoardItem);
+  });
+
+  it('keeps every id a note had, when it is deleted and brought back again', () => {
+    const { service, dispatched } = setUp(undefined);
+    void service.undeleteNote({ artBoardItem: { ...item, id: 'second', replaces: ['gone'] }, itemData: saved });
+    const { artBoardItem } = dispatched[0] as ReturnType<typeof ArtBoardItemActions.undeleteArtBoardItem>;
+    expect(artBoardItem.replaces).toEqual(['gone', 'second']);
+  });
+
+  it('hands nothing over when it could not be written', async () => {
+    const { service, actions, dispatched } = setUp(undefined);
+    const undone = service.undeleteNote({ artBoardItem: item, itemData: saved });
+    const { artBoardItem } = dispatched[0] as ReturnType<typeof ArtBoardItemActions.undeleteArtBoardItem>;
+    actions.next(ArtBoardItemApiActions.createArtBoardItemFailure({ artBoardItemId: artBoardItem.id, error: 'full' }));
+    expect(await undone).toBeNull();
   });
 });

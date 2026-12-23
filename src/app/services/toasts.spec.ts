@@ -152,6 +152,59 @@ describe('Toasts', () => {
     expect(toasts.current()?.message).toBe('The first is back');
   });
 
+  it('says a note is back once it is, and gives the Undo back when it could not be', async () => {
+    const toasts = new Toasts();
+    let answer!: (message: Message) => void;
+    const undo = vi.fn(() => new Promise<Message>((resolve) => (answer = resolve)));
+    toasts.show({ kind: 'deleted', message: 'Deleted' }, undo);
+    vi.advanceTimersByTime(59_000);
+    toasts.undo(toasts.recent()[0]);
+    // Still being written: nothing is said yet, and it cannot be asked twice, nor forgotten.
+    expect(listed(toasts)).toEqual(['Deleted']);
+    expect(toasts.recent()[0].undo).toBeUndefined();
+    toasts.undo(toasts.recent()[0]);
+    vi.advanceTimersByTime(10_000);
+    answer({ kind: 'failed', message: 'Not brought back' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listed(toasts)).toEqual(['Not brought back']);
+    expect(toasts.current()?.message).toBe('Not brought back');
+    expect(toasts.unseen()).toBe(true);
+
+    toasts.undo(toasts.recent()[0]);
+    answer(done('Back'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(undo).toHaveBeenCalledTimes(2);
+    expect(listed(toasts)).toEqual(['Back']);
+    expect(toasts.recent()[0].undo).toBeUndefined();
+    expect(toasts.unseen()).toBe(false);
+  });
+
+  it('says a note is back in its row, though a sheet over the bell was closed while it was being written', async () => {
+    const toasts = new Toasts();
+    let answer!: (message: Message) => void;
+    toasts.show({ kind: 'deleted', message: 'Deleted' }, () => new Promise((resolve) => (answer = resolve)));
+    toasts.undo(toasts.recent()[0]);
+    toasts.bellCovered(true);
+    vi.advanceTimersByTime(1_000);
+    toasts.bellCovered(false);
+    answer(done('Back'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listed(toasts)).toEqual(['Back']);
+  });
+
+  it('shows on screen that the last Undo failed, as the list is closing', async () => {
+    const toasts = new Toasts();
+    toasts.show({ kind: 'deleted', message: 'Deleted' }, () =>
+      Promise.resolve({ kind: 'failed', message: 'Not brought back' }),
+    );
+    toasts.listToggled(true);
+    toasts.undo(toasts.recent()[0]);
+    await vi.advanceTimersByTimeAsync(0);
+    toasts.listToggled(false);
+    expect(toasts.current()?.message).toBe('Not brought back');
+    expect(toasts.recent()[0].undo).toBeDefined();
+  });
+
   it('lists only the last of several messages about the same note', () => {
     const toasts = new Toasts();
     const unpin = vi.fn(() => done('No longer pinned'));

@@ -297,7 +297,7 @@ test('2.x text notes open migrated, and are only rewritten when edited', async (
   await expect(page.locator('ntm-page-card')).toHaveCount(0);
 
   // Quill text note → notepad markdown: heading as bold, checklist as tasks, bold kept, colour dropped.
-  const quill = card(page, 0);
+  const quill = page.locator('ntm-note-card', { hasText: 'Shopping list' });
   await expect(quill.locator('c2-notepad')).toHaveAttribute('paper-color', 'pink'); // colour index 10 of 13 → 10 % 6
   await expect(quill.locator('c2-notepad strong')).toHaveText(['Shopping list', 'coupon']);
   await expect(notepadSurface(quill)).toContainText('Remember the coupon!');
@@ -308,14 +308,25 @@ test('2.x text notes open migrated, and are only rewritten when edited', async (
   await shot(page, '11-extension-migrated-2x-data');
 
   // Nothing was written back yet.
-  expect((await stored(page, 'local', 'ITEM_DATA__quill')).dataType).toBe('delta');
+  const { data: original, dataType } = await stored(page, 'local', 'ITEM_DATA__quill');
+  expect(dataType).toBe('delta');
+
+  // Nor is it by a deletion undone: the note is stored again as it was, colours included.
+  await quill.getByRole('button', { name: 'Note actions' }).click();
+  await quill.locator('c2-menu-item[value="delete"]').click();
+  await expect(page.locator('ntm-note-card')).toHaveCount(1);
+  await undo(page);
+  await expect(quill.locator('c2-notepad strong')).toHaveText(['Shopping list', 'coupon']);
+  const back = await quill.evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id'));
+  expect(back).not.toBe('quill');
+  expect(await stored(page, 'local', `ITEM_DATA__${back}`)).toMatchObject({ dataType: 'delta', data: original });
 
   // Editing saves the migrated value.
   await notepadSurface(quill).click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type(' Done.');
-  await expect.poll(async () => (await stored(page, 'local', 'ITEM_DATA__quill')).dataType).toBe('markdown');
-  expect((await stored(page, 'local', 'ITEM_DATA__quill')).data).toBe(
+  await expect.poll(async () => (await stored(page, 'local', `ITEM_DATA__${back}`)).dataType).toBe('markdown');
+  expect((await stored(page, 'local', `ITEM_DATA__${back}`)).data).toBe(
     '**Shopping list**\n- [x] eggs\n- [ ] flour\nRemember the **coupon**! Done.',
   );
 });

@@ -43,8 +43,8 @@ const shownItem = (id: string, order: number): ArtBoardItem => ({
   sourceId: 'tab',
 });
 
-/** The effects over a storage that answers asynchronously, as chrome.storage does. */
-function setUp(records: Record<string, unknown>) {
+/** The effects over a storage that answers asynchronously, as chrome.storage does, and can refuse to write a key. */
+function setUp(records: Record<string, unknown>, refused?: string) {
   const actions = new Subject<Action>();
   const read = async (key: string | string[]) => {
     await tick();
@@ -54,8 +54,16 @@ function setUp(records: Record<string, unknown>) {
   const storage = {
     get: (key: string | string[]) => from(read(key)),
     set: (key: string, value: unknown) =>
-      from(tick().then(() => (writes.push(key), void (records[key] = structuredClone(value))))),
-    remove: (key: string) => from(tick().then(() => void delete records[key])),
+      from(
+        tick().then(() => {
+          if (refused && key.startsWith(refused)) {
+            throw new Error('full');
+          }
+          writes.push(key);
+          records[key] = structuredClone(value);
+        }),
+      ),
+    remove: (keys: string | string[]) => from(tick().then(() => [keys].flat().forEach((key) => delete records[key]))),
   } as unknown as StorageApi;
   const injector = Injector.create({
     providers: [
@@ -182,6 +190,20 @@ describe('ArtBoardItemEffects', () => {
     expect(records[artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID)]).toEqual(['kept', 'back']);
   });
 
+  it('hands over a deleted note’s data as it was stored, and writes no id list for one on no board', async () => {
+    const itemData = { id: 'gone', dataType: DataType.DELTA, data: { ops: [{ insert: 'Hi\n' }] } };
+    const { actions, effects, records, writes } = setUp({
+      [artBoardItemIdsKey()]: ['gone', 'kept'],
+      [artBoardItemKey('gone')]: note('gone', 1),
+      [itemDataKey('gone')]: itemData,
+    });
+    const gone = firstValueFrom(effects.deleteArtBoardItem$);
+    actions.next(ArtBoardItemActions.deleteArtBoardItem({ artBoardItemId: 'gone' }));
+    expect(await gone).toMatchObject({ artBoardItemId: 'gone', itemData });
+    expect(writes).toEqual([artBoardItemIdsKey()]);
+    expect(records[artBoardItemIdsKey()]).toEqual(['kept']);
+  });
+
   describe('a deleted note brought back', () => {
     const itemData: ItemData = {
       id: 'again',
@@ -223,6 +245,29 @@ describe('ArtBoardItemEffects', () => {
       await back;
       expect(records[artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID)]).toEqual(['kept']);
       expect(records[artBoardItemIdsKey()]).toEqual(['kept', 'again']);
+    });
+
+    it('is stored in its 2.x form when it had one, and only read as markdown', async () => {
+      const { actions, effects, records } = setUp({});
+      const delta = {
+        ...itemData,
+        dataType: DataType.DELTA,
+        data: { ops: [{ insert: 'red', attributes: { color: '#f00' } }, { insert: '\n' }] },
+      } as unknown as ItemData;
+      const back = firstValueFrom(effects.undeleteArtBoardItem$);
+      actions.next(ArtBoardItemActions.undeleteArtBoardItem({ artBoardItem: note('again', 7), itemData: delta }));
+      expect(await back).toMatchObject({ itemData: { dataType: DataType.MARKDOWN, data: 'red' } });
+      expect(records[itemDataKey('again')]).toEqual(delta);
+    });
+
+    it('says which note could not be written, and leaves nothing of it', async () => {
+      const { actions, effects, records } = setUp({}, 'ART_BOARD_ITEM__');
+      const back = firstValueFrom(effects.undeleteArtBoardItem$);
+      actions.next(ArtBoardItemActions.undeleteArtBoardItem({ artBoardItem: note('again', 7), itemData }));
+      expect(await back).toEqual(
+        ArtBoardItemApiActions.createArtBoardItemFailure({ artBoardItemId: 'again', error: new Error('full') }),
+      );
+      expect(records).toEqual({});
     });
   });
 });

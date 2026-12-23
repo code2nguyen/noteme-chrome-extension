@@ -20,9 +20,10 @@ export const commonEn = {
   /** The notification once a note is added from the address bar; a click shows it on the board. */
   'omnibox.added': 'Note added to Noteme',
   'common.delete': 'Delete',
-  /** The message after a note is deleted, and the one that takes its place once that is undone. */
+  /** The message after a note is deleted, and the one that takes its place once that is undone, or could not be. */
   'common.deleted': (title: string) => `“${title}” deleted`,
   'common.undeleted': (title: string) => `“${title}” is back`,
+  'common.undeleteFailed': (title: string) => `Couldn’t bring back “${title}”`,
   /** The bell in the board's header: the messages of the last minute. */
   'common.notifications': 'Notifications',
   'common.notifications.period': 'In the last minute',

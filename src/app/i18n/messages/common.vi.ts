@@ -20,6 +20,7 @@ export const commonVi: Translation<typeof commonEn> = {
   'common.delete': 'Xóa',
   'common.deleted': (title) => `Đã xóa “${title}”`,
   'common.undeleted': (title) => `“${title}” đã trở lại`,
+  'common.undeleteFailed': (title) => `Không thể khôi phục “${title}”`,
   'common.notifications': 'Thông báo',
   'common.notifications.period': 'Trong một phút qua',
   'common.notifications.empty': 'Chưa có gì. Sau khi xóa một ghi chú, bạn có thể hoàn tác ở đây trong một phút.',

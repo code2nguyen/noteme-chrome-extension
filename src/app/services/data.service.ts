@@ -7,6 +7,7 @@ import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataActions, ItemDataA
 import { holdsUpdate, mergeItemDataUpdates } from '../store/item-data-updates';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
 import { ArtBoardItemPosition } from '../store/models/art-board-item-position';
+import { DataType } from '../store/models/data-type';
 import { GridPosition } from '../store/models/grid-position';
 import {
   selectArchivedArtBoardItems,
@@ -17,13 +18,28 @@ import {
   selectIsAllLoadedArtBoardItems,
   selectItemDataById,
 } from '../store/reducers';
+import { ImageStore, referencedImages } from './image-store';
 import { INSTANCE_ID } from './instance-id';
+import { normalizeItemData } from './migration';
 import { createEmptyItemData, getCurrentDate, isNotNullOrUndefined, uuid } from './utils';
 
-/** A note just deleted, as it was: what `undeleteNote` writes again. */
+/** A note just deleted, as it was stored (a 2.x one in its own form): what `undeleteNote` writes again. */
 export interface DeletedNote {
   artBoardItem: ArtBoardItem;
   itemData: ItemData;
+}
+
+/**
+ * Whether there is nothing in a note to bring back: never written, or all of it erased since. A text note or a page
+ * with a title, a tag or an image has something; what the other kinds hold is not judged here.
+ */
+function nothingWritten({ empty, data, dataType, properties }: ItemData): boolean {
+  if (empty) {
+    return true;
+  }
+  const isText = dataType === DataType.MARKDOWN || dataType === DataType.PAGE;
+  const words = typeof data === 'string' ? data.replace(/<br\s*\/?>/gi, '').trim() : data;
+  return isText && !words && !properties?.title?.trim() && !properties?.tags?.length;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -31,6 +47,7 @@ export class DataService {
   private readonly store = inject(Store);
   private readonly actions = inject(Actions);
   private readonly instanceId = inject(INSTANCE_ID);
+  private readonly images = inject(ImageStore);
   /**
    * The edits not saved yet, by note: they reach the store after a pause (item-data.effects.ts), and until then a new
    * note still reads as empty there. Once they are saved, the store has the note as written.
@@ -142,33 +159,58 @@ export class DataService {
   /**
    * Delete a note, at once as `removeArtBoardItem` does, and once it is gone hand it back as it was, for
    * `undeleteNote`: with the words typed just before, which a deletion drops before they are saved. Null when there is
-   * nothing to bring back: nothing was written in the note, or it could not be deleted.
+   * nothing to bring back: nothing is written in the note, or it could not be deleted.
    */
-  deleteNote(artBoardItem: ArtBoardItem): Promise<DeletedNote | null> {
-    const itemData = this.asWritten(artBoardItem.id);
+  async deleteNote(artBoardItem: ArtBoardItem): Promise<DeletedNote | null> {
+    let inStore: ItemData | undefined;
+    this.store
+      .select(selectItemDataById(artBoardItem.id))
+      .pipe(take(1))
+      .subscribe((itemData) => (inStore = itemData));
+    const edit = this.unsaved.get(artBoardItem.id);
+    // Asked first: the board a page's deletion leads to may clean the images up at once (image-cleanup.ts).
+    this.keepImages([inStore, edit]);
     const gone = firstValueFrom(
       this.actions.pipe(
         ofType(ArtBoardItemApiActions.deleteArtBoardItemSuccess, ArtBoardItemApiActions.deleteArtBoardItemFailure),
         filter(({ artBoardItemId }) => artBoardItemId === artBoardItem.id),
-        map(({ type }) => type === ArtBoardItemApiActions.deleteArtBoardItemSuccess.type),
+        // The answer of the deletion itself: the storage's own change says so too, sooner, but not what was stored.
+        filter((action) => 'error' in action || action.itemData !== undefined),
       ),
     );
     this.removeArtBoardItem(artBoardItem);
-    return gone.then((done) => (done && !itemData.empty ? { artBoardItem, itemData } : null));
+    const answer = await gone;
+    if ('error' in answer) {
+      return null;
+    }
+    // What was stored rather than what the store has, which may not have read it (or read it before it was there).
+    const stored =
+      answer.itemData && !answer.itemData.empty ? answer.itemData : (inStore ?? createEmptyItemData(artBoardItem.id));
+    const itemData = edit ? this.withEdit(normalizeItemData(stored), edit) : stored;
+    this.keepImages([itemData]);
+    return nothingWritten(itemData) ? null : { artBoardItem, itemData };
   }
 
   /**
    * Write a deleted note again, as it was and where it was, under a new id, which it is returned with. A deleted id is
    * never used again: every open tab drops the saves to it (item-data.effects.ts), and its removal may still be on its
    * way to chrome.storage.sync, whose echo would take the note off the board a second time. The card says which ids it
-   * had: a device that still holds the note under one of them drops it (ChromeStorageApi.takeInRemote).
+   * had: a device that still holds the note under one of them drops it (ChromeStorageApi.takeInRemote). Null when it
+   * could not be written: `note` is then its only copy.
    */
-  undeleteNote(note: DeletedNote): ArtBoardItem {
+  async undeleteNote(note: DeletedNote): Promise<ArtBoardItem | null> {
     const id = uuid();
     const { artBoardItem: was } = note;
     const artBoardItem = { ...was, id, replaces: [...(was.replaces ?? []), was.id] };
+    const written = firstValueFrom(
+      this.actions.pipe(
+        ofType(ArtBoardItemApiActions.createArtBoardItemSuccess, ArtBoardItemApiActions.createArtBoardItemFailure),
+        filter((action) => ('artBoardItem' in action ? action.artBoardItem.id : action.artBoardItemId) === id),
+        map((action) => 'artBoardItem' in action),
+      ),
+    );
     this.store.dispatch(ArtBoardItemActions.undeleteArtBoardItem({ artBoardItem, itemData: { ...note.itemData, id } }));
-    return artBoardItem;
+    return (await written) ? artBoardItem : null;
   }
 
   /**
@@ -210,23 +252,23 @@ export class DataService {
     this.store.dispatch(ArtBoardItemActions.searchArtBoardItems({ query }));
   }
 
-  /** A note's data as its owner sees it: what the store has, with the edits still to be saved. */
-  private asWritten(itemDataId: string): ItemData {
-    let stored = createEmptyItemData(itemDataId);
-    this.store
-      .select(selectItemDataById(itemDataId))
-      .pipe(take(1), filter(isNotNullOrUndefined))
-      .subscribe((itemData) => (stored = itemData));
-    const edit = this.unsaved.get(itemDataId);
-    return edit
-      ? {
-          ...stored,
-          ...edit,
-          properties: { ...stored.properties, ...edit.properties },
-          empty: false,
-          modifiedDate: getCurrentDate(),
-        }
-      : stored;
+  /** A note's data as its owner sees it: with an edit still to be saved. */
+  private withEdit(itemData: ItemData, edit: Partial<ItemData>): ItemData {
+    return {
+      ...itemData,
+      ...edit,
+      properties: { ...itemData.properties, ...edit.properties },
+      empty: false,
+      modifiedDate: getCurrentDate(),
+    };
+  }
+
+  /** The images of a note being deleted stay for as long as it can come back. Without IndexedDB there are none. */
+  private keepImages(itemDatas: (Partial<ItemData> | undefined)[]): void {
+    const ids = referencedImages(itemDatas.filter(isNotNullOrUndefined));
+    if (ids.size > 0) {
+      this.images.keep(ids).catch((error: unknown) => console.error(error));
+    }
   }
 
   private updateArtBoardItemById(artBoardItemId: string, changes: Partial<ArtBoardItem>): void {

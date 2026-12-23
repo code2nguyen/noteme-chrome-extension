@@ -32,8 +32,12 @@ export class NoteDeletion {
     const { data, dataType, properties } = deleted.itemData;
     const label = noteLabel(getText(data, dataType, properties)) || this.t(untitledKey(kindOf(item)));
     const title = this.toasts.title(label);
-    this.toasts.show({ kind: 'deleted', id: item.id, message: this.t('common.deleted', title) }, () => {
-      this.undone.next(this.dataService.undeleteNote(deleted));
+    this.toasts.show({ kind: 'deleted', id: item.id, message: this.t('common.deleted', title) }, async () => {
+      const back = await this.dataService.undeleteNote(deleted);
+      if (!back) {
+        return { kind: 'failed', message: this.t('common.undeleteFailed', title) };
+      }
+      this.undone.next(back);
       return { kind: 'done', message: this.t('common.undeleted', title) };
     });
   }
