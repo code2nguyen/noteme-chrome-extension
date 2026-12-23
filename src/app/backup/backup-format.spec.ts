@@ -171,6 +171,24 @@ describe('a file that is not a sound backup', () => {
     expect(file.images.size).toBe(0);
   });
 
+  it('keeps the place and width of a card as tall as its content, stored as 0 rows', async () => {
+    const gridPosition = { order: 5, rows: 0, screenColumns: { Large: 6, Medium: 6, Small: 3, XSmall: 1 } };
+    const [read] = (await readBackup(fileOf(header, record('a', { extensionId: 'ntm-sheet', gridPosition })))).notes;
+    expect(read.card.gridPosition).toEqual(gridPosition);
+  });
+
+  it('is refused when it unpacks to more than it may, in pictures or in lines that are no record', async () => {
+    const pictures = [PICTURE, PICTURE.replace('0b', '1c')].map((id) => ({ ...image(id), data: 'A'.repeat(4000) }));
+    const refusal = (file: Blob) =>
+      readBackup(file, 6000).then(
+        () => 'read',
+        ({ reason }) => reason,
+      );
+    expect(await refusal(fileOf(header, ...pictures.slice(1)))).toBe('read');
+    expect(await refusal(fileOf(header, ...pictures))).toBe('size');
+    expect(await refusal(fileOf(header, 'x'.repeat(7000)))).toBe('size');
+  });
+
   it('leaves out a line longer than any record', async () => {
     const chunk = new Blob(['x'.repeat(1024 * 1024)]);
     const long = new Blob([

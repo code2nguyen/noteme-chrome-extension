@@ -24,6 +24,8 @@ export const BACKUP_VERSION = 1;
 const MAX_LINE = 32 * 1024 * 1024;
 /** The most text kept, pictures aside, in characters: a small file can unpack to far more than the tab can hold. */
 const MAX_TEXT = 512 * 1024 * 1024;
+/** The most read in all, in characters: far above any real backup, and below what would fill the disk. */
+const MAX_SIZE = 8 * 1024 * 1024 * 1024;
 
 /** A note as stored: its card and its text, a 2.x one in its own form (services/migration.ts reads it). */
 export interface BackupNote {
@@ -170,7 +172,8 @@ function isPosition(value: unknown): boolean {
   const { order, rows, screenColumns } = value;
   return (
     (order === undefined || isNumber(order)) &&
-    (rows === undefined || (isNumber(rows) && rows > 0 && rows <= 1000)) &&
+    // 0: as tall as its content (board/card-rows.ts).
+    (rows === undefined || (isNumber(rows) && rows >= 0 && rows <= 1000)) &&
     (screenColumns === undefined ||
       (isObject(screenColumns) &&
         ['Large', 'Medium', 'Small', 'XSmall'].every((size) => {
@@ -271,14 +274,22 @@ function parseLine(line: string): Json | undefined {
   }
 }
 
-/** The lines of a stream, one longer than any record as undefined. What comes before an error is still given. */
-async function* readLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string | undefined> {
+/**
+ * The lines of a stream, one longer than any record as undefined. What comes before an error is still given. A stream
+ * longer than `maxSize` characters is refused.
+ */
+async function* readLines(stream: ReadableStream<Uint8Array>, maxSize: number): AsyncGenerator<string | undefined> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let parts: string[] = [];
   let length = 0;
+  let size = 0;
   const add = (part: string) => {
     length += part.length;
+    size += part.length;
+    if (size > maxSize) {
+      throw new BackupRefusedError('size');
+    }
     if (length > MAX_LINE) {
       parts = [];
     } else {
@@ -343,8 +354,8 @@ function parseHeader(line: string | undefined): BackupHeader & { version: number
 }
 
 /** Read a backup: every record that is sound, and how many are not. Throws a BackupRefusedError for the whole file. */
-export async function readBackup(file: Blob): Promise<BackupFile> {
-  const source = readLines(await unpacked(file));
+export async function readBackup(file: Blob, maxSize = MAX_SIZE): Promise<BackupFile> {
+  const source = readLines(await unpacked(file), maxSize);
   try {
     const { value: first } = await source.next();
     const header = parseHeader(first ?? undefined);

@@ -104,6 +104,18 @@
   line-height: 1.5;
 }
 
+// As the switches of the sheet (settings-panel.scss).
+.backup__older {
+  --c2-list-item--padding-left: 0;
+  --c2-list-item--padding-right: 0;
+  --c2-list-item--gap: 12px;
+  --c2-list-item--font-size: calc(14px * var(--ntm-text-scale));
+  --c2-list-item--background: transparent;
+  --c2-list-item__hover--background: transparent;
+  --c2-list-item__description--font-size: calc(13px * var(--ntm-text-scale));
+  --c2-list-item__description--line-height: 1.4;
+}
+
 .backup__actions {
   display: flex;
   flex-wrap: wrap;

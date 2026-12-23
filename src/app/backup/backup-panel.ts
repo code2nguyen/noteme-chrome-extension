@@ -15,7 +15,10 @@ import {
 } from '@angular/core';
 import '@c2n/components/banner';
 import '@c2n/components/button';
+import '@c2n/components/list-item';
+import '@c2n/components/switch';
 import '@c2n/components/toggletip';
+import type { Switch } from '@c2n/components/switch';
 import { ExtensionId } from '../extension-id';
 import { I18n } from '../i18n/i18n.service';
 import type { MessageKey } from '../i18n/messages';
@@ -30,7 +33,14 @@ import { BackupService } from './backup.service';
 type Step =
   | { is: 'idle' | 'saving' | 'reading' }
   /** A file was read: what it holds and would change, for the user to confirm. */
-  | { is: 'picked'; file: BackupFile; plan: RestorePlan; restoring: boolean }
+  | {
+      is: 'picked';
+      file: BackupFile;
+      plan: RestorePlan;
+      withOlder: RestorePlan;
+      keepOlder: boolean;
+      restoring: boolean;
+    }
   | { is: 'said'; say: Said };
 
 interface Said {
@@ -75,8 +85,12 @@ export class BackupPanel {
   readonly picked = computed(() => {
     const step = this.step();
     return step.is === 'picked'
-      ? this.describe(step.file, step.plan)
-      : { title: '', holds: [], warnings: [], changes: [], nothing: true };
+      ? {
+          ...this.describe(step.file, step.keepOlder ? step.withOlder : step.plan),
+          keepOlder: step.keepOlder,
+          hasOlder: step.withOlder.add.length > step.plan.add.length,
+        }
+      : { title: '', holds: [], warnings: [], changes: [], nothing: true, keepOlder: false, hasOlder: false };
   });
 
   constructor() {
@@ -123,7 +137,13 @@ export class BackupPanel {
     this.step.set({ is: 'reading' });
     try {
       const read = await readBackup(file);
-      this.step.set({ is: 'picked', file: read, plan: await this.backup.preview(read), restoring: false });
+      this.step.set({
+        is: 'picked',
+        file: read,
+        ...(await this.backup.preview(read)),
+        keepOlder: false,
+        restoring: false,
+      });
     } catch (error) {
       const reason = error instanceof BackupRefusedError ? error.reason : 'other';
       if (reason === 'other') {
@@ -138,6 +158,14 @@ export class BackupPanel {
     this.focusAnswer();
   }
 
+  /** Whether the older versions the file has of the notes here go to the Archive. */
+  keepOlder(event: Event): void {
+    const step = this.step();
+    if (step.is === 'picked' && !step.restoring) {
+      this.step.set({ ...step, keepOlder: (event.target as Switch).checked });
+    }
+  }
+
   cancel(): void {
     this.step.set({ is: 'idle' });
     this.focusAnswer();
@@ -150,7 +178,7 @@ export class BackupPanel {
     }
     this.step.set({ ...step, restoring: true });
     try {
-      this.say(this.restoredMessage(await this.backup.restore(step.file)));
+      this.say(this.restoredMessage(await this.backup.restore(step.file, step.keepOlder)));
     } catch (error) {
       console.error(error);
       this.say({ variant: 'error', heading: this.t('backup.unsaved'), text: this.t('backup.unsaved.again') });
@@ -180,17 +208,20 @@ export class BackupPanel {
       plans: file.plans.length,
       workspaces: countWorkspaces(file.workspaces),
     });
+    const back = [...plan.add.filter(({ kind }) => kind === 'missing'), ...plan.relist].map(({ card }) => card);
     const added = this.list({
-      ...countNotes(plan.add.filter(({ kind }) => kind === 'missing').map(({ card }) => card)),
+      ...countNotes(back),
       pictures: plan.images.length,
       plans: plan.plans.length,
-      workspaces: countWorkspaces(plan.workspaces),
+      workspaces: plan.workspaces.length - plan.workspacesChanged,
     });
+    const olderBack = back.filter((card) => !isShown(card)).length;
     const both =
       plan.add.filter(({ kind }) => kind !== 'missing').length + plan.update.filter(({ kept }) => kept).length;
     const updated = plan.update.filter(({ kept }) => !kept).length;
     const nothing = changesNothing(plan);
-    const line = (count: number, key: 'update' | 'archive' | 'keep' | 'same') =>
+    const allHere = nothing && plan.newer === 0;
+    const line = (count: number, key: 'older' | 'workspaces' | 'update' | 'archive' | 'keep' | 'same') =>
       count > 0 ? [t(`backup.will.${key}` as const, count)] : [];
     const made = new Date(file.created);
     return {
@@ -204,12 +235,14 @@ export class BackupPanel {
         ...(file.damaged > 0 ? [t('backup.file.damaged', file.damaged)] : []),
       ],
       changes: [
-        ...(nothing && (holds || older) ? [t('backup.will.nothing')] : []),
+        ...(allHere && (holds || older) ? [t('backup.will.nothing')] : []),
         ...(added ? [t('backup.will.add', added)] : []),
+        ...line(olderBack, 'older'),
+        ...line(plan.workspacesChanged, 'workspaces'),
         ...line(updated, 'update'),
         ...line(both, 'archive'),
         ...line(plan.newer, 'keep'),
-        ...(nothing ? [] : line(plan.same, 'same')),
+        ...(allHere ? [] : line(plan.same, 'same')),
         ...(plan.settings ? [t('backup.will.settings')] : []),
       ],
       nothing,
@@ -226,10 +259,8 @@ export class BackupPanel {
 
   private restoredMessage(result: RestoreResult): Said {
     const t = this.t;
-    const { notes = 0, papers } = countNotes(result.added);
     const back = this.list({
-      notes: notes + result.updated,
-      papers,
+      ...countNotes([...result.added, ...result.updated]),
       pictures: result.images,
       plans: result.plans,
     });

@@ -57,7 +57,9 @@ export class FakeDevice implements BackupDevice {
   takesSettings = (settings: Record<string, unknown>) =>
     Object.keys(this.chosen).length === 0 && Object.keys(settings).length > 0;
   setSettings = (settings: Record<string, unknown>) => void (this.chosen = settings);
-  written = () => undefined;
+  /** The ids of the notes the tab was told of. */
+  readonly told: string[] = [];
+  written = ({ card }: { card: ArtBoardItem }) => void this.told.push(card.id);
 
   // What the tests put on it and look at.
 

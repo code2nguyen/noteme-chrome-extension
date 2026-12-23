@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { artBoardItemIdsKey } from '../services/storage-keys';
 import { changesNothing } from './backup-merge';
-import { previewRestore } from './backup-restore';
+import { previewRestore, restore } from './backup-restore';
 import { backupOf, context, day, FakeDevice, note, PICTURE, restoreOn, workspace } from './backup-testing';
 
 /** Restoring the same file again changes nothing, and says so. */
@@ -28,7 +28,7 @@ describe('restoring on an empty profile', () => {
     const to = new FakeDevice();
     const result = await restoreOn(to, file);
 
-    expect(result).toMatchObject({ updated: 0, archived: 0, plans: 1, images: 1, failedNotes: 0, failedImages: 0 });
+    expect(result).toMatchObject({ updated: [], archived: 0, plans: 1, images: 1, failedNotes: 0, failedImages: 0 });
     expect(result.added).toHaveLength(2);
     expect(await to.shown()).toEqual({ board: [from.text('a').data], archive: ['Old idea'] });
     const [lake, idea] = to.cards();
@@ -96,6 +96,25 @@ describe('restoring over notes', () => {
     expect(device.text('a').data).toBe('Newer words');
   });
 
+  it('puts the older versions of the backup in the Archive when asked, once', async () => {
+    const { device, file } = await since((device) => device.write('a', 'Emptied by mistake', day(12)));
+    const older = { ...context(), keepOlder: true };
+    expect(await previewRestore(device, file, older)).toMatchObject({ newer: 0, update: [], add: [{}] });
+    expect(await restore(device, file, older)).toMatchObject({ archived: 1, updated: [], added: [] });
+    expect(await device.shown()).toEqual({ board: ['Emptied by mistake'], archive: ['As backed up'] });
+    expect(changesNothing(await previewRestore(device, file, older))).toBe(true);
+    await expectSettled(device, file);
+  });
+
+  it('leaves no card silent, which the other tabs would not take', async () => {
+    const { device, file } = await since(async (device) => {
+      device.write('a', 'Older words', day(2));
+      await device.set('ART_BOARD_ITEM__a', { ...note('a').card, silent: true });
+    });
+    expect(await restoreOn(device, file)).toMatchObject({ updated: [{ id: 'a' }], archived: 1 });
+    expect(device.cards().map(({ silent }) => silent)).toEqual([false, false]);
+  });
+
   it('keeps words typed and not saved yet', async () => {
     const { device, file } = await since((device) => {
       device.write('a', 'Older words', day(2));
@@ -136,7 +155,7 @@ describe('restoring over notes', () => {
   it('takes the newer version of the backup, and keeps the one here in the Archive', async () => {
     const { device, file } = await since((device) => device.write('a', 'Other words', day(3)));
     const result = await restoreOn(device, file);
-    expect(result).toMatchObject({ added: [], updated: 1, archived: 1 });
+    expect(result).toMatchObject({ added: [], updated: [{}], archived: 1 });
     expect(await device.shown()).toEqual({ board: ['As backed up'], archive: ['Other words'] });
     // On no other device does the copy take the place of the note.
     expect(device.cards().every(({ replaces }) => !replaces)).toBe(true);
@@ -155,7 +174,7 @@ describe('restoring over notes', () => {
     from.images.set(PICTURE, new Blob(['pixels'], { type: 'image/png' }));
     const file = await backupOf(from);
     from.images.clear();
-    expect(await restoreOn(from, file)).toMatchObject({ images: 1, updated: 0, added: [] });
+    expect(await restoreOn(from, file)).toMatchObject({ images: 1, updated: [], added: [] });
     await expectSettled(from, file);
   });
 
@@ -181,11 +200,11 @@ describe('carrying notes from one computer to another and back', () => {
   it('takes the newer words, with no copy when nothing was written on the other side', async () => {
     const { first, second, id } = await twoComputers();
     first.write('a', 'Two', day(6));
-    expect(await restoreOn(second, await backupOf(first))).toMatchObject({ updated: 1, archived: 0, added: [] });
+    expect(await restoreOn(second, await backupOf(first))).toMatchObject({ updated: [{}], archived: 0, added: [] });
     expect(await second.shown()).toEqual({ board: ['Two'], archive: [] });
     second.write(id, 'Three', day(8));
     const file = await backupOf(second);
-    expect(await restoreOn(first, file)).toMatchObject({ updated: 1, archived: 0, added: [] });
+    expect(await restoreOn(first, file)).toMatchObject({ updated: [{}], archived: 0, added: [] });
     expect(await first.shown()).toEqual({ board: ['Three'], archive: [] });
     await expectSettled(first, file);
     await expectSettled(second, await backupOf(first));
@@ -226,6 +245,23 @@ describe('workspaces and plans', () => {
     expect(home.workspaceId).toBe('mine');
     expect(await to.get('WORKSPACE__work')).toMatchObject({ deleted: true });
     expect([...to.records.keys()].filter((key) => key.startsWith('WORKSPACE__'))).toHaveLength(4);
+    await expectSettled(to, file);
+  });
+
+  it('takes a newer workspace, but for a name another one has here', async () => {
+    const from = new FakeDevice();
+    await from.putWorkspace(workspace('a', 'Home', { icon: 'heart', modifiedDate: day(8) }));
+    await from.putWorkspace(workspace('b', 'Garden', { modifiedDate: day(8) }));
+    await from.putWorkspace(workspace('default', 'garden', { modifiedDate: day(8) }));
+    const file = await backupOf(from);
+    const to = new FakeDevice();
+    await to.putWorkspace(workspace('a', 'Work'));
+    await to.putWorkspace(workspace('b', 'Home'));
+    expect(await previewRestore(to, file, context())).toMatchObject({ workspacesChanged: 3 });
+    await restoreOn(to, file);
+    expect(await to.get('WORKSPACE__a')).toMatchObject({ name: 'Work', icon: 'heart' });
+    expect(await to.get('WORKSPACE__b')).toMatchObject({ name: 'Garden' });
+    expect(await to.get('WORKSPACE__default')).toMatchObject({ name: '' });
     await expectSettled(to, file);
   });
 
@@ -309,15 +345,15 @@ describe('a restore that does not go through whole', () => {
     device.onSet = (key) => {
       if (key.startsWith('ITEM_DATA__new')) full();
     };
-    expect(await restoreOn(device, file)).toMatchObject({ updated: 0, archived: 0, failedNotes: 1 });
+    expect(await restoreOn(device, file)).toMatchObject({ updated: [], archived: 0, failedNotes: 1 });
     expect(await device.shown()).toEqual({ board: ['Only here'], archive: [] });
     // Kept, but the note itself could not be written: the next time does not keep them twice.
     device.onSet = (key) => {
       if (key === 'ITEM_DATA__a') full();
     };
-    expect(await restoreOn(device, file)).toMatchObject({ updated: 0, archived: 1, failedNotes: 1 });
+    expect(await restoreOn(device, file)).toMatchObject({ updated: [], archived: 1, failedNotes: 1 });
     device.onSet = () => undefined;
-    expect(await restoreOn(device, file)).toMatchObject({ updated: 1, archived: 0, failedNotes: 0 });
+    expect(await restoreOn(device, file)).toMatchObject({ updated: [{}], archived: 0, failedNotes: 0 });
     expect(await device.shown()).toEqual({ board: ['In the backup'], archive: ['Only here'] });
   });
 
@@ -331,7 +367,7 @@ describe('a restore that does not go through whole', () => {
       device.write('a', 'Written meanwhile', day(20));
       return withLists(change);
     };
-    expect(await restoreOn(device, file)).toMatchObject({ updated: 0, archived: 1, failedNotes: 0 });
+    expect(await restoreOn(device, file)).toMatchObject({ updated: [], archived: 1, failedNotes: 0 });
     expect(await device.shown()).toEqual({ board: ['Written meanwhile'], archive: ['In the backup'] });
   });
 
@@ -344,7 +380,12 @@ describe('a restore that does not go through whole', () => {
       await to.set(key, ((await to.get(key)) as string[]).slice(0, 50));
     }
     expect((await to.shown()).board).toHaveLength(50);
-    await restoreOn(to, file);
+    const plan = await previewRestore(to, file, context());
+    expect([plan.same, plan.relist.length]).toEqual([50, 10]);
+    to.told.length = 0;
+    expect((await restoreOn(to, file)).added).toHaveLength(10);
+    // The tab that restores them shows them.
+    expect(to.told).toHaveLength(10);
     expect((await to.shown()).board).toHaveLength(60);
     expect(to.cards()).toHaveLength(60);
     await expectSettled(to, file);

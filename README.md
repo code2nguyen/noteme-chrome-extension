@@ -174,7 +174,9 @@ Restoring compares notes by id, and by the ids a note had before (`replaces`):
   file restored twice adds nothing.
 - A note that is here keeps the newer version. The older one is only let go when nothing in it can be lost: it is in the
   file, or `restoredFrom` shows it was not written in since both sides had it. Otherwise it goes to the Archive as a note
-  of its own. A note's place, colour, pin and workspace stay as they are here.
+  of its own. When the file has older versions, Settings offers to put them in the Archive too, for words lost since the
+  backup. A note's place, colour, pin and workspace stay as they are here.
+- A workspace takes the newer name, icon and colour, but never a name another one has here.
 - Plans have no date to compare: missing ones are added, the others are left alone. The settings come back only where
   none were changed yet.
 - Each note is written whole or not at all, its words before its card. What could not be saved is said, and restoring the

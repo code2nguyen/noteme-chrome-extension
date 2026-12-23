@@ -52,12 +52,14 @@ export interface RestorePlan {
   add: NewNote[];
   update: NoteUpdate[];
   /** Notes that are here already but on no list, by id: a restore that was interrupted leaves them so. */
-  relist: ArtBoardItem[];
+  relist: Omit<DeviceNote, 'listed'>[];
   /** How many notes stay as they are because what is here is newer. */
   newer: number;
   /** How many are here already, the same. */
   same: number;
   workspaces: Workspace[];
+  /** How many of them are here, and take the backup's name, icon and colour. */
+  workspacesChanged: number;
   plans: PlanItem[];
   /** The ids of the pictures to add. */
   images: string[];
@@ -68,6 +70,8 @@ export interface MergeContext {
   /** ISO date. */
   now: string;
   newId: () => string;
+  /** Put the backup's version of the notes that are newer here in the Archive too: words lost since are in it. */
+  keepOlder?: boolean;
 }
 
 /** Whether a plan would change nothing. */
@@ -145,7 +149,7 @@ function archivedCopy(version: BackupNote, { now, newId }: MergeContext): Backup
   const id = newId();
   const { replaces: _replaces, boardId: _board, starred: _starred, starredDate: _pinned, ...card } = version.card;
   return {
-    card: { ...card, id, archivedDate: now, modifiedDate: now, restoredFrom: originOf(version) },
+    card: { ...card, id, silent: false, archivedDate: now, modifiedDate: now, restoredFrom: originOf(version) },
     text: { ...version.text, id },
   };
 }
@@ -153,6 +157,7 @@ function archivedCopy(version: BackupNote, { now, newId }: MergeContext): Backup
 /** Which workspaces to add, and where the notes of each of the backup's go. */
 function mergeWorkspaces(file: BackupFile, state: DeviceState, needed: ReadonlySet<string>, context: MergeContext) {
   const add: Workspace[] = [];
+  let changed = 0;
   const target = new Map<string, string>();
   const here = new Map(state.workspaces.map((workspace) => [workspace.id, workspace]));
   const byName = new Map(
@@ -162,12 +167,18 @@ function mergeWorkspaces(file: BackupFile, state: DeviceState, needed: ReadonlyS
     const current = here.get(workspace.id);
     if (current && !current.deleted) {
       if (time(workspace.modifiedDate) > time(current.modifiedDate)) {
-        add.push(workspace);
+        add.push(named(workspace, current.name));
+        changed++;
       }
       continue;
     }
-    // The name of the default workspace is chosen, or it has none: another one never takes its place.
-    const sameName = workspace.id === DEFAULT_WORKSPACE_ID ? undefined : byName.get(workspace.name.toLowerCase());
+    // There always is a default workspace: without a record, it has the name Noteme gives it.
+    if (workspace.id === DEFAULT_WORKSPACE_ID) {
+      add.push(named(workspace, ''));
+      changed++;
+      continue;
+    }
+    const sameName = byName.get(workspace.name.toLowerCase());
     if (sameName) {
       target.set(workspace.id, sameName);
       continue;
@@ -181,7 +192,20 @@ function mergeWorkspaces(file: BackupFile, state: DeviceState, needed: ReadonlyS
     byName.set(added.name.toLowerCase(), added.id);
     add.push(added);
   }
-  return { add, target };
+  return { add, changed, target };
+
+  /** With its new name, or the one it has when another workspace here has the new one. */
+  function named(workspace: Workspace, name: string): Workspace {
+    const holder = byName.get(workspace.name.toLowerCase());
+    if (holder && holder !== workspace.id) {
+      return { ...workspace, name };
+    }
+    byName.delete(name.toLowerCase());
+    if (workspace.name) {
+      byName.set(workspace.name.toLowerCase(), workspace.id);
+    }
+    return workspace;
+  }
 }
 
 export function planRestore(file: BackupFile, state: DeviceState, context: MergeContext): RestorePlan {
@@ -218,7 +242,7 @@ export function planRestore(file: BackupFile, state: DeviceState, context: Merge
 
   const missing = file.notes.filter((note) => !matches.has(note));
   const inUse = new Set(missing.flatMap(({ card }) => card.workspaceId ?? []));
-  const { add: workspaces, target } = mergeWorkspaces(file, state, inUse, context);
+  const { add: workspaces, changed: workspacesChanged, target } = mergeWorkspaces(file, state, inUse, context);
   const plan: RestorePlan = {
     add: missing.map((note) => {
       const id = context.newId();
@@ -241,6 +265,7 @@ export function planRestore(file: BackupFile, state: DeviceState, context: Merge
     newer: 0,
     same: 0,
     workspaces,
+    workspacesChanged,
     plans: [],
     images: [],
     settings: !!file.settings && state.takesSettings(file.settings),
@@ -251,7 +276,7 @@ export function planRestore(file: BackupFile, state: DeviceState, context: Merge
   for (const [note, found] of matches) {
     const { card } = found;
     if (!found.listed) {
-      plan.relist.push(card);
+      plan.relist.push({ card, text: found.text });
     }
     const text = found.text;
     // Nothing written in it here: there is nothing to lose, and nothing to compare.
@@ -260,8 +285,8 @@ export function planRestore(file: BackupFile, state: DeviceState, context: Merge
     const version = { text: note.text, card: { ...note.card, workspaceId: card.workspaceId } };
     const isRestored = versionsHere.has(`${note.card.id} ${note.text.modifiedDate}`);
     if (verdict === 'same') {
-      plan.same++;
-    } else if (verdict === 'newer here') {
+      plan.same += found.listed ? 1 : 0;
+    } else if (verdict === 'newer here' && !context.keepOlder) {
       plan.newer++;
     } else if (text && time(text.modifiedDate) >= time(note.text.modifiedDate)) {
       if (isRestored) {

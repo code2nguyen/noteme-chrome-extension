@@ -33,3 +33,8 @@ export function resolveLanguage(setting: LanguageSetting, browser: readonly stri
 export function localeTag(language: Language, browser: readonly string[] = browserLanguages()): string {
   return browser.find((tag) => tag.toLowerCase().split('-')[0] === language) ?? language;
 }
+
+/** A number as this language writes it: "1,500". */
+export function numberText(language: Language, value: number): string {
+  return new Intl.NumberFormat(localeTag(language)).format(value);
+}

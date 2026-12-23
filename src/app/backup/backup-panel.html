@@ -66,6 +66,18 @@
               <li>{{ line }}</li>
             }
           </ul>
+          @if (picked().hasOlder) {
+            <c2-list-item class="backup__older">
+              {{ t('backup.older') }}
+              <span slot="description">{{ t('backup.older.description') }}</span>
+              <c2-switch
+                slot="control"
+                [checked]="picked().keepOlder"
+                [disabled]="restoring()"
+                (change)="keepOlder($event)"
+              ></c2-switch>
+            </c2-list-item>
+          }
           <div class="backup__actions">
             @if (picked().nothing) {
               <c2-button class="backup__button" (click)="cancel()">{{ t('backup.close') }}</c2-button>

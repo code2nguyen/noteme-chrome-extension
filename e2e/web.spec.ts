@@ -2307,8 +2307,9 @@ test('arrange: cards move and resize without a mode, and the order is kept after
   await openBoard(page);
   await expect(notepadSurface(card(page, 0))).toHaveText('Second');
   await expect(notepadSurface(card(page, 1))).toHaveText('First');
-  const [first, second] = [await tiles(page).nth(0).boundingBox(), await tiles(page).nth(1).boundingBox()];
-  expect(first!.x).toBeLessThan(second!.x);
+  // Once the board has laid them out.
+  const left = async (index: number) => (await tiles(page).nth(index).boundingBox())?.x ?? NaN;
+  await expect.poll(async () => (await left(0)) < (await left(1))).toBe(true);
   // The resized card keeps its height after the reload.
   const resized = (await page.locator(`c2-masonry-item[item-id="${id}"]`).boundingBox())!;
   expect(resized.height).toBeGreaterThan(heightBefore + 20);
@@ -5305,22 +5306,36 @@ test('restoring over a note written in since keeps it, and its other version goe
   const file = await saveBackup(page);
   const panel = page.locator('ntm-backup-panel');
 
+  const note = await page.evaluate(() =>
+    Object.keys(localStorage).find((name) => name.startsWith('noteme-dev:ITEM_DATA__'))!,
+  );
   // Newer here: it stays, on the board behind Settings too.
   const write = (data: string, hours: number) =>
     page.evaluate(
-      ([data, hours]) => {
-        const key = Object.keys(localStorage).find((name) => name.startsWith('noteme-dev:ITEM_DATA__'))!;
+      ([key, data, hours]) => {
         const modifiedDate = new Date(Date.now() + hours * 3_600_000).toISOString();
         const note = { ...JSON.parse(localStorage.getItem(key)!), data, modifiedDate };
         localStorage.setItem(key, JSON.stringify(note));
       },
-      [data, hours] as const,
+      [note, data, hours] as const,
     );
   await write('Bread', 1);
   await page.reload();
   await pickBackup(page, file);
   await expect(panel).toContainText('1 note is newer here and stays as it is.');
-  await expect(panel).toContainText('Nothing to restore');
+  // The words of the file are not here: it does not say they are, and offers them.
+  await expect(panel).not.toContainText('Nothing to restore');
+  await expect(panel.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
+  await panel.getByRole('switch', { name: 'Keep the older versions too' }).click();
+  await expect(panel).toContainText('1 note differs here and in the file');
+  await panel.getByRole('button', { name: 'Restore', exact: true }).scrollIntoViewIfNeeded();
+  await shot(page, 'backup-older');
+  await panel.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(panel.locator('c2-banner')).toContainText('1 other version of a note is in the Archive.');
+  // Once.
+  await pickBackup(page, file);
+  await expect(panel).toContainText('1 note is newer here and stays as it is.');
+  await expect(panel.getByRole('switch')).toHaveCount(0);
 
   // Older here, but not what the backup was written from as far as anyone can tell: both are kept.
   await write('Something else', -2);
@@ -5335,8 +5350,9 @@ test('restoring over a note written in since keeps it, and its other version goe
   await expect(page.locator('ntm-note-card')).toHaveCount(1);
   await expect(notepadSurface(card(page))).toHaveText('Milk and eggs');
   await page.goto('/#/main-board?view=archive');
-  await expect(archiveRows(page)).toHaveCount(1);
-  await expect(archiveRows(page)).toContainText('Something else');
+  await expect(archiveRows(page)).toHaveCount(2);
+  await expect(archiveRows(page).filter({ hasText: 'Something else' })).toHaveCount(1);
+  await expect(archiveRows(page).filter({ hasText: 'Milk and eggs' })).toHaveCount(1);
 });
 
 test('a file that is damaged, cut short, newer or no backup at all says so, and changes nothing by itself', async ({

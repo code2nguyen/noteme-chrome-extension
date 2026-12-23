@@ -37,8 +37,8 @@ export interface BackupDevice {
   settings(): Record<string, unknown>;
   takesSettings(settings: Record<string, unknown>): boolean;
   setSettings(settings: Record<string, unknown>): void;
-  /** Tells the app of a note that was written, for this tab to show it. */
-  written(note: BackupNote, isNew: boolean): void;
+  /** Tells the app of a note that was written, for this tab to show it. Without a text, nothing was written in it. */
+  written(note: { card: ArtBoardItem; text?: ItemData }, isNew: boolean): void;
 }
 
 const isRecord = <T extends { id: string }>(value: unknown): value is T =>
@@ -120,7 +120,7 @@ export async function backUp(device: BackupDevice, header: BackupHeader): Promis
 /** What was restored, and what could not be. Nothing is left half written: what failed can be restored again. */
 export interface RestoreResult {
   added: ArtBoardItem[];
-  updated: number;
+  updated: ArtBoardItem[];
   /** The versions kept in the Archive, next to the newer one. */
   archived: number;
   plans: number;
@@ -175,7 +175,7 @@ export function restore(device: BackupDevice, file: BackupFile, context: MergeCo
 class Restore {
   private readonly result: RestoreResult = {
     added: [],
-    updated: 0,
+    updated: [],
     archived: 0,
     plans: 0,
     images: 0,
@@ -212,9 +212,15 @@ class Restore {
     }
     if (plan.relist.length > 0) {
       await this.device.withLists(async () => {
-        const still = await this.stillHere(plan.relist);
+        const still = await this.stillHere(plan.relist.map(({ card }) => card));
         if (!(await this.attempt(() => this.list(still)))) {
           result.failedNotes += still.length;
+          return;
+        }
+        const texts = new Map(plan.relist.map(({ card, text }) => [card.id, text]));
+        for (const card of still) {
+          result.added.push(card);
+          this.device.written({ card, text: texts.get(card.id) }, true);
         }
       });
     }
@@ -346,9 +352,9 @@ class Restore {
       result.failedNotes++;
       return;
     }
-    result.updated++;
+    result.updated.push(storedCard);
     // As it is now: it may have been moved, pinned or archived since. Left without the mark, the note is whole.
-    const marked = { ...storedCard, modifiedDate: card.modifiedDate, restoredFrom: card.restoredFrom };
+    const marked = { ...storedCard, silent: false, modifiedDate: card.modifiedDate, restoredFrom: card.restoredFrom };
     await this.attempt(() => device.set(ART_BOARD_ITEM_PREFIX + card.id, marked));
     device.written({ card: marked, text }, false);
   }

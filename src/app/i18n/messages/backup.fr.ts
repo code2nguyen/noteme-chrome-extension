@@ -1,7 +1,10 @@
 import type { backupEn } from './backup';
 import type { Translation } from './types';
+import { numberText } from '../language';
 
-const plural = (count: number, one: string, many: string) => `${count} ${count < 2 ? one : many}`;
+const number = (count: number) => numberText('fr', count);
+
+const plural = (count: number, one: string, many: string) => `${number(count)} ${count < 2 ? one : many}`;
 
 export const backupFr: Translation<typeof backupEn> = {
   'backup.title': 'Sauvegarde',
@@ -14,8 +17,8 @@ export const backupFr: Translation<typeof backupEn> = {
   'backup.saved.empty': 'La sauvegarde est dans vos téléchargements. Elle ne contient encore aucune note.',
   'backup.saved.missing': (count) =>
     count < 2
-      ? `${count} image n’y est pas : elle est sur un autre ordinateur.`
-      : `${count} images n’y sont pas : elles sont sur un autre ordinateur.`,
+      ? `${number(count)} image n’y est pas : elle est sur un autre ordinateur.`
+      : `${number(count)} images n’y sont pas : elles sont sur un autre ordinateur.`,
   'backup.save.failed': 'La sauvegarde n’a pas pu être faite. Rien n’a changé dans vos notes : réessayez.',
   'backup.restore': 'Restaurer une sauvegarde',
   'backup.restore.description': 'Ajoute ce qui manque ici, ne supprime rien',
@@ -33,27 +36,38 @@ export const backupFr: Translation<typeof backupEn> = {
   'backup.file.empty': 'Il n’y a rien dans ce fichier.',
   'backup.file.older': (count) =>
     count < 2
-      ? `${count} de ses notes est d’une sorte que Noteme n’affiche plus. Elle est gardée quand même.`
-      : `${count} de ses notes sont d’une sorte que Noteme n’affiche plus. Elles sont gardées quand même.`,
+      ? `${number(count)} de ses notes est d’une sorte que Noteme n’affiche plus. Elle est gardée quand même.`
+      : `${number(count)} de ses notes sont d’une sorte que Noteme n’affiche plus. Elles sont gardées quand même.`,
   'backup.file.damaged': (count) =>
     count < 2
       ? 'Une partie du fichier est abîmée et sera laissée de côté.'
-      : `${count} parties du fichier sont abîmées et seront laissées de côté.`,
+      : `${number(count)} parties du fichier sont abîmées et seront laissées de côté.`,
   'backup.file.cut': 'Le fichier est incomplet : seul ce qui précède la coupure peut être restauré.',
   'backup.will.add': (what) => `Seront ajoutés : ${what}.`,
+  'backup.will.older': (count) =>
+    count < 2
+      ? `${number(count)} note d’une sorte que Noteme n’affiche plus sera gardée aussi.`
+      : `${number(count)} notes d’une sorte que Noteme n’affiche plus seront gardées aussi.`,
+  'backup.will.workspaces': (count) =>
+    count < 2
+      ? `${number(count)} espace de travail prendra son nom, son icône et sa couleur plus récents.`
+      : `${number(count)} espaces de travail prendront leur nom, leur icône et leur couleur plus récents.`,
+  'backup.older': 'Garder aussi les versions plus anciennes',
+  'backup.older.description': 'Elles vont dans les Archives. Vos notes restent comme elles sont.',
   'backup.will.update': (count) =>
     count < 2
-      ? `${count} note d’ici prendra sa version plus récente du fichier.`
-      : `${count} notes d’ici prendront leur version plus récente du fichier.`,
+      ? `${number(count)} note d’ici prendra sa version plus récente du fichier.`
+      : `${number(count)} notes d’ici prendront leur version plus récente du fichier.`,
   'backup.will.archive': (count) =>
     count < 2
-      ? `${count} note diffère ici et dans le fichier : la version la plus récente reste la note, l’autre va dans les Archives.`
-      : `${count} notes diffèrent ici et dans le fichier : la version la plus récente reste la note, l’autre va dans les Archives.`,
+      ? `${number(count)} note diffère ici et dans le fichier : la version la plus récente reste la note, l’autre va dans les Archives.`
+      : `${number(count)} notes diffèrent ici et dans le fichier : la version la plus récente reste la note, l’autre va dans les Archives.`,
   'backup.will.keep': (count) =>
     count < 2
-      ? `${count} note est plus récente ici et reste comme elle est.`
-      : `${count} notes sont plus récentes ici et restent comme elles sont.`,
-  'backup.will.same': (count) => (count < 2 ? `${count} note est déjà ici.` : `${count} notes sont déjà ici.`),
+      ? `${number(count)} note est plus récente ici et reste comme elle est.`
+      : `${number(count)} notes sont plus récentes ici et restent comme elles sont.`,
+  'backup.will.same': (count) =>
+    count < 2 ? `${number(count)} note est déjà ici.` : `${number(count)} notes sont déjà ici.`,
   'backup.will.settings': 'Vos réglages reviendront aussi.',
   'backup.will.nothing': 'Rien à restaurer : tout est déjà ici.',
   'backup.confirm': 'Restaurer',
@@ -62,8 +76,8 @@ export const backupFr: Translation<typeof backupEn> = {
   'backup.restored.done': 'La sauvegarde est restaurée.',
   'backup.restored.archived': (count) =>
     count < 2
-      ? `${count} autre version d’une note est dans les Archives.`
-      : `${count} autres versions de notes sont dans les Archives.`,
+      ? `${number(count)} autre version d’une note est dans les Archives.`
+      : `${number(count)} autres versions de notes sont dans les Archives.`,
   'backup.unsaved': 'Tout n’a pas été restauré',
   'backup.unsaved.what': (what) => `N’ont pas pu être enregistrés : ${what}.`,
   'backup.unsaved.full': 'Il n’y a plus de place sur cet ordinateur.',
