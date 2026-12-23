@@ -22,5 +22,9 @@ describe('cutShort', () => {
 
   it('never halves an emoji', () => {
     expect(cutShort('🍎🍐🍊🍋🍌🍉', 4)).toBe('🍎🍐🍊…');
+    // One seen on screen, several code points: a flag, a family, a skin tone.
+    expect(cutShort('🇻🇳🇫🇷🇯🇵🇧🇷', 3)).toBe('🇻🇳🇫🇷…');
+    expect(cutShort('👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧', 2)).toBe('👨‍👩‍👧…');
+    expect(cutShort('👍🏽👍🏽', 2)).toBe('👍🏽👍🏽');
   });
 });

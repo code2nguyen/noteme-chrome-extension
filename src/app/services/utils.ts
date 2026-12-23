@@ -159,8 +159,14 @@ export function plainLine(line: string): string {
 
 /** A line cut to `length` characters, the "…" included: after a whole word, unless the last one is a long one. */
 export function cutShort(line: string, length: number): string {
-  // By character rather than UTF-16 unit, so an emoji is never halved.
-  const characters = [...line];
+  // By character as one sees it, so a flag, a family or an accent is never halved; and no further than needed.
+  const characters: string[] = [];
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(line)) {
+    characters.push(segment);
+    if (characters.length > length) {
+      break;
+    }
+  }
   if (characters.length <= length) {
     return line;
   }
