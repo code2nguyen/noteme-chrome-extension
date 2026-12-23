@@ -78,6 +78,7 @@ export const settingsEn = {
   'settings.sync.text':
     'Off, everything stays on this computer. Papers, flows and plans stay on this computer either way for now: syncing them through your Google Drive is coming.',
   'settings.about': (topic: string) => `About: ${topic}`,
+  'settings.news': 'See what’s new',
   'settings.storage': 'Storage',
   'settings.storage.device': 'On this computer',
   'settings.storage.part': (name: string, size: string) => `${name} · ${size}`,

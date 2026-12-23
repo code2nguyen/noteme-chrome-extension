@@ -26,6 +26,10 @@ export const commonFr: Translation<typeof commonEn> = {
   'common.notifications.empty':
     'Rien pour le moment. Après avoir supprimé une note, vous pouvez annuler ici pendant une minute.',
   'common.loading': 'Chargement…',
+  'news.title': 'Nouveautés',
+  'news.version': (version) => `Version ${version}`,
+  'news.show': 'Montrez-moi',
+  'news.show.about': (title) => `Montrez-moi : ${title}`,
   'common.untitled.note': 'Note vide',
   'common.untitled.page': 'Feuille sans titre',
   'common.untitled.flow': 'Flux sans titre',

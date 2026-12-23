@@ -1,0 +1,85 @@
+.news {
+  --c2-modal--background: var(--c2-theme--color-surface-container-low);
+  --c2-modal__header--font-size: calc(17px * var(--ntm-text-scale));
+  --c2-modal__body--font-size: calc(14px * var(--ntm-text-scale));
+}
+
+.news__version {
+  margin: 12px 0 0;
+  font-size: calc(12px * var(--ntm-text-scale));
+  color: var(--c2-theme--color-on-surface-variant);
+}
+
+.news__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.news__item {
+  // The text, with "Show me" beside it, or under it when the panel is narrow.
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 16px;
+  padding: 14px 0;
+
+  & + & {
+    border-top: 1px solid var(--ntm-line);
+  }
+}
+
+.news__title {
+  margin: 0;
+  font-size: calc(15px * var(--ntm-text-scale));
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.news__text {
+  grid-column: 1;
+  margin: 0;
+  line-height: 1.5;
+  color: var(--c2-theme--color-on-surface-variant);
+  text-wrap: pretty;
+}
+
+.news__show {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  --c2-button__container--height: 34px;
+  --c2-button__container--padding-left: 14px;
+  --c2-button__container--padding-right: 14px;
+  --c2-button__container--border-radius: 999px;
+  --c2-button__container--font-size: calc(13px * var(--ntm-text-scale));
+  --c2-button__container--font-weight: 600;
+  --c2-button__container--background-color: var(--c2-theme--color-primary-container);
+  --c2-button__container--color: var(--c2-theme--color-primary);
+  --c2-button__container__hover--background-color: color-mix(
+    in srgb,
+    var(--c2-theme--color-primary) 18%,
+    var(--c2-theme--color-primary-container)
+  );
+  --c2-button__container__hover--color: var(--c2-theme--color-primary);
+}
+
+@media (max-width: 480px) {
+  .news__show {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    margin-top: 8px;
+  }
+}
+
+.tour {
+  --c2-tour--font-size: calc(14px * var(--ntm-text-scale));
+  --c2-tour--padding: 16px;
+  --c2-tour--border-radius: 12px;
+  --c2-tour__heading--font-size: calc(15px * var(--ntm-text-scale));
+  --c2-tour__progress--font-size: calc(12px * var(--ntm-text-scale));
+  --c2-tour__button--font-size: calc(13px * var(--ntm-text-scale));
+  --c2-tour__button--border-radius: 999px;
+  --c2-tour__spotlight--border-radius: 999px;
+  --c2-tour__spotlight--padding: 4px;
+}

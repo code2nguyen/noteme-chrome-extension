@@ -36,6 +36,8 @@ import { measureTone, PhotoTone } from './photo-tone';
 import { Quote, QUOTE_MARKS } from './quotes';
 import { QuoteService } from './quotes.service';
 import { Site, TopSitesService } from './top-sites.service';
+import { NewsSign } from '../whats-new/news-sign';
+import { WhatsNew } from '../whats-new/whats-new';
 
 type ShortcutsState = 'hidden' | 'ask' | 'shown';
 
@@ -47,7 +49,7 @@ type ShortcutsState = 'hidden' | 'ask' | 'shown';
   selector: 'ntm-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  imports: [RouterLink, SettingsPanel, NotesCarousel],
+  imports: [RouterLink, SettingsPanel, NotesCarousel, NewsSign],
   templateUrl: './home.html',
   styleUrl: './home.scss',
   host: {
@@ -142,6 +144,11 @@ export class Home {
   readonly settingsOpen = toSignal(inject(ActivatedRoute).queryParamMap.pipe(map((params) => params.has('settings'))), {
     initialValue: false,
   });
+
+  private readonly whatsNew = inject(WhatsNew);
+  /** The sign was used here: it stays, without its dot, for the panel to give the focus back to. */
+  readonly newsOpened = signal(false);
+  readonly newsShown = computed(() => this.whatsNew.unseen() || this.newsOpened());
 
   constructor() {
     toObservable(computed(() => this.query().trim())).subscribe((query) => {

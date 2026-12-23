@@ -145,6 +145,12 @@
   --c2-feather-icon--size: 16px;
 }
 
+// The sign that something is new takes its room from the search, so the bar stays on the rows it has.
+.home__bar:has(.home__news) .home__search {
+  flex-basis: 200px;
+  min-width: 0;
+}
+
 // The height of the bar's pills (40px, not the icon button's 48px), on the same glass, which hover deepens as on them.
 .home__icon-button {
   border-radius: 50%;
@@ -415,5 +421,25 @@
 
   .home__glass-button {
     margin-left: auto;
+  }
+
+  // Beside the search, on its row: the row of actions is full.
+  .home__news {
+    order: 2;
+    margin-top: 4px;
+  }
+
+  .home__bar:has(.home__news) {
+    .home__search {
+      flex: 1 1 0;
+    }
+
+    // The search no longer fills its row, so this starts it: no height, and without the gap of a row of its own.
+    &::before {
+      content: '';
+      order: 1;
+      flex-basis: 100%;
+      margin-bottom: -8px;
+    }
   }
 }

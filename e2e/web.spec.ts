@@ -21,6 +21,8 @@ import {
   toast,
   undo,
 } from './helpers';
+import { NEWS, NEWS_SHOWN, type NewsId } from '../src/app/whats-new/news';
+import { NEWS_TEXTS } from '../src/app/whats-new/news-texts';
 
 // The production build served as a web page: storage is localStorage (DevStorageApi). Every test fails on an
 // uncaught error or a console error.
@@ -1476,6 +1478,8 @@ async function fullHeader(page: Page, language: string): Promise<void> {
     localStorage.setItem('noteme-settings', JSON.stringify({ language, features: ['plan'] }));
   }, language);
   await page.goto('/#/main-board');
+  // Reloaded before the router is done with Home, it would be Home again.
+  await expect(page.locator('ntm-board')).toBeVisible();
   await page.reload();
   await expect(card(page)).toBeVisible();
 }
@@ -4874,4 +4878,268 @@ test('the board draws the papers on screen, and the others as they are scrolled 
   expect((await last.boundingBox())!.height).toBe(height);
   // Scrolled away, the first ones stay drawn.
   await expect(page.locator('c2-masonry-item[item-id="paper0"] c2-page-editor')).toHaveCount(1);
+});
+
+const NEWS_IDS: string[] = NEWS.map(({ id }) => id);
+const newsSign = (page: Page) => page.locator('ntm-home ntm-news-sign').getByRole('button', { name: 'What’s new' });
+const newsPanel = (page: Page) => page.getByRole('dialog', { name: 'What’s new' });
+/** What the dialog holds: its content is slotted, not inside its shadow root. */
+const news = (page: Page) => page.locator('ntm-whats-new-panel c2-modal');
+const tourPanel = (page: Page) => page.locator('c2-tour').getByRole('dialog');
+
+/** The step shown, by its words. */
+const tourStep = (page: Page, text: string) => page.locator('c2-tour-step', { hasText: text });
+
+/** An update from a version that had all the features but `news`; from before What's new, all of them, by default. */
+async function updated(page: Page, ...news: NewsId[]): Promise<void> {
+  await page.evaluate(
+    (seen) => (seen ? localStorage.setItem('noteme-news-seen', seen) : localStorage.removeItem('noteme-news-seen')),
+    news.length > 0 ? JSON.stringify(NEWS_IDS.filter((id) => !news.includes(id as NewsId))) : null,
+  );
+  await page.reload();
+}
+
+/** Home has drawn what it leaves for when the browser is idle, as the sign is: one missing is not only late. */
+async function homeSettled(page: Page): Promise<void> {
+  await expect(page.locator('ntm-notes-carousel')).toBeAttached();
+  await page.evaluate(() => new Promise((resolve) => requestIdleCallback(resolve)));
+  await page.waitForLoadState('networkidle');
+}
+
+/** The tour's light is on this control, and its words are in the window. */
+async function expectShown(page: Page, control: string): Promise<void> {
+  const middle = async (selector: string) => {
+    const box = await page.locator(selector).boundingBox();
+    return box && [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)];
+  };
+  await expect(page.locator(control)).toBeVisible();
+  await expect
+    .poll(async () => {
+      const [light, target] = [await middle('c2-tour .spotlight'), await middle(control)];
+      return !!light && !!target && light.every((at, index) => Math.abs(at - target[index]) <= 2);
+    })
+    .toBe(true);
+  await expect(tourPanel(page)).toBeInViewport({ ratio: 1 });
+}
+
+test('a new install has nothing new to be told', async ({ page }) => {
+  await expect(page.locator('ntm-home .home__clock')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('noteme-news-seen') ?? 'null')))
+    .toEqual(NEWS_IDS);
+  await expect(newsSign(page)).toHaveCount(0);
+  // Nor on the next new tab, with notes written since.
+  await openBoard(page);
+  await newNote(page);
+  await page.keyboard.type('Milk');
+  await page.goto('/');
+  await homeSettled(page);
+  await expect(newsSign(page)).toHaveCount(0);
+});
+
+test('an update puts a sign on Home, which opens what is new, once for every tab', async ({ page, context }) => {
+  await expect(page.locator('ntm-home .home__clock')).toBeVisible();
+  await updated(page);
+  await expect(newsSign(page)).toBeVisible();
+  await expect(page.locator('ntm-news-sign c2-indicator')).not.toHaveAttribute('invisible');
+  // Quiet: nothing opens, nor takes the focus.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await focusedTag(page)).toBe('body');
+  const other = await context.newPage();
+  await mockPhotoSources(other);
+  await other.goto('/');
+  await expect(newsSign(other)).toBeVisible();
+
+  await page.bringToFront();
+  await newsSign(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(newsPanel(page)).toBeVisible();
+  const { title, text } = NEWS_TEXTS[NEWS[0].id].en;
+  await expect(news(page).getByRole('heading', { name: title })).toBeVisible();
+  await expect(news(page).getByText(text)).toBeVisible();
+  await expect(news(page).getByRole('listitem')).toHaveCount(Math.min(NEWS.length, NEWS_SHOWN));
+  await expect(newsSign(other)).toHaveCount(0);
+  await other.close();
+
+  // Closed, the focus is back on the sign, which has nothing more to say; the next new tab has none.
+  await page.keyboard.press('Escape');
+  await expect(newsPanel(page)).toBeHidden();
+  await expect(newsSign(page)).toBeFocused();
+  await expect(page.locator('ntm-news-sign c2-indicator')).toHaveAttribute('invisible');
+  await page.reload();
+  await homeSettled(page);
+  await expect(newsSign(page)).toHaveCount(0);
+});
+
+test('What’s new lists only what came since it was last seen, and the latest again from Settings', async ({ page }) => {
+  await updated(page, 'undo-bell');
+  await newsSign(page).click();
+  await expect(news(page).getByRole('listitem')).toHaveCount(1);
+  await expect(news(page).getByRole('heading', { name: NEWS_TEXTS['undo-bell'].en.title })).toBeVisible();
+  await news(page).getByRole('button', { name: 'Close' }).click();
+
+  await page.goto('/#/?settings=1');
+  const again = page.locator('ntm-settings-panel').getByRole('button', { name: 'See what’s new' });
+  await again.click();
+  await expect(news(page).getByRole('listitem')).toHaveCount(Math.min(NEWS.length, NEWS_SHOWN));
+  // One Escape for each: the panel, then Settings.
+  await page.keyboard.press('Escape');
+  await expect(newsPanel(page)).toBeHidden();
+  await expect(again).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(again).toBeHidden();
+});
+
+for (const width of [390, 1280]) {
+  test(`Show me takes to the bell and explains it, at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await updated(page, 'undo-bell');
+    // The sign has no row of its own: it is on the search's.
+    await expect(newsSign(page)).toBeVisible();
+    const middle = async (selector: string) => {
+      const box = (await page.locator(selector).boundingBox())!;
+      return box.y + box.height / 2;
+    };
+    expect(Math.abs((await middle('ntm-news-sign')) - (await middle('.home__search')))).toBeLessThan(3);
+    await newsSign(page).click();
+    await news(page)
+      .getByRole('button', { name: /^Show me/ })
+      .click();
+    await expect(page.locator('ntm-board')).toBeVisible();
+    const [first, second] = NEWS_TEXTS['undo-bell'].en.steps;
+    await expect(tourStep(page, first[1])).toBeVisible();
+    await expectShown(page, '.bell__button');
+    // From the keyboard, which is in the tour: N does not start a note behind it.
+    await page.keyboard.press('n');
+    await page.keyboard.press('Enter');
+    await expect(tourStep(page, second[1])).toBeVisible();
+    await expect(tourPanel(page)).toContainText('2 of 2');
+    await expectShown(page, '.bell__button');
+    await expect(page.locator('ntm-note-card')).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    await expect(tourPanel(page)).toBeHidden();
+    // Home, which had the focus, is gone: it is on what was shown, which opens at once.
+    await expect(bell(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(notifications(page)).toBeVisible();
+  });
+}
+
+test('Show me points at the More menu where it is, or at the end of the header where it would be', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await updated(page, 'more-menu');
+  await newsSign(page).click();
+  await news(page)
+    .getByRole('button', { name: /^Show me/ })
+    .click();
+  await expect(tourStep(page, NEWS_TEXTS['more-menu'].en.steps[0][1])).toBeVisible();
+  await expectShown(page, '.navbar__more-button');
+  // The window made wide, the header has it all again.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expectShown(page, '.navbar__settings');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expectShown(page, '.navbar__more-button');
+  await page.keyboard.press('Escape');
+  await expect(tourPanel(page)).toBeHidden();
+});
+
+for (const width of [390, 1280]) {
+  test(`Show me from the board’s Settings closes them, and gives the focus back, at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openBoard(page);
+    const opener = page.locator(width === 390 ? '.navbar__more-button' : '.navbar__settings');
+    if (width === 390) {
+      await chooseMore(page, 'settings');
+    } else {
+      await opener.click();
+    }
+    await page.locator('ntm-settings-panel').getByRole('button', { name: 'See what’s new' }).click();
+    await news(page)
+      .getByRole('button', { name: `Show me: ${NEWS_TEXTS['undo-bell'].en.title}` })
+      .click();
+    await expect(page.locator('ntm-settings-panel').getByRole('dialog')).toBeHidden();
+    await expectShown(page, '.bell__button');
+    await page.keyboard.press('Escape');
+    await expect(tourPanel(page)).toBeHidden();
+    await expect(opener).toBeFocused();
+    // Nothing is left of the dialogs over the board.
+    await newNote(page);
+  });
+}
+
+test('What’s new closes when the view behind it changes: no key pressed in it makes a note there', async ({ page }) => {
+  await openBoard(page);
+  await page.locator('.navbar__settings').click();
+  const settings = page.locator('ntm-settings-panel');
+  await settings.getByRole('button', { name: 'See what’s new' }).click();
+  await expect(newsPanel(page)).toBeVisible();
+  await page.goBack();
+  await expect(settings.getByRole('dialog')).toBeHidden();
+  await expect(newsPanel(page)).toBeHidden();
+  // The board has the keyboard again.
+  await newNote(page);
+  await expect(page.locator('ntm-note-card')).toHaveCount(1);
+});
+
+test('What’s new stays open when another tab shows another workspace', async ({ page, context }) => {
+  await page.evaluate(() => {
+    const date = new Date().toISOString();
+    const work = { id: 'work', name: 'Work', icon: 'work', color: 'blue', createdDate: date, modifiedDate: date };
+    localStorage.setItem('noteme-dev:WORKSPACE__work', JSON.stringify(work));
+  });
+  await page.reload();
+  await openBoard(page);
+  await page.locator('.navbar__settings').click();
+  await page.locator('ntm-settings-panel').getByRole('button', { name: 'See what’s new' }).click();
+  await expect(newsPanel(page)).toBeVisible();
+  const other = await context.newPage();
+  await mockPhotoSources(other);
+  await other.goto('/');
+  await other.evaluate(() => localStorage.setItem('noteme-selected-workspace', 'work'));
+  await expect(page).toHaveURL(/workspace=work/);
+  await other.close();
+  // Asked to close, it would still be fading out: what counts is whether it was.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(news(page)).toHaveJSProperty('open', true, { timeout: 1 });
+  await expect(newsPanel(page)).toBeVisible();
+  await expect(page).toHaveURL(/settings=1/);
+});
+
+test('a tour keeps its words until it is out of sight', async ({ page }) => {
+  await updated(page, 'more-menu');
+  await newsSign(page).click();
+  await news(page)
+    .getByRole('button', { name: /^Show me/ })
+    .click();
+  await expectShown(page, '.navbar__settings');
+  // From the end of the tour on, what each frame shows, for longer than it takes to fade.
+  const steps = await page.evaluate(async () => {
+    const tour = document.querySelector('c2-tour')!;
+    const ended = new Promise((resolve) => tour.addEventListener('hide', resolve, { once: true }));
+    (tour as HTMLElement & { open: boolean }).open = false;
+    await ended;
+    const seen: number[] = [];
+    const until = performance.now() + 150;
+    while (performance.now() < until) {
+      await new Promise(requestAnimationFrame);
+      seen.push(tour.querySelectorAll('c2-tour-step').length);
+    }
+    return [...new Set(seen)];
+  });
+  expect(steps).toEqual([1]);
+});
+
+test('a tour ends when its view is left, and speaks Noteme’s language', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('noteme-settings', JSON.stringify({ language: 'fr' })));
+  await updated(page, 'undo-bell');
+  await page.locator('ntm-news-sign').getByRole('button', { name: 'Nouveautés' }).click();
+  await page.getByRole('button', { name: /^Montrez-moi/ }).click();
+  await expect(tourStep(page, NEWS_TEXTS['undo-bell'].fr.steps[0][1])).toBeVisible();
+  await expect(tourPanel(page)).toContainText('1 sur 2');
+  await expect(tourPanel(page).getByRole('button', { name: 'Suivant' })).toBeVisible();
+  await expect(tourPanel(page).getByRole('button', { name: 'Passer' })).toBeVisible();
+  await expect(tourPanel(page).getByRole('button', { name: 'Fermer la visite' })).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('ntm-home')).toBeVisible();
+  await expect(tourPanel(page)).toBeHidden();
 });

@@ -79,6 +79,7 @@ export const settingsVi: Translation<typeof settingsEn> = {
   'settings.sync.text':
     'Khi tắt, mọi thứ ở lại trên máy tính này. Hiện tại giấy, sơ đồ và kế hoạch luôn ở lại trên máy tính này: tính năng đồng bộ chúng qua Google Drive sắp ra mắt.',
   'settings.about': (topic: string) => `Giới thiệu: ${topic}`,
+  'settings.news': 'Xem có gì mới',
   'settings.storage': 'Dung lượng',
   'settings.storage.device': 'Trên máy tính này',
   'settings.storage.part': (name: string, size: string) => `${name} · ${size}`,

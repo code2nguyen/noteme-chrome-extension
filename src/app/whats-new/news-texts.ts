@@ -1,0 +1,77 @@
+import type { Language } from '../i18n/language';
+import type { NewsId } from './news';
+
+/** A feature as the panel tells it: a title and a line, then each step of its tour as [heading, text]. */
+export interface NewsText {
+  title: string;
+  text: string;
+  steps: readonly (readonly [heading: string, text: string])[];
+}
+
+/**
+ * The words of each feature of news.ts, for the people who use Noteme: what they can do now, in a line. A feature
+ * without its three languages does not compile.
+ */
+export const NEWS_TEXTS: Record<NewsId, Record<Language, NewsText>> = {
+  'undo-bell': {
+    en: {
+      title: 'Undo from the bell',
+      text: 'Deleted a note by mistake? The bell above your notes can bring it back, for a minute.',
+      steps: [
+        ['Messages show here', 'When you delete a note, a short message comes out under this bell.'],
+        ['Undo, for a minute', 'Click the bell, then Undo next to the message: your note is back.'],
+      ],
+    },
+    fr: {
+      title: 'Annuler depuis la cloche',
+      text: 'Une note supprimée par erreur ? Pendant une minute, la cloche au-dessus de vos notes peut la rétablir.',
+      steps: [
+        ['Les messages s’affichent ici', 'Quand vous supprimez une note, un court message sort sous cette cloche.'],
+        [
+          'Annuler, pendant une minute',
+          'Cliquez sur la cloche, puis sur Annuler à côté du message : votre note est de retour.',
+        ],
+      ],
+    },
+    vi: {
+      title: 'Hoàn tác từ chuông',
+      text: 'Lỡ xóa một ghi chú? Trong một phút, chuông phía trên các ghi chú có thể khôi phục nó.',
+      steps: [
+        ['Thông báo hiện ở đây', 'Khi bạn xóa một ghi chú, một thông báo ngắn hiện ra dưới chuông này.'],
+        ['Hoàn tác trong một phút', 'Nhấp vào chuông, rồi Hoàn tác bên cạnh thông báo: ghi chú sẽ trở lại.'],
+      ],
+    },
+  },
+  'more-menu': {
+    en: {
+      title: 'One tidy row above your notes',
+      text: 'In a narrow window, the buttons without room move into a More menu.',
+      steps: [
+        [
+          'More, when space is short',
+          'In a narrow window, a ••• button at this end of the row holds the rest: Settings, tags, Plan, the Archive.',
+        ],
+      ],
+    },
+    fr: {
+      title: 'Une seule rangée au-dessus de vos notes',
+      text: 'Dans une fenêtre étroite, les boutons sans place passent dans un menu Plus.',
+      steps: [
+        [
+          'Plus, quand la place manque',
+          'Dans une fenêtre étroite, un bouton ••• à ce bout de la rangée réunit le reste : Réglages, étiquettes, Agenda, Archives.',
+        ],
+      ],
+    },
+    vi: {
+      title: 'Một hàng gọn gàng phía trên ghi chú',
+      text: 'Khi cửa sổ hẹp, các nút không đủ chỗ sẽ chuyển vào menu Thêm.',
+      steps: [
+        [
+          'Thêm, khi thiếu chỗ',
+          'Khi cửa sổ hẹp, nút ••• ở cuối hàng này chứa phần còn lại: Cài đặt, tags, Kế hoạch, Lưu trữ.',
+        ],
+      ],
+    },
+  },
+};

@@ -1,0 +1,48 @@
+// On Home's glass, the height of the bar's other pills; the dot sits on its corner.
+:host {
+  display: block;
+}
+
+.sign {
+  --c2-indicator--offset-x: 6px;
+  --c2-indicator--offset-y: 4px;
+  --c2-indicator--border: none;
+  --c2-indicator__dot--size: 9px;
+  --c2-indicator__primary--background: var(--ntm-action);
+}
+
+.sign__button {
+  border-radius: 999px;
+  backdrop-filter: blur(16px);
+  --c2-button__container--height: 40px;
+  --c2-button__container--padding-left: 14px;
+  --c2-button__container--padding-right: 14px;
+  --c2-button__container--gap: 6px;
+  --c2-button__container--border-radius: 999px;
+  --c2-button__container--font-size: calc(14px * var(--ntm-text-scale));
+  --c2-button__container--font-weight: 600;
+  --c2-button__container--background-color: var(--ntm-home-glass);
+  --c2-button__container--color: var(--ntm-home-ink);
+  --c2-button__container__hover--background-color: var(--ntm-home-glass-strong);
+  --c2-button__container__hover--color: var(--ntm-home-ink);
+  --c2-button__container__active--background-color: var(--ntm-home-glass-strong);
+  --c2-button__icon--size: 16px;
+}
+
+// No room for its words: the round button Settings is.
+@media (max-width: 900px) {
+  .sign {
+    --c2-indicator--offset-x: 5px;
+    --c2-indicator--offset-y: 5px;
+  }
+
+  .sign__button {
+    --c2-button__container--padding-left: 12px;
+    --c2-button__container--padding-right: 12px;
+    --c2-button__container--gap: 0px;
+  }
+
+  .sign__label {
+    display: none;
+  }
+}

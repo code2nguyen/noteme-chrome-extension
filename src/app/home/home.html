@@ -54,6 +54,12 @@
       }
     </div>
 
+    <!-- After an update only, so most new tabs never load it. -->
+    @if (newsShown()) {
+      @defer {
+        <ntm-news-sign class="home__news" (opened)="newsOpened.set(true)" />
+      }
+    }
     <a class="home__glass-button" routerLink="/main-board" [queryParams]="{ new: 'note' }">
       <c2-phosphor-notepad aria-hidden="true"></c2-phosphor-notepad>{{ t('common.note') }}
     </a>

@@ -25,6 +25,7 @@ import * as textField from './text-field';
 import * as timeInput from './time-input';
 import * as toast from './toast';
 import * as todoList from './todo-list';
+import * as tour from './tour';
 
 /**
  * The c2 components' text in Noteme's languages: they ship English, and show these for `<html lang>`, message by
@@ -58,6 +59,7 @@ export function registerComponentTranslations(): void {
       'time-input': timeInput.fr,
       toast: toast.fr,
       'todo-list': todoList.fr,
+      tour: tour.fr,
     },
     vi: {
       'action-bar': actionBar.vi,
@@ -85,6 +87,7 @@ export function registerComponentTranslations(): void {
       'time-input': timeInput.vi,
       toast: toast.vi,
       'todo-list': todoList.vi,
+      tour: tour.vi,
     },
   });
 }

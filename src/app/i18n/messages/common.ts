@@ -29,6 +29,11 @@ export const commonEn = {
   'common.notifications.period': 'In the last minute',
   'common.notifications.empty': 'Nothing right now. After you delete a note, you can undo it here for a minute.',
   'common.loading': 'Loading…',
+  /** What's new: the sign on Home, the panel, and the button of a feature that shows it with a short tour. */
+  'news.title': 'What’s new',
+  'news.version': (version: string) => `Version ${version}`,
+  'news.show': 'Show me',
+  'news.show.about': (title: string) => `Show me: ${title}`,
   'common.untitled.note': 'Empty note',
   'common.untitled.page': 'Untitled paper',
   'common.untitled.flow': 'Untitled flow',
