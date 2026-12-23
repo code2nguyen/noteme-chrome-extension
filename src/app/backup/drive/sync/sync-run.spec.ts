@@ -584,6 +584,106 @@ describe('a sync with Google Drive', () => {
     expect(b.words()).toEqual(['three']);
   });
 
+  it.each([1, 2])(
+    'brings the notes back once nobody types any more, and asks only once (%i computers)',
+    async (count) => {
+      const { all } = computers(count);
+      const [a] = all;
+      const ids = ['1', '2', '3', '4', '5', '6'];
+      ids.forEach((id) => a.write(id, `words ${id}`));
+      await settle(all);
+      ids.slice(0, 5).forEach((id) => a.remove(id));
+      a.typed.set('6', 'typing');
+      expect((await a.sync('keep')).again).toBe(true);
+      a.save();
+      expect(await a.sync()).toEqual({ again: false });
+      expect(a.words()).toEqual(['words 1', 'words 2', 'words 3', 'words 4', 'words 5', 'typing']);
+      // Another time is another question.
+      ids.slice(0, 5).forEach((id) => a.remove(id));
+      expect(await a.sync()).toMatchObject({ problem: 'many' });
+      a.typed.set('6', 'typing again');
+      await a.sync('delete');
+      a.save();
+      expect(await a.sync()).toEqual({ again: false });
+      await settle(all);
+      all.forEach((one) => expect(one.words()).toEqual(['typing again']));
+    },
+  );
+
+  it('gives back words that were lost here while someone types', async () => {
+    const { all } = computers(1);
+    const [a] = all;
+    a.write('1', 'only here');
+    a.write('2', 'other');
+    await a.sync();
+    a.records.set('ITEM_DATA__1', '{"id":"1","da');
+    a.typed.set('2', 'typing');
+    await a.sync();
+    a.save();
+    await a.sync();
+    expect(a.words()).toEqual(['only here', 'typing']);
+  });
+
+  it('keeps a plan a backup brought back after it was deleted', async () => {
+    const { all } = computers();
+    const [a, b] = all;
+    const plan = { id: 'p', title: 'Dentist', date: '2026-12-24' };
+    a.plan([plan]);
+    await settle(all);
+    a.plan([]);
+    await settle(all);
+    expect(b.plans()).toEqual([]);
+    a.plan([plan]);
+    await settle(all);
+    expect([a.plans(), b.plans()]).toEqual([['Dentist'], ['Dentist']]);
+    // On a computer that joins.
+    a.plan([]);
+    await settle(all);
+    const c = new Computer(a.drive);
+    c.plan([plan]);
+    await settle([...all, c]);
+    expect([a.plans(), b.plans(), c.plans()]).toEqual([['Dentist'], ['Dentist'], ['Dentist']]);
+  });
+
+  it('loses no words of a copied profile that could not tell them', async () => {
+    const { all, drive } = computers(1);
+    const [a] = all;
+    a.write('1', 'first');
+    await a.sync();
+    const copy = new Computer(drive);
+    a.records.forEach((value, key) => copy.records.set(key, value));
+    copy.now = a.now;
+    copy.write('1', 'by its copy');
+    drive.onRequest = (request) => {
+      if (request === 'put sync') throw new DriveError('offline');
+    };
+    await expect(copy.sync()).rejects.toThrow(DriveError);
+    drive.onRequest = () => undefined;
+    a.now = copy.now + 60_000;
+    a.write('1', 'by the first');
+    await a.sync();
+    await settle([copy, a]);
+    expect(a.words().sort()).toEqual(['by its copy', 'by the first']);
+    expect(copy.words().sort()).toEqual(a.words().sort());
+  });
+
+  it('keeps its file however long Drive was full', async () => {
+    const { all, drive } = computers(1);
+    const [a] = all;
+    a.write('1', 'words');
+    await a.sync();
+    drive.onRequest = (request) => {
+      if (request === 'put sync') throw new DriveError('full');
+    };
+    for (let turn = 0; turn < 15; turn++) {
+      a.write('1', `words ${turn}`);
+      await expect(a.sync()).rejects.toThrow(DriveError);
+    }
+    drive.onRequest = () => undefined;
+    await a.sync();
+    expect(drive.saved.size).toBe(1);
+  });
+
   it('takes no picture another program put in the place of one, and sends that again', async () => {
     const { all, drive } = computers();
     const [a, b] = all;

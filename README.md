@@ -228,7 +228,7 @@ every 5 minutes, and when a Noteme tab is opened or looked at again.
   least 5, are gone from a computer at once, nothing syncs until Settings has asked whether they were deleted.
 - **Old copies.** A computer that joins may have the notes as they were long ago, from Chrome's sync. Each note and plan
   remembers the versions it had before (`past`: the first 4 and the last 16, by the start of their hash): one of those is
-  an old copy, not another version. It goes to no Archive, and brings no deleted note back.
+  an old copy, not another version. It goes to no Archive, and brings no deleted note back. A deleted plan does come back: only a restored backup brings one.
 - **While someone writes.** A note changed in the last 5 seconds waits for the next sync. A tab holds a Web Lock for as
   long as it has words it has not saved (`services/writing-lock.ts`), and the worker writes in no note meanwhile: the tab
   would save them over what came from Drive. Whatever is left for the next sync is remembered as it was, as if there had

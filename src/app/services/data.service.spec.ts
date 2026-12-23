@@ -89,6 +89,15 @@ describe('asTyped', () => {
     expect(service.asTyped('gone', saved)).toBe(saved);
   });
 
+  it('keeps words dropped for a deletion that may fail', () => {
+    const { service, actions } = setUp(saved);
+    service.updateDataItem({ id: 'gone', data: 'Bus at 23:00', dataType: DataType.PAGE });
+    actions.next(ItemDataApiActions.updateItemDataDropped({ itemDataId: 'gone' }));
+    expect(service.isUnsaved('gone')).toBe(true);
+    actions.next(ItemDataApiActions.deleteItemDataSuccess({ itemDataId: 'gone' }));
+    expect(service.isUnsaved('gone')).toBe(false);
+  });
+
   it('reads a 2.x note as markdown once it is written in', () => {
     const { service } = setUp(undefined);
     const old = { ...saved, dataType: DataType.DELTA, data: { ops: [{ insert: 'eggs\n' }] } as unknown as string };

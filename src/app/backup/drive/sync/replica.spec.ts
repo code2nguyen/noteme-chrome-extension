@@ -285,6 +285,33 @@ describe('syncing two computers', () => {
     expect([said(a), said(b)]).toEqual([['first'], ['first']]);
   });
 
+  it('keeps a note set back to what it was before its deletion was known', () => {
+    const [a, b] = pair();
+    a.write('n', 'second');
+    settle([a, b]);
+    b.remove('n');
+    b.sync();
+    a.write('n', 'first');
+    settle([a, b]);
+    expect([said(a), said(b)]).toEqual([['first'], ['first']]);
+  });
+
+  it('takes no removed day from an old copy of a plan', () => {
+    const [a, b] = pair();
+    a.plan({ repeat: { frequency: 'weekly' } });
+    settle([a, b]);
+    b.plan({ repeat: { frequency: 'weekly', skipped: ['2026-12-31'] } });
+    b.sync(a);
+    // It was written there, and not remembered.
+    const { ledger } = a;
+    a.sync(b);
+    a.ledger = ledger;
+    b.plan({ repeat: { frequency: 'daily' } });
+    b.sync(a);
+    settle([a, b]);
+    expect([a.planned()?.repeat, b.planned()?.repeat]).toEqual([{ frequency: 'daily' }, { frequency: 'daily' }]);
+  });
+
   it('keeps a note archived while the others on the board are moved elsewhere', () => {
     const [a, b] = pair();
     a.change('n', { boardId: undefined });
@@ -436,8 +463,10 @@ describe('any history', () => {
           one.write(`note ${step}`, `words ${step}`);
         } else if (action < 8) {
           seen.add(one.words(id)!);
-          written.add(`words ${step}`);
-          one.write(id, `words ${step}`);
+          // Or back to words there were before.
+          const words = random(6) === 0 ? [...seen][random(seen.size)] : `words ${step}`;
+          written.add(words);
+          one.write(id, words);
         } else if (action === 8) {
           one.change(id, { colorIndex: step });
         } else {

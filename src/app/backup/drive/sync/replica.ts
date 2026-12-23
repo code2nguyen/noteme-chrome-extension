@@ -200,16 +200,24 @@ export const MAX_PAST = FIRST + LAST;
 /** Enough of a hash to know a version of the same note by. */
 const short = (hash: string) => hash.slice(0, 12);
 
+/** Without the version it has now. The last one stays the last: it is what a deletion was made of. */
 function pastOf(before: readonly (string | null | undefined)[], hash: string | null): Pick<Mark, 'past'> {
-  const past = [...new Set(before.flatMap((one) => (one ? [short(one)] : [])))].filter(
-    (one) => hash === null || one !== short(hash),
-  );
+  const all = before.flatMap((one) => (one ? [short(one)] : [])).filter((one) => hash === null || one !== short(hash));
+  const last = all.slice(-1);
+  const past = [...new Set(all.filter((one) => one !== last[0])), ...last];
   return past.length > 0
     ? { past: past.length > MAX_PAST ? [...past.slice(0, FIRST), ...past.slice(-LAST)] : past }
     : {};
 }
 
 const wasOnce = (mark: Mark | undefined, hash: string | null) => !!hash && !!mark?.past?.includes(short(hash));
+
+/**
+ * Whether one version is what the other once was, and not the same words written again by someone who had seen those that
+ * took their place.
+ */
+const isOldCopy = (one: Mark, other: Mark) =>
+  wasOnce(other, one.hash) && !wasOnce(one, other.hash ?? other.past?.at(-1) ?? null);
 
 const hasPast = (key: EntryKey) => ['text', 'plan'].includes(kindOf(key));
 
@@ -246,8 +254,9 @@ export function observe(ledger: Ledger, here: Holdings, context: ObserveContext)
     const hash = valueHash(value);
     if (known?.hash === hash) {
       replica.set(key, { ...known, value });
-    } else if (known?.hash === null && wasOnce(known, hash)) {
-      // Deleted, and back as it once was: from Chrome's sync, which had not heard of it. It goes again.
+    } else if (kindOf(key) === 'text' && known?.hash === null && wasOnce(known, hash)) {
+      // Deleted, and back as it once was: from Chrome's sync, which had not heard of it. It goes again. A plan never
+      // goes that way: a backup was restored.
       replica.set(key, known);
     } else {
       const at = writtenAt(value) || context.now;
@@ -301,10 +310,11 @@ function mergeEntry(key: EntryKey, mine: Entry, theirs: Entry): { entry: Entry; 
   }
   // Neither had seen the other. Or both have seen the same, and chose apart: two computers merge three versions in the
   // order they come. What follows only depends on the two, so that both computers then choose the same.
-  const [isMineOld, isTheirsOld] = [wasOnce(theirs, mine.hash), wasOnce(mine, theirs.hash)];
+  const isPlanBack = kindOf(key) === 'plan' && (mine.hash === null || theirs.hash === null);
+  const [isMineOld, isTheirsOld] = [!isPlanBack && isOldCopy(mine, theirs), !isPlanBack && isOldCopy(theirs, mine)];
   const isMine = isMineOld === isTheirsOld ? isNewer(mine, theirs) : isTheirsOld;
   const [stays, goes, isOld] = isMine ? [mine, theirs, isTheirsOld] : [theirs, mine, isMineOld];
-  const kept = kindOf(key) === 'plan' ? withDaysSkipped(stays, goes) : stays;
+  const kept = kindOf(key) === 'plan' && !isOld ? withDaysSkipped(stays, goes) : stays;
   const isSeen = isMineLater && isTheirsLater;
   const entry = isSeen
     ? kept
@@ -487,6 +497,14 @@ export function changesFor(here: Holdings, merged: Replica): Changes {
     }
   }
   return changes;
+}
+
+/** What was noted in one computer's name, in another. */
+export function renamed(mark: Mark, from: string, to: string): Mark {
+  return {
+    ...mark,
+    clock: Object.fromEntries(Object.entries(mark.clock).map(([who, at]) => [who === from ? to : who, at])),
+  };
 }
 
 /** What to remember: a card goes with its note. */

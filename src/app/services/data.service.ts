@@ -53,11 +53,19 @@ export class DataService {
         this.forget(itemData.id);
       }
     });
-    // Its edits are dropped with it (item-data.effects.ts), also those its editor sends as it goes, and are not to be laid
-    // over the note if it comes back.
+    // Its edits are dropped with it (item-data.effects.ts), and are not to be laid over the note if it comes back.
     this.actions
-      .pipe(ofType(ItemDataApiActions.deleteItemDataSuccess, ItemDataApiActions.updateItemDataDropped))
+      .pipe(ofType(ItemDataApiActions.deleteItemDataSuccess))
       .subscribe(({ itemDataId }) => this.forget(itemDataId));
+    // Those its editor sends as it goes too. As long as the note is there, it may not be deleted after all: they are
+    // still to be saved then.
+    this.actions.pipe(ofType(ItemDataApiActions.updateItemDataDropped)).subscribe(({ itemDataId }) => {
+      if (!this.inStore(itemDataId)) {
+        this.forget(itemDataId);
+      } else if (this.unsaved.size === 1) {
+        this.writing.finish();
+      }
+    });
   }
 
   isUnsaved(itemDataId: string): boolean {

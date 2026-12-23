@@ -32,6 +32,7 @@ import {
   kindOf,
   Ledger,
   ledgerOf,
+  renamed,
   Mark,
   merge,
   observe,
@@ -115,7 +116,10 @@ export interface SyncContext {
 interface Memory {
   /** Who this computer is to the others. */
   device: string;
-  /** Its file in Drive, and the last savings of it, with one that may have been under way. */
+  /**
+   * Its file in Drive, and the savings of it: the one last seen there, then those tried since, of which any may have
+   * been the last to go through.
+   */
   file?: { id: string; runs: string[] };
   /** The files of the others, by id, and which saving of them was read. */
   seen: Record<string, string>;
@@ -124,6 +128,8 @@ interface Memory {
   /** The pictures known to be in Drive, and when that was looked at, in ms. */
   pictures: string[];
   looked: number;
+  /** What the user answered about the notes gone, until it is done. */
+  answer?: { many: 'delete' | 'keep'; notes: string[] };
   ledger: Ledger;
 }
 
@@ -151,17 +157,24 @@ class SyncRun {
     await this.recognise(files);
 
     const stored = await storage.get(null);
-    const { ledger } = this.memory;
+    const ledger: Ledger = new Map(this.memory.ledger);
     const { here, unread } = holdingsOf(stored, ledger);
     const gone = goneNotes(ledger, here).filter((id) => !unread.includes(entryKey('text', id)));
     const known = [...ledger].filter(([key, { hash }]) => kindOf(key) === 'text' && hash !== null).length;
-    if (gone.length >= MANY && gone.length > known / 2 && this.context.many !== 'delete') {
-      if (this.context.many !== 'keep') {
-        return { problem: 'many', many: gone.length, again: false };
-      }
-      unread.push(...gone.map((id) => entryKey('text', id)));
+    if (this.context.many) {
+      this.memory.answer = { many: this.context.many, notes: gone };
+      await this.remember();
     }
-    // Lost here, not deleted: as if this computer never had them, the others give them back, or its own file does.
+    const { answer } = this.memory;
+    const asked = gone.filter((id) => !answer?.notes.includes(id));
+    if (asked.length >= MANY && asked.length > known / 2) {
+      return { problem: 'many', many: asked.length, again: false };
+    }
+    if (answer?.many === 'keep') {
+      unread.push(...gone.filter((id) => answer.notes.includes(id)).map((id) => entryKey('text', id)));
+    }
+    // Lost here, not deleted: as if this computer never had them, the others give them back, or its own file does. It is
+    // remembered that they are missing until they are back.
     for (const key of unread) {
       entriesOfSame(key).forEach((same) => ledger.delete(same));
     }
@@ -204,7 +217,14 @@ class SyncRun {
     if (!file) {
       return;
     }
-    const isOwn = (found?: DriveFile) => !!found && file.runs.includes(found.properties['run']);
+    const isOwn = (found?: DriveFile) => {
+      const run = found?.properties['run'] ?? '';
+      if (!file.runs.includes(run)) {
+        return false;
+      }
+      this.memory.file = { ...file, runs: [run, ...file.runs.filter((other) => other !== run)] };
+      return true;
+    };
     if (isOwn(files.find(({ id }) => id === file.id))) {
       return;
     }
@@ -212,7 +232,13 @@ class SyncRun {
     if (!found) {
       this.memory = emptyMemory(this.context.newId());
     } else if (!isOwn(found)) {
-      this.memory = { ...this.memory, device: this.context.newId(), file: undefined, said: undefined };
+      // The changes of both have been noted in one name, and may not have been told: it takes its own with it, or the
+      // other's later ones would seem to have been made knowing them.
+      const device = this.context.newId();
+      const ledger: Ledger = new Map(
+        [...this.memory.ledger].map(([key, mark]) => [key, renamed(mark, this.memory.device, device)]),
+      );
+      this.memory = { ...this.memory, device, ledger, file: undefined, said: undefined };
     }
   }
 
@@ -327,6 +353,7 @@ class SyncRun {
       const isAllDone = left.size === 0 && writing.size === 0 && tabs.isQuiet;
       if (isAllDone) {
         Object.assign(this.memory.seen, this.read);
+        delete this.memory.answer;
       }
       await this.remember();
       return isAllDone;
@@ -344,7 +371,8 @@ class SyncRun {
       return;
     }
     const run = newId();
-    const runs = [...(file?.runs ?? []), run].slice(-RUNS);
+    const [last, ...tried] = file?.runs ?? [];
+    const runs = [...(last ? [last] : []), ...tried.slice(2 - RUNS), run];
     // Said before: the file may be saved, and this never hear of it.
     if (file) {
       this.memory.file = { ...file, runs };
