@@ -77,7 +77,7 @@ export const settingsVi: Translation<typeof settingsEn> = {
   'settings.sync.error.busy': 'Chrome tạm thời không nhận thêm thay đổi. Noteme sẽ gửi phần còn lại sau ít phút.',
   'settings.sync.error.other': (detail: string) => `Chrome trả lời: ${detail}`,
   'settings.sync.text':
-    'Khi tắt, mọi thứ ở lại trên máy tính này. Hiện tại giấy, sơ đồ và kế hoạch luôn ở lại trên máy tính này: tính năng đồng bộ chúng qua Google Drive sắp ra mắt.',
+    'Khi tắt, mọi thứ ở lại trên máy tính này. Giấy, sơ đồ và kế hoạch không đi theo cách này: để có chúng trên các máy tính khác, hãy kết nối Google Drive trong phần Sao lưu.',
   'settings.about': (topic: string) => `Giới thiệu: ${topic}`,
   'settings.news': 'Xem có gì mới',
   'settings.storage': 'Dung lượng',

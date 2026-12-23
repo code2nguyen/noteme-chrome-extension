@@ -16,4 +16,19 @@ document.documentElement.dataset['theme'] = resolveTheme(settings.theme);
 loadLanguage(resolveLanguage(settings.language))
   .catch((error: unknown) => console.error(error))
   .then(() => bootstrapApplication(App, appConfig))
+  .then(askForSync)
   .catch((error: unknown) => console.error(error));
+
+/**
+ * The sync with Google Drive is asked for when Noteme is looked at. What asks is read once the page is drawn and idle: a
+ * new tab does not wait for it, and works without it.
+ */
+function askForSync(): void {
+  if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
+    requestIdleCallback(() => {
+      import('./app/backup/drive/ask-drive-sync')
+        .then(({ askWhenLookedAt }) => askWhenLookedAt())
+        .catch(() => undefined);
+    });
+  }
+}

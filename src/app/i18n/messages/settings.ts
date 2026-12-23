@@ -76,7 +76,7 @@ export const settingsEn = {
   'settings.sync.error.busy': 'Chrome is taking no more changes for the moment. Noteme will send the rest shortly.',
   'settings.sync.error.other': (detail: string) => `Chrome said: ${detail}`,
   'settings.sync.text':
-    'Off, everything stays on this computer. Papers, flows and plans stay on this computer either way for now: syncing them through your Google Drive is coming.',
+    'Off, everything stays on this computer. Papers, flows and plans never go this way: to have them on your other computers too, connect Google Drive under Backup.',
   'settings.about': (topic: string) => `About: ${topic}`,
   'settings.news': 'See what’s new',
   'settings.storage': 'Storage',

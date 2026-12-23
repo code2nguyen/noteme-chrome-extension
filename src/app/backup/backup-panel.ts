@@ -27,6 +27,7 @@ import { changesNothing, RestorePlan } from './backup-merge';
 import type { MadeBackup, RestoreResult } from './backup-restore';
 import { BackupService } from './backup.service';
 import { DriveBackup, DriveError } from './drive/drive-client';
+import { DriveSyncService } from './drive/drive-sync.service';
 import { DriveService } from './drive/drive.service';
 import { BACKUP_TEXTS, type BackupTexts } from './texts';
 
@@ -75,9 +76,11 @@ const DOWNLOAD_TIME = 60_000;
 export class BackupPanel {
   private readonly backup = inject(BackupService);
   readonly drive = inject(DriveService);
+  readonly sync = inject(DriveSyncService);
   private readonly i18n = inject(I18n);
   private readonly injector = inject(Injector);
   private readonly answer = viewChild.required<ElementRef<HTMLElement>>('answer');
+  private readonly syncState = viewChild<ElementRef<HTMLElement>>('syncState');
   readonly t = this.i18n.t;
   readonly words = this.i18n.speak<BackupTexts>(BACKUP_TEXTS);
 
@@ -125,13 +128,39 @@ export class BackupPanel {
     }));
   });
 
+  /** How the sync with Google Drive goes, in words. */
+  readonly syncText = computed(() => {
+    const at = this.sync.syncedAt();
+    return this.sync.syncing()
+      ? this.words('sync.running')
+      : at
+        ? this.words('sync.last', this.when(at))
+        : this.words('sync.never');
+  });
+  /** Why it does not go through, and what to do. That many notes are gone is a question of its own. */
+  readonly syncProblem = computed(() => {
+    const problem = this.sync.problem();
+    return problem && problem !== 'many'
+      ? {
+          variant: ['full', 'gone', 'unsupported', 'other'].includes(problem) ? 'error' : 'warning',
+          heading: this.words(problem === 'newer' ? 'sync.newer' : 'sync.failed'),
+          text: this.words(`sync.failed.${problem === 'gone' ? 'other' : problem}` as const),
+          refused: problem === 'refused',
+        }
+      : null;
+  });
+
   /** The step that waits for access to Google Drive: closing Settings leaves it. */
   private waiting: Step | null = null;
 
   constructor() {
-    effect(() => {
+    effect((onCleanup) => {
       if (this.open()) {
         untracked(() => this.drive.refresh());
+        this.sync.refresh();
+        // A sync that began long ago stops being shown as running.
+        const timer = setInterval(() => this.sync.refresh(), 30_000);
+        onCleanup(() => clearInterval(timer));
       } else {
         untracked(() => (!this.busy() || this.step() === this.waiting) && this.step.set({ is: 'idle' }));
       }
@@ -202,6 +231,30 @@ export class BackupPanel {
       this.sayDrive(error);
     }
     this.focusAnswer();
+  }
+
+  async toggleSync(event: Event): Promise<void> {
+    const control = event.target as Switch;
+    try {
+      await this.sync.turn(control.checked);
+    } catch (error) {
+      console.error(error);
+      control.checked = !!this.sync.on();
+    }
+  }
+
+  /** The button pressed goes with what it answers: the focus moves to how the sync goes. */
+  syncNow(answer?: 'delete' | 'keep'): void {
+    this.syncState()?.nativeElement.focus();
+    this.sync.ask(answer);
+  }
+
+  /** Google wants the user to say yes again, which only a click may ask. */
+  async connectAgain(): Promise<void> {
+    if (!this.busy() && (await this.isConnected('connecting'))) {
+      this.step.set({ is: 'idle' });
+      this.syncNow();
+    }
   }
 
   async saveToDrive(): Promise<void> {

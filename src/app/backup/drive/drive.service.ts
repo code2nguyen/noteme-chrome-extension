@@ -4,6 +4,7 @@ import { countNotes } from '../backup-counts';
 import type { MadeBackup } from '../backup-restore';
 import { ChromeDriveAuth } from './drive-auth';
 import { DriveBackup, DriveClient, DriveError } from './drive-client';
+import { DriveSyncService } from './drive-sync.service';
 
 /** What this device remembers of Google Drive. No account and no token: Chrome has those. */
 const STATE_KEY = 'noteme-drive';
@@ -25,6 +26,7 @@ const DRIVE_AUTH = new InjectionToken('Drive access', { factory: () => new Chrom
 export class DriveService {
   private readonly auth = inject(DRIVE_AUTH);
   private readonly client = new DriveClient(this.auth);
+  private readonly sync = inject(DriveSyncService);
   private readonly stored = signal(readState());
 
   /** Bumped by Disconnect: an answer that comes after it connects nothing. */
@@ -63,6 +65,10 @@ export class DriveService {
 
   async disconnect(): Promise<void> {
     this.run++;
+    // First: the worker is not to go on without access, nor with the next account.
+    if (this.sync.on() !== false) {
+      await this.sync.turn(false);
+    }
     await this.auth.disconnect();
     // Another account may be connected next, with nothing saved in it.
     this.change({ connected: false, saved: undefined });

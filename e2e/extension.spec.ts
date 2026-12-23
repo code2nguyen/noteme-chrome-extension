@@ -1720,6 +1720,141 @@ test('access to Google Drive taken back while it is used is said, and never leav
   expect(drive.files.size).toBe(0);
 });
 
+/** What the pages ask of the background worker, which is not told: the tests write its answers themselves. */
+async function askedOfWorker(context: BrowserContext) {
+  const asked: unknown[] = [];
+  await context.exposeFunction('askWorker', (command: unknown) => void asked.push(command));
+  await context.addInitScript(() => {
+    if (typeof chrome === 'undefined' || !chrome.runtime) return;
+    const { askWorker } = globalThis as unknown as { askWorker: (command: unknown) => Promise<void> };
+    chrome.runtime.sendMessage = askWorker as typeof chrome.runtime.sendMessage;
+  });
+  return asked;
+}
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+test('the sync with Google Drive is switched on in Settings, which says how it goes and what to do', async ({
+  context,
+  newTab,
+}) => {
+  const drive = await fakeDrive(context);
+  const asked = await askedOfWorker(context);
+  const page = await newTab();
+  const panel = await openBackup(page);
+  const status = (record: object) => seed(page, 'local', { DEVICE__DRIVE_SYNC_STATUS: record });
+  const control = panel.getByRole('switch', { name: 'Keep your computers in sync' });
+  const state = panel.getByRole('status');
+  const banner = panel.locator('c2-banner');
+  const syncNow = panel.getByRole('button', { name: 'Sync now' });
+  // An earlier connection ended badly.
+  await status({ at: '2026-01-05T12:00:00.000Z', problem: 'refused' });
+  await expect(control).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Connect, Google Drive' }).click();
+
+  // Off, and what it does to deleted notes is there to read.
+  await expect(control).toHaveJSProperty('checked', false);
+  await expect(panel).toContainText('What you delete on one is deleted on the others too');
+  await expect(banner).toHaveCount(0);
+  await shot(page, 'drive-sync-off');
+  expect(asked).toEqual([]);
+  await control.click();
+  await expect(state).toHaveText('Syncing…');
+  expect(await stored(page, 'local', 'DEVICE__DRIVE_SYNC')).toEqual({ on: true });
+  expect(asked).toEqual([{ noteme: 'drive-sync' }]);
+
+  // The time the earlier account was synced is not this one's.
+  await status({ at: '2026-01-05T12:00:00.000Z', running: new Date().toISOString() });
+  await expect(state).toHaveText('Syncing…');
+  await status({ at: '2026-01-05T12:00:00.000Z' });
+  await expect(state).toHaveText('Not synced yet');
+  const at = new Date().toISOString();
+  await status({ at });
+  await expect(state).toHaveText(/^Last synced .*20\d\d/);
+  await shot(page, 'drive-sync-on');
+  await syncNow.click();
+  await expect(state).toHaveText('Syncing…');
+  expect(asked.splice(0)).toHaveLength(2);
+  await status({ at, running: new Date().toISOString() });
+  await expect(state).toHaveText('Syncing…');
+  // Chrome stopped the worker in the middle of it.
+  await status({ at, running: minutesAgo(6) });
+  await expect(state).toHaveText(/^Last synced/);
+  await expect(banner).toHaveCount(0);
+
+  for (const [problem, words] of [
+    ['offline', 'There is no connection. Noteme tries again by itself.'],
+    ['full', 'There is no room left in your Google Drive.'],
+    ['newer', 'Update Noteme on this computer'],
+    ['unsupported', 'This browser cannot sign in to Google for Noteme.'],
+    ['gone', 'Google did not answer as expected. Noteme tries again by itself.'],
+    ['other', 'Google did not answer as expected. Noteme tries again by itself.'],
+  ]) {
+    await status({ at, problem });
+    await expect(banner).toContainText(words);
+    await shot(page, `drive-sync-${problem}`);
+  }
+
+  // Access taken back: a click asks Google again, then for the sync.
+  drive.granted = false;
+  await status({ at, problem: 'refused' });
+  await expect(banner).toContainText('Google no longer lets Noteme in on this computer.');
+  await shot(page, 'drive-sync-refused');
+  const { asked: windows } = drive;
+  await banner.getByRole('button', { name: 'Connect again' }).click();
+  await expect.poll(() => asked.splice(0)).toEqual([{ noteme: 'drive-sync' }]);
+  expect(drive.asked).toBe(windows + 1);
+  await expect(banner).toHaveCount(0);
+  await expect(state).toBeFocused();
+
+  // Many notes gone: nothing syncs before the answer.
+  const question = panel.getByRole('group', { name: 'Did you delete these notes?' });
+  for (const [answer, many] of [
+    ['Bring them back', 'keep'],
+    ['Delete them on the others too', 'delete'],
+  ]) {
+    await status({ at, problem: 'many', many: 40 });
+    await expect(question).toContainText('40 notes are gone from this computer. Nothing syncs until you answer.');
+    await expect(syncNow).toHaveCount(0);
+    await shot(page, 'drive-sync-many');
+    await question.getByRole('button', { name: answer }).click();
+    await expect(question).toHaveCount(0);
+    await expect.poll(() => asked.splice(0)).toEqual([{ noteme: 'drive-sync', many }]);
+    await status({ at, running: new Date().toISOString(), problem: 'many', many: 40 });
+    await expect(state).toHaveText('Syncing…');
+    await expect(question).toHaveCount(0);
+  }
+  await status({ at: new Date().toISOString() });
+  await expect(state).toHaveText(/^Last synced/);
+
+  // Disconnected, it is off, and still is when connected again; on again, it says nothing of before.
+  await panel.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(panel.getByRole('button', { name: 'Connect, Google Drive' })).toBeVisible();
+  expect(await stored(page, 'local', 'DEVICE__DRIVE_SYNC')).toEqual({ on: false });
+  await panel.getByRole('button', { name: 'Connect, Google Drive' }).click();
+  await expect(control).toHaveJSProperty('checked', false);
+  await status({ at: minutesAgo(60), problem: 'offline' });
+  await control.click();
+  await expect(state).toHaveText('Syncing…');
+  await page.reload();
+  await expect(state).toHaveText('Not synced yet');
+  await expect(banner).toHaveCount(0);
+  await control.click();
+  await expect(control).toHaveJSProperty('checked', false);
+  expect(await stored(page, 'local', 'DEVICE__DRIVE_SYNC')).toEqual({ on: false });
+});
+
+test('a tab that opens asks for a sync with Google Drive, once it is switched on', async ({ context, newTab }) => {
+  const asked = await askedOfWorker(context);
+  const page = await newTab();
+  await expect(page.locator('.home__time')).toBeVisible();
+  await page.evaluate(() => new Promise((resolve) => requestIdleCallback(() => setTimeout(resolve, 200))));
+  expect(asked).toEqual([]);
+  await seed(page, 'local', { DEVICE__DRIVE_SYNC: { on: true } });
+  await newTab();
+  await expect.poll(() => asked).toEqual([{ noteme: 'drive-sync' }]);
+});
+
 test('a plan added while another tab or the worker changes the plans is not lost, nor is theirs', async ({
   newTab,
 }) => {
