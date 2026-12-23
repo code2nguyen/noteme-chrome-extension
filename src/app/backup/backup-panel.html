@@ -34,11 +34,98 @@
     >
   </div>
 
+  @if (drive.available) {
+    <div class="backup__head backup__head--drive">
+      <h3 class="backup__file">{{ words('drive.title') }}</h3>
+      @if (drive.state().connected) {
+        <c2-button class="backup__button backup__cancel" [disabled]="busy()" (click)="disconnectDrive()">{{
+          words('drive.disconnect')
+        }}</c2-button>
+      }
+    </div>
+    @if (drive.state().connected) {
+      <div class="backup__row">
+        <div class="backup__what">
+          <span>{{ words('drive.save') }}</span>
+          <span class="backup__description">{{ lastSaved() }}</span>
+        </div>
+        <c2-button
+          class="backup__button"
+          [running]="step().is === 'saving to Drive'"
+          [disabled]="busy()"
+          [attr.aria-label]="words('drive.save')"
+          (click)="saveToDrive()"
+          >{{ words('backup.save.action') }}</c2-button
+        >
+      </div>
+      <div class="backup__row">
+        <div class="backup__what">
+          <span>{{ words('drive.restore') }}</span>
+          <span class="backup__description">{{ words('backup.restore.description') }}</span>
+        </div>
+        <c2-button
+          class="backup__button"
+          [running]="step().is === 'looking in Drive'"
+          [disabled]="busy()"
+          [attr.aria-label]="words('drive.restore')"
+          (click)="lookInDrive()"
+          >{{ words('drive.restore.action') }}</c2-button
+        >
+      </div>
+    } @else {
+      <div class="backup__row">
+        <div class="backup__what">
+          <span>{{ words('drive.connect.about') }}</span>
+          <span class="backup__description">{{ words('drive.access') }}</span>
+        </div>
+        <c2-button
+          class="backup__button"
+          [running]="step().is === 'connecting'"
+          [disabled]="busy()"
+          [attr.aria-label]="words('drive.connect') + ', ' + words('drive.title')"
+          (click)="connectDrive()"
+          >{{ words('drive.connect') }}</c2-button
+        >
+      </div>
+    }
+  }
+
   <!-- Focus comes here when what had it goes: the file picked, the buttons under it. -->
   <div #answer class="backup__answer" tabindex="-1">
     @switch (step().is) {
       @case ('reading') {
         <p class="backup__text" role="status">{{ words('backup.reading') }}</p>
+      }
+      @case ('connecting') {
+        <div class="backup__row">
+          <p class="backup__text" role="status">{{ words('drive.connecting') }}</p>
+          <c2-button class="backup__button backup__cancel" (click)="cancel()">{{ t('common.cancel') }}</c2-button>
+        </div>
+      }
+      @case ('looking in Drive') {
+        <p class="backup__text" role="status">{{ words('drive.looking') }}</p>
+      }
+      @case ('choosing') {
+        <div class="backup__preview" role="group" aria-labelledby="backup-choice">
+          <h4 id="backup-choice" class="backup__file">{{ words('drive.choose') }}</h4>
+          @for (choice of choices(); track choice.id) {
+            <div class="backup__row">
+              <div class="backup__what">
+                <span>{{ choice.title }}</span>
+                <span class="backup__description">{{ choice.about }}</span>
+              </div>
+              <c2-button
+                class="backup__button"
+                [attr.aria-label]="words('drive.restore.action') + ', ' + choice.title + ', ' + choice.about"
+                (click)="pickFromDrive(choice.id)"
+                >{{ words('drive.restore.action') }}</c2-button
+              >
+            </div>
+          }
+          <div class="backup__actions">
+            <c2-button class="backup__button backup__cancel" (click)="cancel()">{{ t('common.cancel') }}</c2-button>
+          </div>
+        </div>
       }
       @case ('said') {
         <c2-banner

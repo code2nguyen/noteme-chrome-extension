@@ -13,6 +13,38 @@ export interface NewsText {
  * without its three languages does not compile.
  */
 export const NEWS_TEXTS: Record<NewsId, Record<Language, NewsText>> = {
+  'google-drive': {
+    en: {
+      title: 'Your backup in Google Drive',
+      text: 'Connect your Google Drive to save your backup there, and restore it on another computer.',
+      steps: [
+        [
+          'Google Drive is in Settings',
+          'Open Settings from here, then scroll down to Backup and Google Drive. Noteme sees none of your other files.',
+        ],
+      ],
+    },
+    fr: {
+      title: 'Votre sauvegarde dans Google Drive',
+      text: 'Connectez votre Google Drive pour y enregistrer votre sauvegarde, et la restaurer sur un autre ordinateur.',
+      steps: [
+        [
+          'Google Drive est dans les Réglages',
+          'Ouvrez les Réglages depuis ici, puis descendez jusqu’à Sauvegarde et Google Drive. Noteme ne voit aucun de vos autres fichiers.',
+        ],
+      ],
+    },
+    vi: {
+      title: 'Bản sao lưu trong Google Drive',
+      text: 'Kết nối Google Drive để lưu bản sao lưu ở đó và khôi phục trên máy tính khác.',
+      steps: [
+        [
+          'Google Drive nằm trong Cài đặt',
+          'Mở Cài đặt từ đây, rồi cuộn xuống phần Sao lưu và Google Drive. Noteme không thấy tệp nào khác của bạn.',
+        ],
+      ],
+    },
+  },
   'backup-file': {
     en: {
       title: 'A backup of everything',

@@ -23,6 +23,7 @@
     "prepare": "husky",
     "e2e": "npm run build && playwright test",
     "package": "node scripts/package-extension.ts",
+    "google:key": "node scripts/google-key.ts",
     "showup": "npm run build && node showup/screenshots.ts",
     "showup:video": "npm run build && node showup/video.ts",
     "showup:demo": "npm run build && node showup/demo.ts",

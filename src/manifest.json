@@ -6,7 +6,11 @@
   "default_locale": "en",
   "version": "3.0.10",
   "permissions": ["storage", "unlimitedStorage", "alarms"],
-  "optional_permissions": ["topSites", "favicon", "notifications"],
+  "optional_permissions": ["topSites", "favicon", "notifications", "identity"],
+  "oauth2": {
+    "client_id": "775658650889-7ntsdlquc44oh7vdoa758gbfaeuuek60.apps.googleusercontent.com",
+    "scopes": ["https://www.googleapis.com/auth/drive.file"]
+  },
   "background": {
     "service_worker": "background.js",
     "type": "module"

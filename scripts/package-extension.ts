@@ -33,6 +33,11 @@ if (process.argv.includes('--sync')) {
       `The manifest says ${manifest} and package.json ${version}: bump with npm version, which updates both`,
     );
   }
+  if ('key' in readJson(resolve(build, 'manifest.json'))) {
+    throw new Error(
+      'This build has a key (npm run google:key), which is for trying Google Drive: run npm run build again',
+    );
+  }
   // On a tag push, GITHUB_REF_NAME is the tag.
   const tag = process.env['GITHUB_REF_TYPE'] === 'tag' ? process.env['GITHUB_REF_NAME'] : undefined;
   if (tag && tag !== `v${version}`) {

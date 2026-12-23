@@ -13,6 +13,14 @@
   margin-bottom: 6px;
 }
 
+.backup__head--drive {
+  justify-content: space-between;
+  min-height: 40px;
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--ntm-line);
+}
+
 .backup__title {
   margin: 0;
   font:

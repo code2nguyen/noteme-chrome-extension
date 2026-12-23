@@ -2,6 +2,7 @@ import { type BrowserContext, chromium, expect, type Locator, type Page, test as
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import {
   archivePreview,
   card,
@@ -10,6 +11,7 @@ import {
   newPage,
   notepadSurface,
   openBoard,
+  openBackup,
   pickBackup,
   restoreBackup,
   saveBackup,
@@ -41,7 +43,9 @@ const test = base.extend<{ context: BrowserContext; newTab: () => Promise<Page> 
       const page = await context.newPage();
       page.on('pageerror', (error) => errors.push(error.message));
       page.on('console', (message) => {
-        if (message.type() === 'error') errors.push(message.text());
+        // The browser says every request to Google that fails, and some are meant to.
+        const isGoogle = message.location().url.startsWith('https://www.googleapis.com/');
+        if (message.type() === 'error' && !isGoogle) errors.push(message.text());
       });
       // The extension overrides the new tab page.
       await page.goto('chrome://newtab');
@@ -1430,4 +1434,155 @@ test('a note the profile still has is not restored a second time next to it', as
   await page.evaluate(() => chrome.storage.local.clear());
   await expect(await pickBackup(page, file)).toContainText('Nothing to restore');
   expect(await stored(page, 'local', '_ART_BOARD_ITEM__IDS')).toEqual([id]);
+});
+
+/**
+ * Google, as far as Noteme sees it: an account that says yes or no, and a Drive that keeps what is sent, for every tab
+ * and after "another computer" (forgetEverything). Chromium has no Google account to sign in with.
+ */
+async function fakeDrive(context: BrowserContext) {
+  const files = new Map<string, { name: string; appProperties: Record<string, string>; content: Buffer }>();
+  const drive = { files, answer: 'yes' as 'yes' | 'no' | 'none', full: false, drop: false, requests: 0 };
+  let pending: { id: string; change: object } | undefined;
+  await context.exposeFunction('askGoogle', () => drive.answer);
+  await context.addInitScript(() => {
+    if (typeof chrome === 'undefined' || !chrome.permissions) return;
+    const getAuthToken = async () => {
+      const answer = await (globalThis as unknown as { askGoogle: () => Promise<string> }).askGoogle();
+      if (answer === 'none') return new Promise<never>(() => undefined);
+      if (answer !== 'yes') throw new Error('The user did not approve access.');
+      return { token: 'token', grantedScopes: ['https://www.googleapis.com/auth/drive.file'] };
+    };
+    const nothing = async () => undefined;
+    const identity = { getAuthToken, removeCachedAuthToken: nothing, clearAllCachedAuthTokens: nothing };
+    const answer = () => Object.defineProperty(chrome, 'identity', { configurable: true, value: identity });
+    answer();
+    // Granting the permission puts Chrome's own in its place.
+    const request = chrome.permissions.request.bind(chrome.permissions);
+    chrome.permissions.request = (async (wanted: chrome.permissions.Permissions) => {
+      const granted = await request(wanted);
+      answer();
+      return granted;
+    }) as typeof chrome.permissions.request;
+  });
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Location, Range' };
+  await context.route('https://www.googleapis.com/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const json = (body: unknown, status = 200, headers = {}) =>
+      route.fulfill({ status, headers: { ...cors, ...headers }, json: body });
+    if (request.method() === 'OPTIONS') {
+      return route.fulfill({
+        status: 204,
+        headers: { ...cors, 'Access-Control-Allow-Headers': '*, Authorization', 'Access-Control-Allow-Methods': '*' },
+      });
+    }
+    drive.requests++;
+    if (url.searchParams.has('upload_id')) {
+      if (request.headers()['content-range']?.startsWith('bytes */')) {
+        return route.fulfill({ status: 308, headers: cors });
+      }
+      if (drive.drop) {
+        drive.drop = false;
+        return route.abort('connectionreset');
+      }
+      const { id, change } = pending!;
+      files.set(id, { ...files.get(id)!, ...change, content: request.postDataBuffer()! });
+      return json({ id });
+    }
+    expect(request.headers()['authorization']).toBe('Bearer token');
+    if (url.pathname.startsWith('/upload/')) {
+      if (drive.full) {
+        return json({ error: { errors: [{ reason: 'storageQuotaExceeded' }] } }, 403);
+      }
+      const id = /files\/(.+)$/.exec(url.pathname)?.[1] ?? `file-${files.size + 1}`;
+      pending = { id, change: request.postDataJSON() };
+      return json({}, 200, { Location: 'https://www.googleapis.com/upload/drive/v3/files?upload_id=1' });
+    }
+    const id = /files\/(.+)$/.exec(url.pathname)?.[1];
+    return id
+      ? route.fulfill({ headers: cors, contentType: 'application/gzip', body: files.get(id)!.content })
+      : json({ files: [...files].map(([id, { appProperties }]) => ({ id, appProperties })) });
+  });
+  return drive;
+}
+
+test('a backup saved to Google Drive on one computer is restored from it on another', async ({ context, newTab }) => {
+  const drive = await fakeDrive(context);
+  const page = await newTab();
+  await openBoard(page);
+  await newNote(page);
+  await page.keyboard.type('Kept in Drive');
+  await expect
+    .poll(async () => JSON.stringify(await page.evaluate(() => chrome.storage.local.get(null))))
+    .toContain('Kept in Drive');
+  const panel = await openBackup(page);
+  const banner = panel.locator('c2-banner');
+  const allowed = () => page.evaluate(() => chrome.permissions.contains({ permissions: ['identity'] }));
+
+  // Nothing is asked of Google, nor of Chrome, before the click. Refused, it can be asked again.
+  expect(drive.requests).toBe(0);
+  expect(await allowed()).toBe(false);
+  drive.answer = 'no';
+  const connect = panel.getByRole('button', { name: 'Connect, Google Drive' });
+  await connect.click();
+  await expect(banner).toContainText('Noteme was not given access.');
+  // Google's window left open: the wait can be left.
+  drive.answer = 'none';
+  await connect.click();
+  await expect(panel).toContainText('Waiting for your answer in Google’s window…');
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(connect).toBeEnabled();
+  drive.answer = 'yes';
+  await connect.click();
+  await expect(connect).toHaveCount(0);
+  expect(await allowed()).toBe(true);
+  await expect(panel).toContainText('Not saved from this computer yet');
+  await shot(page, 'drive-connected');
+
+  // The connection drops once on the way.
+  drive.drop = true;
+  await panel.getByRole('button', { name: 'Save to Google Drive' }).click();
+  await expect(banner).toContainText('The backup is in your Google Drive, with 1 note.');
+  await expect(panel).toContainText(/Last saved .*20\d\d/);
+  const [saved] = drive.files.values();
+  expect(saved.appProperties).toMatchObject({ noteme: 'backup', notes: '1' });
+  expect(gunzipSync(saved.content).toString('utf8')).toContain('Kept in Drive');
+  // Again: in the same file.
+  await panel.getByRole('button', { name: 'Save to Google Drive' }).click();
+  await expect(banner).toContainText('in your Google Drive');
+  expect(drive.files.size).toBe(1);
+  drive.full = true;
+  await panel.getByRole('button', { name: 'Save to Google Drive' }).click();
+  await expect(banner).toContainText('There is no room left in your Google Drive.');
+  drive.full = false;
+
+  // Another computer: nothing here, not even who it is.
+  await forgetEverything(page);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  const there = await openBackup(page);
+  await there.getByRole('button', { name: 'Connect, Google Drive' }).click();
+  await there.getByRole('button', { name: 'Restore from Google Drive' }).click();
+  await expect(there).toContainText('The file has 1 note.');
+  await there.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(there.locator('c2-banner')).toContainText('Restored: 1 note.');
+
+  // It keeps a backup of its own, and from then on there are two to choose from.
+  await there.getByRole('button', { name: 'Save to Google Drive' }).click();
+  await expect(there.locator('c2-banner')).toContainText('in your Google Drive');
+  expect(drive.files.size).toBe(2);
+  await there.getByRole('button', { name: 'Restore from Google Drive' }).click();
+  await expect(there.getByRole('group', { name: 'Which backup?' }).locator('.backup__row')).toHaveCount(2);
+  await expect(there.getByText('this computer', { exact: false })).toHaveCount(1);
+  await shot(page, 'drive-choice');
+  await there.getByRole('button', { name: /^Restore, .*this computer$/ }).click();
+  await expect(there).toContainText('Nothing to restore: all of it is already here.');
+  await there.getByRole('button', { name: 'Close' }).click();
+
+  await there.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(there.locator('c2-banner')).toContainText('Your backups are still there.');
+  await expect(there.getByRole('button', { name: 'Connect, Google Drive' })).toBeVisible();
+  expect(await allowed()).toBe(false);
+  expect(drive.files.size).toBe(2);
 });
