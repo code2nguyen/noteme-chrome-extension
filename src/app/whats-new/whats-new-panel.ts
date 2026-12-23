@@ -58,8 +58,10 @@ export class WhatsNewPanel {
 
   /** The feature "Show me" was pressed for, until the panel has closed. */
   private asked: NewsId | null = null;
-  /** The feature whose tour is on, or waits for its view. */
+  /** The feature whose tour is on, waits for its view, or was the last on: its words stay while the tour fades out. */
   private readonly touring = signal<NewsId | null>(null);
+  /** Whether a tour is on. */
+  private on = false;
   /** The control each step points at, found once the view is there; none until then. */
   private readonly targets = signal<readonly string[]>([]);
   readonly steps = computed(() => {
@@ -75,8 +77,13 @@ export class WhatsNewPanel {
 
   constructor() {
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      if (!(event instanceof NavigationEnd)) {
+        return;
+      }
+      // Gone back from under the panel: what is there now has the keyboard.
+      this.whatsNew.closePanel();
       // Gone to another view, or a sheet opened over this one: what the tour points at is out of sight.
-      if (event instanceof NavigationEnd && this.targets().length > 0 && this.router.url !== this.url) {
+      if (this.on && this.router.url !== this.url) {
         this.tour().nativeElement.open = false;
       }
     });
@@ -107,15 +114,14 @@ export class WhatsNewPanel {
 
   onTourEnd(): void {
     this.run++;
-    this.targets.set([]);
-    this.touring.set(null);
+    this.on = false;
   }
 
   /** The header folds to the window's width: the control may be another one now. */
   async onResize(): Promise<void> {
     const id = this.touring();
     const tour = id && TOURS[id];
-    if (!tour || this.targets().length === 0) {
+    if (!tour || !this.on) {
       return;
     }
     const run = this.run;
@@ -129,6 +135,7 @@ export class WhatsNewPanel {
 
   private async start(id: NewsId, tour: NewsTour): Promise<void> {
     const run = ++this.run;
+    this.targets.set([]);
     this.touring.set(id);
     // Settings, from where the panel may have been opened, close: nothing behind a dialog can be shown.
     await (this.onView(tour)
@@ -158,6 +165,7 @@ export class WhatsNewPanel {
     }
     this.url = this.router.url;
     this.targets.set(targets);
+    this.on = true;
     afterNextRender(() => this.tour().nativeElement.start(), { injector: this.injector });
   }
 

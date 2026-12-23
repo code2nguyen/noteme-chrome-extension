@@ -1269,6 +1269,26 @@ test('workspace metadata and note membership sync, and a second open tab sees wo
     .toMatchObject({ name: 'Projects', color: 'green' });
 });
 
+test('a note added from the address bar before the first tab is no older Noteme', async ({ context, newTab }) => {
+  const background = await worker(context);
+  await background.evaluate(() =>
+    (chrome.omnibox.onInputEntered as unknown as { dispatch(text: string, disposition: string): void }).dispatch(
+      '+ Milk',
+      'currentTab',
+    ),
+  );
+  const cards = () =>
+    background.evaluate(async () =>
+      Object.keys(await chrome.storage.local.get(null)).filter((key) => key.startsWith('ART_BOARD_ITEM__')),
+    );
+  await expect.poll(cards).toHaveLength(1);
+  const page = await newTab();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('noteme-news-seen')))
+    .toBe(JSON.stringify(NEWS.map(({ id }) => id)));
+  await expect(page.locator('ntm-news-sign')).toHaveCount(0);
+});
+
 test('a new install is told of nothing new; a Noteme used before What’s new is', async ({ newTab }) => {
   const page = await newTab();
   const sign = page.locator('ntm-home ntm-news-sign').getByRole('button', { name: 'What’s new' });

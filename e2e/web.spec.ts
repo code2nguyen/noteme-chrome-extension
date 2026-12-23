@@ -1478,6 +1478,8 @@ async function fullHeader(page: Page, language: string): Promise<void> {
     localStorage.setItem('noteme-settings', JSON.stringify({ language, features: ['plan'] }));
   }, language);
   await page.goto('/#/main-board');
+  // Reloaded before the router is done with Home, it would be Home again.
+  await expect(page.locator('ntm-board')).toBeVisible();
   await page.reload();
   await expect(card(page)).toBeVisible();
 }
@@ -4897,6 +4899,13 @@ async function updated(page: Page, ...news: NewsId[]): Promise<void> {
   await page.reload();
 }
 
+/** Home has drawn what it leaves for when the browser is idle, as the sign is: one missing is not only late. */
+async function homeSettled(page: Page): Promise<void> {
+  await expect(page.locator('ntm-notes-carousel')).toBeAttached();
+  await page.evaluate(() => new Promise((resolve) => requestIdleCallback(resolve)));
+  await page.waitForLoadState('networkidle');
+}
+
 /** The tour's light is on this control, and its words are in the window. */
 async function expectShown(page: Page, control: string): Promise<void> {
   const middle = async (selector: string) => {
@@ -4924,8 +4933,7 @@ test('a new install has nothing new to be told', async ({ page }) => {
   await newNote(page);
   await page.keyboard.type('Milk');
   await page.goto('/');
-  await expect(page.locator('ntm-home .home__clock')).toBeVisible();
-  await page.waitForTimeout(500);
+  await homeSettled(page);
   await expect(newsSign(page)).toHaveCount(0);
 });
 
@@ -4959,8 +4967,7 @@ test('an update puts a sign on Home, which opens what is new, once for every tab
   await expect(newsSign(page)).toBeFocused();
   await expect(page.locator('ntm-news-sign c2-indicator')).toHaveAttribute('invisible');
   await page.reload();
-  await expect(page.locator('ntm-home .home__clock')).toBeVisible();
-  await page.waitForTimeout(500);
+  await homeSettled(page);
   await expect(newsSign(page)).toHaveCount(0);
 });
 
@@ -5059,6 +5066,44 @@ for (const width of [390, 1280]) {
     await newNote(page);
   });
 }
+
+test('What’s new closes when the view behind it changes: no key pressed in it makes a note there', async ({ page }) => {
+  await openBoard(page);
+  await page.locator('.navbar__settings').click();
+  const settings = page.locator('ntm-settings-panel');
+  await settings.getByRole('button', { name: 'See what’s new' }).click();
+  await expect(newsPanel(page)).toBeVisible();
+  await page.goBack();
+  await expect(settings.getByRole('dialog')).toBeHidden();
+  await expect(newsPanel(page)).toBeHidden();
+  // The board has the keyboard again.
+  await newNote(page);
+  await expect(page.locator('ntm-note-card')).toHaveCount(1);
+});
+
+test('a tour keeps its words until it is out of sight', async ({ page }) => {
+  await updated(page, 'more-menu');
+  await newsSign(page).click();
+  await news(page)
+    .getByRole('button', { name: /^Show me/ })
+    .click();
+  await expectShown(page, '.navbar__settings');
+  // From the end of the tour on, what each frame shows, for longer than it takes to fade.
+  const steps = await page.evaluate(async () => {
+    const tour = document.querySelector('c2-tour')!;
+    const ended = new Promise((resolve) => tour.addEventListener('hide', resolve, { once: true }));
+    (tour as HTMLElement & { open: boolean }).open = false;
+    await ended;
+    const seen: number[] = [];
+    const until = performance.now() + 150;
+    while (performance.now() < until) {
+      await new Promise(requestAnimationFrame);
+      seen.push(tour.querySelectorAll('c2-tour-step').length);
+    }
+    return [...new Set(seen)];
+  });
+  expect(steps).toEqual([1]);
+});
 
 test('a tour ends when its view is left, and speaks Noteme’s language', async ({ page }) => {
   await page.evaluate(() => localStorage.setItem('noteme-settings', JSON.stringify({ language: 'fr' })));

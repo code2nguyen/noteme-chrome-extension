@@ -1,5 +1,5 @@
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
-
+import { ART_BOARD_ITEM_PREFIX, WORKER_SOURCE_ID } from '../services/storage-keys';
 import { NEWS, type NewsEntry, type NewsId, newsToShow, parseSeen, unseenNews } from './news';
 
 /** The features this device has shown, as a JSON list of ids. In localStorage: every tab reads it at once. */
@@ -78,11 +78,23 @@ export class WhatsNew {
   }
 }
 
-/** Whether this device already holds something of Noteme's: a setting, the photo last shown, a note. */
+/**
+ * Whether this device already holds something a tab of Noteme left: a setting, the photo last shown, a note. One added
+ * from the address bar is not: the background worker writes it, maybe before the first tab.
+ */
 async function usedBefore(): Promise<boolean> {
   if (Object.keys(localStorage).some((key) => key.startsWith('noteme'))) {
     return true;
   }
   const local = typeof chrome === 'undefined' ? undefined : chrome.storage?.local;
-  return !!local && (await local.getBytesInUse(null)) > 0;
+  const stored: Record<string, unknown> = local ? await local.get(null) : {};
+  return Object.entries(stored).some(([key, value]) => key.startsWith(ART_BOARD_ITEM_PREFIX) && !isWorkers(value));
+}
+
+function isWorkers(card: unknown): boolean {
+  try {
+    return (JSON.parse(String(card)) as { sourceId?: unknown } | null)?.sourceId === WORKER_SOURCE_ID;
+  } catch {
+    return false;
+  }
 }

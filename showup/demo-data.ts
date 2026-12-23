@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { NEWS } from '../src/app/whats-new/news.ts';
 
 /**
  * Noteme's demo: a board of every kind of note (with tags), a week of plans and the settings to show them. The live
@@ -291,7 +292,7 @@ export function demoSettings(theme: 'light' | 'dark') {
  */
 export async function loadDemoIntoExtension(page: Page, theme: 'light' | 'dark'): Promise<void> {
   await page.evaluate(
-    async ({ records, settings }) => {
+    async ({ records, settings, news }) => {
       await chrome.storage.local.clear();
       await chrome.storage.sync.clear();
       await chrome.storage.local.set(
@@ -299,8 +300,10 @@ export async function loadDemoIntoExtension(page: Page, theme: 'light' | 'dark')
       );
       localStorage.clear();
       localStorage.setItem('noteme-settings', JSON.stringify(settings));
+      // The pictures are of Noteme as it is every day, not after an update.
+      localStorage.setItem('noteme-news-seen', JSON.stringify(news));
     },
-    { records: demoRecords(), settings: demoSettings(theme) },
+    { records: demoRecords(), settings: demoSettings(theme), news: NEWS.map(({ id }) => id) },
   );
   await page.reload();
 }
