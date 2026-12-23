@@ -13,6 +13,7 @@ const REASONS = {
   'Identity API is disabled in incognito windows.': 'unsupported',
   'Authorization page could not be loaded.': 'offline',
   'OAuth2 request failed: Connection failed (-106).': 'offline',
+  'OAuth2 request failed: access_denied': 'refused',
   'Invalid OAuth2 Client ID.': 'other',
 };
 
@@ -44,6 +45,15 @@ describe('access to Google Drive', () => {
     expect(identity.getAuthToken).toHaveBeenLastCalledWith({ interactive: false });
     await auth.token(true);
     expect(identity.getAuthToken).toHaveBeenLastCalledWith({ interactive: true });
+  });
+
+  it('does not wait for ever for a token nobody has to be asked for', async () => {
+    vi.useFakeTimers();
+    chromeWith(() => new Promise(() => undefined));
+    const token = expect(new ChromeDriveAuth().token()).rejects.toMatchObject({ reason: 'offline' });
+    await vi.advanceTimersByTimeAsync(20_000);
+    await token;
+    vi.useRealTimers();
   });
 
   it('is refused when what was asked is left out', async () => {

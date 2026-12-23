@@ -36,16 +36,17 @@ export class DriveError extends Error {
   }
 }
 
+/** What a backup holds, by kind. `others` are the notes of a kind Noteme no longer shows. */
+const KINDS = ['notes', 'papers', 'others', 'pictures', 'plans'] as const;
+export type BackupHoldings = Record<(typeof KINDS)[number], number>;
+
 /** What is said of a backup without reading it. */
 export interface BackupLabel {
   /** Which computer saved it: each one keeps a backup of its own, and never takes the place of another's. */
   device: string;
   /** When (ISO date). */
   created: string;
-  notes: number;
-  papers: number;
-  /** Pictures its notes show that it does not have. */
-  missing: number;
+  holds: BackupHoldings;
   /** The computer's system, to tell two apart: "macOS". */
   system: string;
 }
@@ -153,10 +154,10 @@ export class DriveClient {
   }
 
   private async openUpload(backup: Blob, name: string, label: BackupLabel, id?: string): Promise<string> {
-    const { device, created, system, notes, papers, missing } = label;
+    const { device, created, system, holds } = label;
     const appProperties = {
       ...{ noteme: 'backup', device, created, system },
-      ...{ notes: String(notes), papers: String(papers), missing: String(missing) },
+      ...Object.fromEntries(KINDS.map((kind) => [kind, String(holds[kind])])),
     };
     const response = await this.request(
       `${UPLOADS}${id ? `/${encodeURIComponent(id)}` : ''}?uploadType=resumable&fields=id`,
@@ -234,14 +235,14 @@ async function failureOf(response: Response | undefined): Promise<DriveError> {
   return new DriveError(status === 401 || /insufficient/i.test(said) ? 'refused' : 'other', detail);
 }
 
-/** Half the notes gone, or pictures that were there: more than a tidy-up. */
+/** More than half of any kind is gone: papers lost are lost, however many notes there are. */
 function holdsFarLess(backup: BackupLabel, last: BackupLabel): boolean {
-  return backup.notes + backup.papers < (last.notes + last.papers) / 2 || backup.missing > last.missing;
+  return KINDS.some((kind) => backup.holds[kind] < last.holds[kind] / 2);
 }
 
 function parseBackup(file: unknown): DriveBackup | undefined {
   const { id, appProperties } = (file ?? {}) as { id?: unknown; appProperties?: Record<string, unknown> };
-  const { device, created, system, notes, papers, missing } = appProperties ?? {};
+  const { device, created, system } = appProperties ?? {};
   if (typeof id !== 'string' || typeof created !== 'string' || Number.isNaN(Date.parse(created))) {
     return undefined;
   }
@@ -250,8 +251,6 @@ function parseBackup(file: unknown): DriveBackup | undefined {
     created,
     device: String(device ?? ''),
     system: String(system ?? ''),
-    notes: Number(notes) || 0,
-    papers: Number(papers) || 0,
-    missing: Number(missing) || 0,
+    holds: Object.fromEntries(KINDS.map((kind) => [kind, Number(appProperties?.[kind]) || 0])) as BackupHoldings,
   };
 }

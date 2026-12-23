@@ -40,7 +40,7 @@ export class DriveService {
 
   /**
    * Must run inside a click. `onAsk` is called when Google has to ask the user, in a window of its own: from then on
-   * this only ends once they answer there, or never.
+   * this only ends once they answer there, or never. It throws when they are not to be asked any more.
    */
   async connect(onAsk: () => void): Promise<void> {
     const run = this.run;
@@ -54,16 +54,18 @@ export class DriveService {
       onAsk();
       await this.auth.token(true);
     }
-    if (run === this.run) {
+    if (run === this.run && !this.stored().connected) {
       this.change({ connected: true });
+      // This account may have a backup of this computer already.
+      await this.backups();
     }
   }
 
   async disconnect(): Promise<void> {
     this.run++;
+    await this.auth.disconnect();
     // Another account may be connected next, with nothing saved in it.
     this.change({ connected: false, saved: undefined });
-    await this.auth.disconnect();
   }
 
   save(make: () => Promise<MadeBackup>): Promise<MadeBackup & { keptBefore: boolean }> {
@@ -75,10 +77,14 @@ export class DriveService {
       const { keptBefore } = await this.client.save(made.file, `Noteme${system ? ` (${system})` : ''}.jsonl.gz`, {
         device: this.stored().device,
         created,
-        notes,
-        papers,
-        missing: made.missingImages,
         system,
+        holds: {
+          notes,
+          papers,
+          others: made.notes.length - notes - papers,
+          pictures: made.images,
+          plans: made.plans,
+        },
       });
       this.change({ saved: created });
       return { ...made, keptBefore };

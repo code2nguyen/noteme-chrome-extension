@@ -113,23 +113,27 @@ export class BackupPanel {
   readonly choices = computed(() => {
     const step = this.step();
     const here = this.drive.state().device;
-    return (step.is === 'choosing' ? step.backups : []).map(({ id, created, notes, papers, system, device }) => ({
+    return (step.is === 'choosing' ? step.backups : []).map(({ id, created, holds, system, device }) => ({
       id,
       title: this.when(created),
       about: [
-        this.list({ notes, papers }) || this.words('backup.notes', 0),
+        this.list({ notes: holds.notes, papers: holds.papers, pictures: holds.pictures, plans: holds.plans }) ||
+          this.words('backup.notes', 0),
         ...(system ? [system] : []),
         ...(device === here ? [this.words('drive.here')] : []),
       ].join(' · '),
     }));
   });
 
+  /** The step that waits for access to Google Drive: closing Settings leaves it. */
+  private waiting: Step | null = null;
+
   constructor() {
     effect(() => {
       if (this.open()) {
         untracked(() => this.drive.refresh());
       } else {
-        untracked(() => (!this.busy() || this.step().is === 'asked') && this.step.set({ is: 'idle' }));
+        untracked(() => (!this.busy() || this.step() === this.waiting) && this.step.set({ is: 'idle' }));
       }
     });
   }
@@ -166,13 +170,19 @@ export class BackupPanel {
    * wait can be left (`cancel`), and an answer that comes after changes nothing on screen.
    */
   private async isConnected(next: 'connecting' | 'saving to Drive' | 'looking in Drive'): Promise<boolean> {
-    let waiting: Step = { is: next };
-    this.step.set(waiting);
+    const wait = (step: Step) => this.step.set((this.waiting = step));
+    const isWaiting = () => this.step() === this.waiting;
+    wait({ is: next });
     try {
-      await this.drive.connect(() => this.step.set((waiting = { is: 'asked' })));
-      return this.step() === waiting;
+      await this.drive.connect(() => {
+        if (!isWaiting()) {
+          throw new DriveError('refused', 'left');
+        }
+        wait({ is: 'asked' });
+      });
+      return isWaiting();
     } catch (error) {
-      if (this.step() === waiting) {
+      if (isWaiting()) {
         this.sayDrive(error);
         this.focusAnswer();
       }

@@ -194,11 +194,12 @@ Chrome, `drive-auth.ts` has the token from Chrome, `drive.service.ts` ties them 
   keeps the account and its tokens; Noteme stores none. `identity` is an optional permission, without a warning, asked
   for by the click on Connect. Nothing is sent to Google before that, nor without a click after it.
 - **What is saved.** The backup file, readable by whoever can open the user's Drive. Its private properties
-  (`appProperties`) say which computer saved it, when, on which system and with how many notes.
+  (`appProperties`) say which computer saved it, when, on which system and how much
+  of each kind it holds.
 - **One file for each computer.** Saving again takes the place of the backup of that computer alone, so a new, empty
-  Noteme never takes the place of a full one. Nor does one that lost something: with less than half the notes of the last
-  one, or pictures that could not be read, a backup is saved next to it. Google Drive keeps earlier versions of a file
-  for a time.
+  Noteme never takes the place of a full one. Nor does one that lost something: with less than half of what
+  the last one held of any kind (notes, papers, pictures, plans), a backup is saved next to it. Google Drive keeps
+  earlier versions of a file for a time.
 - **Finding it.** By a property, not by its name or folder: the user can rename it and move it. One in the bin is left.
 - **What fails.** Google asks the user only when they click, and that wait can be left. A connection lost while sending
   goes on from where it was. A refused token is asked for again once. What

@@ -21,6 +21,9 @@ import {
 } from './helpers';
 import { NEWS } from '../src/app/whats-new/news';
 
+/** In an error a test makes on purpose, which Noteme rightly logs. */
+const MEANT_TO_FAIL = 'meant to fail';
+
 // The unpacked Manifest V3 build in Chromium, with the real chrome.storage.local and chrome.storage.sync.
 const test = base.extend<{ context: BrowserContext; newTab: () => Promise<Page> }>({
   context: async ({}, use) => {
@@ -45,7 +48,8 @@ const test = base.extend<{ context: BrowserContext; newTab: () => Promise<Page> 
       page.on('console', (message) => {
         // The browser says every request to Google that fails, and some are meant to.
         const isGoogle = message.location().url.startsWith('https://www.googleapis.com/');
-        if (message.type() === 'error' && !isGoogle) errors.push(message.text());
+        if (message.type() === 'error' && !isGoogle && !message.text().includes(MEANT_TO_FAIL))
+          errors.push(message.text());
       });
       // The extension overrides the new tab page.
       await page.goto('chrome://newtab');
@@ -1447,21 +1451,29 @@ async function fakeDrive(context: BrowserContext) {
     /** What the user answers in Google's window, and whether they gave access already: then it does not ask. */
     answer: 'yes' as 'yes' | 'no' | 'none',
     granted: false,
+    /** Chrome takes its time to say whether they did. */
+    slow: false,
+    /** How many times Google's window opened, and what answers the one left open, or the slow one. */
+    asked: 0,
+    reply: (_answer: 'yes' | 'no') => undefined as void,
     full: false,
     drop: false,
     requests: 0,
   };
   let pending: { id: string; change: object } | undefined;
   await context.exposeFunction('askGoogle', (interactive: boolean) => {
-    if (interactive && drive.answer === 'yes') drive.granted = true;
-    return drive.granted ? 'yes' : interactive ? drive.answer : 'no';
+    const later = () => new Promise<'yes' | 'no'>((resolve) => (drive.reply = resolve));
+    if (!interactive) return drive.slow ? later() : drive.granted ? 'yes' : 'no';
+    drive.asked++;
+    if (drive.answer === 'none') return later();
+    drive.granted = drive.answer === 'yes';
+    return drive.answer;
   });
   await context.addInitScript(() => {
     if (typeof chrome === 'undefined' || !chrome.permissions) return;
     const getAuthToken = async ({ interactive }: { interactive: boolean }) => {
       const { askGoogle } = globalThis as unknown as { askGoogle: (interactive: boolean) => Promise<string> };
       const answer = await askGoogle(interactive);
-      if (answer === 'none') return new Promise<never>(() => undefined);
       if (answer !== 'yes') throw new Error('The user did not approve access.');
       return { token: 'token', grantedScopes: ['https://www.googleapis.com/auth/drive.file'] };
     };
@@ -1603,6 +1615,17 @@ test('a backup saved to Google Drive on one computer is restored from it on anot
 
   await there.getByRole('button', { name: 'Disconnect' }).click();
   await expect(there.locator('c2-banner')).toContainText('Your backups are still there.');
+  // Connected again, it knows this computer's backup.
+  await there.getByRole('button', { name: 'Connect, Google Drive' }).click();
+  await expect(there).toContainText(/Last saved .*20\d\d/);
+  // Deleted in Drive, it is no longer said to be there.
+  const files = [...drive.files];
+  drive.files.clear();
+  await there.getByRole('button', { name: 'Restore from Google Drive' }).click();
+  await expect(there.locator('c2-banner')).toContainText('There is no Noteme backup in your Google Drive yet.');
+  await expect(there).toContainText('Not saved from this computer yet');
+  files.forEach(([id, file]) => drive.files.set(id, file));
+  await there.getByRole('button', { name: 'Disconnect' }).click();
   await expect(there.getByRole('button', { name: 'Connect, Google Drive' })).toBeVisible();
   expect(await allowed()).toBe(false);
   expect(drive.files.size).toBe(3);
@@ -1617,7 +1640,8 @@ test('access to Google Drive taken back while it is used is said, and never leav
   const panel = await openBackup(page);
   await panel.getByRole('button', { name: 'Connect, Google Drive' }).click();
   const save = panel.getByRole('button', { name: 'Save to Google Drive' });
-  await expect(save).toBeVisible();
+  // Connecting ends with a look at the backups there are.
+  await expect(save).toBeEnabled();
   // Taken back in the Google account, between the click and the first request; Google's window would not be answered.
   await context.route('https://www.googleapis.com/drive/v3/files?**', async (route) => {
     drive.granted = false;
@@ -1632,5 +1656,36 @@ test('access to Google Drive taken back while it is used is said, and never leav
   await expect(panel).toContainText('Waiting for your answer in Google’s window…');
   await panel.getByRole('button', { name: 'Cancel' }).click();
   await expect(save).toBeEnabled();
+  // Chrome does not let go of it: still connected, and it is said.
+  await page.evaluate((MEANT_TO_FAIL) => {
+    const { permissions } = chrome;
+    const remove = permissions.remove;
+    permissions.remove = (async () => {
+      permissions.remove = remove;
+      throw new Error(MEANT_TO_FAIL);
+    }) as typeof permissions.remove;
+  }, MEANT_TO_FAIL);
+  await panel.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(panel.locator('c2-banner')).toContainText('That did not work with Google Drive');
+  await expect(save).toBeEnabled();
+  // Disconnected meanwhile, a late yes connects nothing.
+  await panel.getByRole('button', { name: 'Disconnect' }).click();
+  const connect = panel.getByRole('button', { name: 'Connect, Google Drive' });
+  await expect(connect).toBeEnabled();
+  drive.reply('yes');
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+  await expect(connect).toBeEnabled();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('noteme-drive')!).connected)).toBe(false);
+
+  // Settings closed before Google has to ask: its window does not open over the notes.
+  drive.slow = true;
+  const { asked } = drive;
+  await connect.click();
+  await expect(connect).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/settings=1/);
+  drive.reply('no');
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+  expect(drive.asked).toBe(asked);
   expect(drive.files.size).toBe(0);
 });

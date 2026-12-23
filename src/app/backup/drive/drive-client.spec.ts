@@ -2,15 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BackupLabel, DriveClient } from './drive-client';
 
-const label: BackupLabel = {
-  device: 'here',
-  created: '2026-12-23T10:00:00.000Z',
-  notes: 9,
-  papers: 3,
-  missing: 0,
-  system: 'macOS',
+const holds = { notes: 40, papers: 30, others: 2, pictures: 10, plans: 4 };
+const label: BackupLabel = { device: 'here', created: '2026-12-23T10:00:00.000Z', system: 'macOS', holds };
+const properties = {
+  ...{ noteme: 'backup', device: 'here', created: label.created, system: 'macOS' },
+  ...{ notes: '40', papers: '30', others: '2', pictures: '10', plans: '4' },
 };
-const properties = { noteme: 'backup', ...label, notes: '9', papers: '3', missing: '0' };
 const file = (id: string, change: object = {}) => ({ id, appProperties: { ...properties, ...change } });
 const SESSION = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=1';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -132,18 +129,24 @@ describe('saving a backup', () => {
   });
 
   it.each([
-    ['nothing in it', { notes: 0, papers: 0 }],
-    ['far fewer notes', { notes: 3, papers: 2 }],
-    ['pictures it could not read', { missing: 1 }],
+    ['nothing in it', { notes: 0, papers: 0, others: 0, pictures: 0, plans: 0 }],
+    ['no paper left', { papers: 0 }],
+    ['pictures it could not read', { pictures: 0 }],
+    ['far fewer plans', { notes: 80, plans: 1 }],
+    ['no note of 2.x left', { others: 0 }],
   ])('leaves the one before when the new one has %s', async (_, change) => {
     const { client, asked } = drive(json({ files: [file('mine')] }), session(), json({}));
-    expect(await client.save(backup, 'Noteme.gz', { ...label, ...change })).toEqual({ keptBefore: true });
+    expect(await client.save(backup, 'Noteme.gz', { ...label, holds: { ...holds, ...change } })).toEqual({
+      keptBefore: true,
+    });
     expect(asked[1].method).toBe('POST');
   });
 
   it('takes the place of the last one when a few notes were deleted', async () => {
     const { client, asked } = drive(json({ files: [file('mine')] }), session(), json({}));
-    expect(await client.save(backup, 'Noteme.gz', { ...label, notes: 5 })).toEqual({ keptBefore: false });
+    expect(await client.save(backup, 'Noteme.gz', { ...label, holds: { ...holds, notes: 30, plans: 2 } })).toEqual({
+      keptBefore: false,
+    });
     expect(asked[1].method).toBe('PATCH');
   });
 
