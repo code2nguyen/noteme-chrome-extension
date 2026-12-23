@@ -1397,16 +1397,18 @@ test.describe('on a page Noteme may read', () => {
     await openBoard(page);
     const { web, tab } = await openWebPage(context, '<p id="a">Mix</p><p id="b">Rest</p>');
     const selectionText = await select(web, '#a', '#b');
+    // Said from within, before it stops answering: a click that comes sooner would be answered.
+    const isBusy = web.waitForEvent('console', (message) => message.text() === 'busy');
     const busy = web.evaluate(() => {
-      setTimeout(() => {
-        const end = Date.now() + 12_000;
-        while (Date.now() < end);
-      });
+      console.log('busy');
+      const end = Date.now() + 12_000;
+      while (Date.now() < end);
     });
-    await busy;
+    await isBusy;
     await chooseSave(context, tab, { selectionText });
     await expect(card(page)).toBeAttached({ timeout: 6_000 });
     await expect.poll(() => paperText(card(page))).toBe(`Mix  Rest\n\n${BREAD}`);
+    await busy;
   });
 });
 
