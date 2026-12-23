@@ -28,7 +28,6 @@ import '@c2n/components/sheet';
 import '@c2n/components/spinner';
 import '@c2n/components/split-panel';
 import '@c2n/components/status-panel';
-import '@c2n/components/toast';
 
 import '@c2n/phosphor-icons/icons/notepad.js';
 import '@c2n/phosphor-icons/icons/scroll.js';

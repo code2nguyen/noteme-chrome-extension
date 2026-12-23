@@ -1,5 +1,5 @@
 import { createAction, props } from '@ngrx/store';
-import { ArtBoardItem } from '../models';
+import { ArtBoardItem, ItemData } from '../models';
 import { DataType } from '../models/data-type';
 import { ArtBoardItemPosition } from '../models/art-board-item-position';
 
@@ -31,6 +31,12 @@ export const changeArtBoardItemType = createAction(
 export const deleteArtBoardItem = createAction(
   '[Art Board Item] delete Art Board Item',
   props<{ boardId?: string; artBoardItemId: string }>(),
+);
+
+/** Write a deleted note again, as it was: the ids are new ones (DataService.undeleteNote). */
+export const undeleteArtBoardItem = createAction(
+  '[Art Board Item] undelete Art Board Item',
+  props<{ artBoardItem: ArtBoardItem; itemData: ItemData }>(),
 );
 
 export const hideArtBoardItem = createAction(

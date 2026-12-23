@@ -29,18 +29,20 @@ import { ExtensionId } from '../extension-id';
 import { latestNotePaper, noteDefaultProperties, notePaperFor } from '../note-config';
 import { DataService } from '../services/data.service';
 import { DeviceSyncService } from '../services/device-sync.service';
+import { NoteDeletion } from '../services/note-deletion';
 import { FULL_SCREEN, SearchSuggestion, searchShortcut, searchSuggestions } from '../services/search-results';
 import { itemTags } from '../services/search-index';
-import { getCurrentDate, uuid } from '../services/utils';
+import { getCurrentDate, isNotNullOrUndefined, uuid } from '../services/utils';
 import { parseSheet, sheetLines } from '../sheet/sheet-doc';
 import { ArtBoardItemApiActions, ItemDataActions } from '../store/actions';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
 import { selectIsAllLoadedItemDatas, selectItemDataEntities, selectItemDatasLoadFailed } from '../store/reducers';
 import { I18n } from '../i18n/i18n.service';
 import { ImageStore } from '../services/image-store';
-import { Toasts } from '../services/toasts';
+import { ToastKind, Toasts } from '../services/toasts';
 import { ImageCleanup } from '../services/image-cleanup';
 import type { MessageKey } from '../i18n/messages';
+import { Bell } from '../notifications/bell';
 import { hasFeature } from '../settings/settings';
 import { SettingsPanel } from '../settings/settings-panel';
 import { SettingsService } from '../settings/settings.service';
@@ -130,6 +132,7 @@ const NO_TAGS: string[] = [];
     SheetCard,
     TableCard,
     TodayAgenda,
+    Bell,
     SettingsPanel,
     WorkspaceEditor,
     WorkspaceMove,
@@ -158,6 +161,7 @@ export class Board {
   readonly planOn = computed(() => hasFeature(this.settings(), 'plan'));
   private readonly store = inject(Store);
   private readonly dataService = inject(DataService);
+  private readonly deletion = inject(NoteDeletion);
   readonly workspaces = inject(WorkspaceService);
   private readonly workspaceList$ = toObservable(this.workspaces.workspaces);
   readonly defaultWorkspaceId = DEFAULT_WORKSPACE_ID;
@@ -535,6 +539,7 @@ export class Board {
     this.deviceSync.sync();
     this.handleHomeActions();
     this.workspaces.selectedElsewhere.pipe(takeUntilDestroyed()).subscribe((id) => this.followWorkspace(id));
+    this.deletion.undone.pipe(takeUntilDestroyed()).subscribe((item) => this.showUndone(item));
     const barWatch = new ResizeObserver(() => this.barHeight.set(this.bar().nativeElement.offsetHeight));
     inject(DestroyRef).onDestroy(() => {
       this.boardLoadedSubscription.unsubscribe();
@@ -634,10 +639,10 @@ export class Board {
         try {
           await this.workspaces.remove(workspace.id);
           this.selectWorkspace(DEFAULT_WORKSPACE_ID);
-          this.workspaceToast('board.workspace.deleted');
+          this.workspaceToast('board.workspace.deleted', 'deleted');
         } catch (error) {
           console.error(error);
-          this.workspaceToast('board.workspace.deleteFailed', true);
+          this.workspaceToast('board.workspace.deleteFailed', 'failed');
         }
       }
       this.deletingWorkspace.set(null);
@@ -659,13 +664,9 @@ export class Board {
       | 'board.workspace.updated'
       | 'board.workspace.deleted'
       | 'board.workspace.deleteFailed',
-    failed = false,
+    kind: ToastKind = 'done',
   ): void {
-    this.toasts.show({
-      message: this.t(key),
-      duration: 4000,
-      ...(failed ? { variant: 'error' as const } : { noIcon: true }),
-    });
+    this.toasts.show({ kind, message: this.t(key) });
   }
 
   private selectWorkspace(id: string): void {
@@ -963,8 +964,17 @@ export class Board {
     this.highlight(item.id);
   }
 
+  /** Deleted from its card or the Older notes; the bell can bring it back. */
   removeNote(item: ArtBoardItem): void {
-    this.dataService.removeArtBoardItem(item);
+    void this.deletion.delete(item);
+  }
+
+  /** A deleted note is back where it was: lit up, and on the board whatever its age, as it may be an older one. */
+  private showUndone(item: ArtBoardItem): void {
+    if (item.boardId) {
+      this.reveal(item.id);
+      this.highlight(item.id);
+    }
   }
 
   archive(item: ArtBoardItem): void {
@@ -985,27 +995,23 @@ export class Board {
     for (const item of items) {
       this.restore(item);
     }
-    const title = items.length === 1 ? summarize(items[0], this.itemData(), this.t).label : '';
-    this.toasts.show({
-      message: this.t('board.toast.back', items.length, title),
-      duration: 4000,
-      noIcon: true,
-    });
+    const title = items.length === 1 ? this.toasts.title(summarize(items[0], this.itemData(), this.t).label) : '';
+    this.toasts.show({ kind: 'done', message: this.t('board.toast.back', items.length, title) });
   }
 
   /** A sheet copied as a table: where it goes, or that the clipboard refused it. */
   onSheetCopied(copied: boolean): void {
     this.toasts.show({
+      kind: copied ? 'done' : 'failed',
+      id: 'sheet-copied',
       message: this.t(copied ? 'board.sheet.copied' : 'board.sheet.copyFailed'),
-      duration: 3000,
-      noIcon: true,
     });
   }
 
-  /** Notes deleted forever from the Archive view, once confirmed there. */
+  /** Notes deleted forever from the Archive view, once confirmed there: no Undo. */
   removeMany(items: ArtBoardItem[]): void {
     for (const item of items) {
-      this.removeNote(item);
+      this.dataService.removeArtBoardItem(item);
     }
   }
 
@@ -1053,24 +1059,22 @@ export class Board {
     this.olderOpenId.set(null);
     this.olderRendered.set(new Set());
     this.highlight(item.id);
-    this.toasts.show(
-      {
-        message: this.t('board.toast.pinned', summarize(item, this.itemData(), this.t).label),
-        actionLabel: this.t('common.undo'),
-        actionPlacement: 'end',
-        duration: 6000,
-        noIcon: true,
-      },
-      () => {
-        const current = this.boardItems().find((candidate) => candidate.id === item.id) ?? item;
-        this.dataService.updateArtBoardItem({
-          ...current,
-          starred: false,
-          starredDate: undefined,
-          gridPosition: { ...current.gridPosition, order: previous.order },
-        });
-      },
-    );
+    const title = this.toasts.title(summarize(item, this.itemData(), this.t).label);
+    this.toasts.show({ kind: 'pinned', id: item.id, message: this.t('board.toast.pinned', title) }, () => {
+      // As it is by then: it may have been written in or moved, and this board left for another one.
+      this.dataService
+        .getArtBoardItemById(item.id)
+        .pipe(take(1), filter(isNotNullOrUndefined))
+        .subscribe((current) =>
+          this.dataService.updateArtBoardItem({
+            ...current,
+            starred: false,
+            starredDate: undefined,
+            gridPosition: { ...current.gridPosition, order: previous.order },
+          }),
+        );
+      return { kind: 'done', message: this.t('board.toast.unpinned', title) };
+    });
   }
 
   /** Unpin a note. It stays on the board until the next visit, if it is not among the recent ones: not gone from under the pointer. */

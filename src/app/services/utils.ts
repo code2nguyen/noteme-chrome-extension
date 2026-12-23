@@ -156,3 +156,16 @@ export function plainLine(line: string): string {
     .replace(/^(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/, '')
     .trim();
 }
+
+/** A line cut to `length` characters, the "…" included: after a whole word, unless the last one is a long one. */
+export function cutShort(line: string, length: number): string {
+  // By character rather than UTF-16 unit, so an emoji is never halved.
+  const characters = [...line];
+  if (characters.length <= length) {
+    return line;
+  }
+  const start = characters.slice(0, length).join('');
+  const wordsEnd = start.search(/[\s,;:.]+\S*$/);
+  // A link, or a language written without spaces, is cut where it falls.
+  return (wordsEnd > length / 2 ? start.slice(0, wordsEnd) : characters.slice(0, length - 1).join('')) + '…';
+}

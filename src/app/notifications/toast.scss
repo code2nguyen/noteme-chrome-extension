@@ -1,0 +1,42 @@
+// Under the bell (bell.scss), their right edges in line, wherever the bar puts it. A view without a bell has its
+// messages in the same corner, under its own bar.
+.toast {
+  position: fixed;
+  top: max(12px, anchor(--ntm-bell bottom, 64px) + 8px);
+  right: anchor(--ntm-bell right, 16px);
+  left: 12px;
+  width: fit-content;
+  margin-left: auto;
+  transform-origin: top right;
+  pointer-events: none;
+
+  // A small window: the whole of its width, for a message to hold on two lines.
+  @media (max-width: 640px) {
+    right: 12px;
+  }
+}
+
+.toast__card {
+  animation: toast-in 200ms cubic-bezier(0.2, 0, 0, 1);
+  --c2-toast__container--padding: 9px 18px 9px 14px;
+  --c2-toast__container--gap: 10px;
+  --c2-toast__container--color: var(--ntm-toast-ink);
+  --c2-toast__container--border: 1px solid transparent;
+  --c2-toast__container--border-radius: 14px;
+  --c2-toast__container--box-shadow: var(--ntm-shadow);
+  --c2-toast__icon--color: var(--ntm-toast-ink);
+}
+
+// A message that takes the place of another comes in as the first one did.
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast__card {
+    animation: none;
+  }
+}

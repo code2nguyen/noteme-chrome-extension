@@ -8,18 +8,20 @@ import { take, toArray } from 'rxjs/operators';
 import { describe, expect, it } from 'vitest';
 import type { Action } from '@ngrx/store';
 
-import { ArtBoardItemActions, ArtBoardItemApiActions } from '../actions';
+import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataApiActions } from '../actions';
 import { INSTANCE_ID } from '../../services/instance-id';
 import { SearchService } from '../../services/search.service';
 import {
   artBoardArtBoardItemIdsKey,
   artBoardItemIdsKey,
   artBoardItemKey,
+  itemDataKey,
   STORAGE_API,
   StorageApi,
 } from '../../services/storage.api';
 import { ExtensionId } from '../../extension-id';
-import { ArtBoardItem, DEFAULT_BOARD_ID } from '../models';
+import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../models';
+import { DataType } from '../models/data-type';
 import { ArtBoardItemEffects } from './art-board-item.effects';
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve));
@@ -48,9 +50,11 @@ function setUp(records: Record<string, unknown>) {
     await tick();
     return Array.isArray(key) ? key.map((k) => structuredClone(records[k])) : structuredClone(records[key]);
   };
+  const writes: string[] = [];
   const storage = {
     get: (key: string | string[]) => from(read(key)),
-    set: (key: string, value: unknown) => from(tick().then(() => void (records[key] = structuredClone(value)))),
+    set: (key: string, value: unknown) =>
+      from(tick().then(() => (writes.push(key), void (records[key] = structuredClone(value))))),
     remove: (key: string) => from(tick().then(() => void delete records[key])),
   } as unknown as StorageApi;
   const injector = Injector.create({
@@ -63,7 +67,7 @@ function setUp(records: Record<string, unknown>) {
     ],
   });
   const effects = runInInjectionContext(injector, () => new ArtBoardItemEffects());
-  return { actions, effects, records };
+  return { actions, effects, records, writes };
 }
 
 /** Back on the board: when it came back is recorded, and when it was archived is forgotten. */
@@ -176,5 +180,49 @@ describe('ArtBoardItemEffects', () => {
     );
 
     expect(records[artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID)]).toEqual(['kept', 'back']);
+  });
+
+  describe('a deleted note brought back', () => {
+    const itemData: ItemData = {
+      id: 'again',
+      data: 'Bread, milk',
+      dataType: DataType.MARKDOWN,
+      empty: false,
+      createdDate: '2025-12-01T00:00:00.000Z',
+      modifiedDate: '2025-12-02T00:00:00.000Z',
+    };
+
+    it('is written as it was, its words before its card, and listed on its board', async () => {
+      const { actions, effects, records, writes } = setUp({
+        [artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID)]: ['kept'],
+        [artBoardItemIdsKey()]: ['kept', 'archived'],
+      });
+      const artBoardItem = { ...note('again', 7, DEFAULT_BOARD_ID), starred: true, workspaceId: 'work' };
+      const back = firstValueFrom(effects.undeleteArtBoardItem$.pipe(take(2), toArray()));
+      actions.next(ArtBoardItemActions.undeleteArtBoardItem({ artBoardItem, itemData }));
+
+      expect(await back).toEqual([
+        ItemDataApiActions.createItemDataSuccess({ itemData }),
+        ArtBoardItemApiActions.createArtBoardItemSuccess({ artBoardItem }),
+      ]);
+      // Its place, its pin, its workspace and its dates.
+      expect(records[artBoardItemKey('again')]).toMatchObject(artBoardItem);
+      expect(records[itemDataKey('again')]).toEqual(itemData);
+      expect(records[artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID)]).toEqual(['kept', 'again']);
+      expect(records[artBoardItemIdsKey()]).toEqual(['kept', 'archived', 'again']);
+      expect(writes.indexOf(itemDataKey('again'))).toBeLessThan(writes.indexOf(artBoardItemKey('again')));
+    });
+
+    it('goes back to the Archive when that is where it was', async () => {
+      const { actions, effects, records } = setUp({
+        [artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID)]: ['kept'],
+        [artBoardItemIdsKey()]: ['kept'],
+      });
+      const back = firstValueFrom(effects.undeleteArtBoardItem$.pipe(take(2), toArray()));
+      actions.next(ArtBoardItemActions.undeleteArtBoardItem({ artBoardItem: note('again', 7), itemData }));
+      await back;
+      expect(records[artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID)]).toEqual(['kept']);
+      expect(records[artBoardItemIdsKey()]).toEqual(['kept', 'again']);
+    });
   });
 });

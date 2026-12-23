@@ -1,9 +1,10 @@
 import { inject, Injectable } from '@angular/core';
 import { Actions, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
-import { Observable } from 'rxjs';
-import { filter, take } from 'rxjs/operators';
-import { ArtBoardItemActions, ItemDataActions, ItemDataApiActions } from '../store/actions';
+import { firstValueFrom, Observable } from 'rxjs';
+import { filter, map, take } from 'rxjs/operators';
+import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataActions, ItemDataApiActions } from '../store/actions';
+import { holdsUpdate, mergeItemDataUpdates } from '../store/item-data-updates';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
 import { ArtBoardItemPosition } from '../store/models/art-board-item-position';
 import { GridPosition } from '../store/models/grid-position';
@@ -17,7 +18,13 @@ import {
   selectItemDataById,
 } from '../store/reducers';
 import { INSTANCE_ID } from './instance-id';
-import { isNotNullOrUndefined } from './utils';
+import { createEmptyItemData, getCurrentDate, isNotNullOrUndefined, uuid } from './utils';
+
+/** A note just deleted, as it was: what `undeleteNote` writes again. */
+export interface DeletedNote {
+  artBoardItem: ArtBoardItem;
+  itemData: ItemData;
+}
 
 @Injectable({ providedIn: 'root' })
 export class DataService {
@@ -25,15 +32,19 @@ export class DataService {
   private readonly actions = inject(Actions);
   private readonly instanceId = inject(INSTANCE_ID);
   /**
-   * Notes with an edit not saved yet: edits reach the store after a pause (item-data.effects.ts), and until then a new
-   * note still reads as empty there. Once one is saved, the store has the note as written.
+   * The edits not saved yet, by note: they reach the store after a pause (item-data.effects.ts), and until then a new
+   * note still reads as empty there. Once they are saved, the store has the note as written.
    */
-  private readonly unsaved = new Set<string>();
+  private readonly unsaved = new Map<string, Partial<ItemData>>();
 
   constructor() {
-    this.actions
-      .pipe(ofType(ItemDataApiActions.updateItemDataSuccess))
-      .subscribe(({ itemData }) => this.unsaved.delete(itemData.id));
+    this.actions.pipe(ofType(ItemDataApiActions.updateItemDataSuccess)).subscribe(({ itemData }) => {
+      // An edit made while the one before it was being written still waits for its own save.
+      const edit = this.unsaved.get(itemData.id);
+      if (edit && holdsUpdate(itemData, edit)) {
+        this.unsaved.delete(itemData.id);
+      }
+    });
   }
 
   /** A write of this tab's edits to a note went through: a failed write never says so, nor an edit of another tab. */
@@ -51,7 +62,7 @@ export class DataService {
 
   updateDataItem(itemData: Partial<ItemData>): void {
     if (itemData.id) {
-      this.unsaved.add(itemData.id);
+      this.unsaved.set(itemData.id, mergeItemDataUpdates([this.unsaved.get(itemData.id) ?? {}, itemData]));
     }
     this.store.dispatch(ItemDataActions.updateItemData({ itemData }));
   }
@@ -129,6 +140,36 @@ export class DataService {
   }
 
   /**
+   * Delete a note, at once as `removeArtBoardItem` does, and once it is gone hand it back as it was, for
+   * `undeleteNote`: with the words typed just before, which a deletion drops before they are saved. Null when there is
+   * nothing to bring back: nothing was written in the note, or it could not be deleted.
+   */
+  deleteNote(artBoardItem: ArtBoardItem): Promise<DeletedNote | null> {
+    const itemData = this.asWritten(artBoardItem.id);
+    const gone = firstValueFrom(
+      this.actions.pipe(
+        ofType(ArtBoardItemApiActions.deleteArtBoardItemSuccess, ArtBoardItemApiActions.deleteArtBoardItemFailure),
+        filter(({ artBoardItemId }) => artBoardItemId === artBoardItem.id),
+        map(({ type }) => type === ArtBoardItemApiActions.deleteArtBoardItemSuccess.type),
+      ),
+    );
+    this.removeArtBoardItem(artBoardItem);
+    return gone.then((done) => (done && !itemData.empty ? { artBoardItem, itemData } : null));
+  }
+
+  /**
+   * Write a deleted note again, as it was and where it was, under a new id, which it is returned with. A deleted id is
+   * never used again: every open tab drops the saves to it (item-data.effects.ts), and its removal may still be on its
+   * way to chrome.storage.sync, whose echo would take the note off the board a second time.
+   */
+  undeleteNote(note: DeletedNote): ArtBoardItem {
+    const id = uuid();
+    const artBoardItem = { ...note.artBoardItem, id };
+    this.store.dispatch(ArtBoardItemActions.undeleteArtBoardItem({ artBoardItem, itemData: { ...note.itemData, id } }));
+    return artBoardItem;
+  }
+
+  /**
    * Archive a note, or remove it when its stored data is empty. `keep` archives it without that check: a page or flow
    * view decides from what it shows, which the store may not have yet (its save is debounced).
    */
@@ -165,6 +206,25 @@ export class DataService {
 
   searchArtBoardItem(query: string): void {
     this.store.dispatch(ArtBoardItemActions.searchArtBoardItems({ query }));
+  }
+
+  /** A note's data as its owner sees it: what the store has, with the edits still to be saved. */
+  private asWritten(itemDataId: string): ItemData {
+    let stored = createEmptyItemData(itemDataId);
+    this.store
+      .select(selectItemDataById(itemDataId))
+      .pipe(take(1), filter(isNotNullOrUndefined))
+      .subscribe((itemData) => (stored = itemData));
+    const edit = this.unsaved.get(itemDataId);
+    return edit
+      ? {
+          ...stored,
+          ...edit,
+          properties: { ...stored.properties, ...edit.properties },
+          empty: false,
+          modifiedDate: getCurrentDate(),
+        }
+      : stored;
   }
 
   private updateArtBoardItemById(artBoardItemId: string, changes: Partial<ArtBoardItem>): void {

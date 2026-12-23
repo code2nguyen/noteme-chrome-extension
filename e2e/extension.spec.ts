@@ -1,4 +1,4 @@
-import { type BrowserContext, chromium, expect, type Page, test as base } from '@playwright/test';
+import { type BrowserContext, chromium, expect, type Locator, type Page, test as base } from '@playwright/test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import {
   openBoard,
   pageSurface,
   shot,
+  undo,
 } from './helpers';
 
 // The unpacked Manifest V3 build in Chromium, with the real chrome.storage.local and chrome.storage.sync.
@@ -463,6 +464,46 @@ test('an edit in one tab shows up in another open tab', async ({ newTab }) => {
 
   await newNote(first);
   await expect(second.locator('ntm-note-card')).toHaveCount(2);
+});
+
+test('a note deleted and brought back at once stays, in the sync and in every open tab', async ({ newTab }) => {
+  const page = await newTab();
+  await setSync(page, true);
+  await openBoard(page);
+  await newNote(page);
+  await page.keyboard.type('Bring me back');
+  const idOf = (note: Locator) =>
+    note.evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  const synced = (key: string) => expect.poll(() => stored(page, 'sync', key), { timeout: 15_000 });
+  const deleted = await idOf(card(page));
+  await synced(`ITEM_DATA__${deleted}`).toMatchObject({ data: 'Bring me back' });
+  const second = await newTab();
+  await openBoard(second);
+  await expect(notepadSurface(card(second))).toHaveText('Bring me back');
+
+  // Undone while the deletion still waits for its turn in the sync queue: its echo must not take the note away again.
+  await page.bringToFront();
+  await card(page).getByRole('button', { name: 'Note actions' }).click();
+  await card(page).locator('c2-menu-item[value="delete"]').click();
+  await undo(page);
+  await expect(notepadSurface(card(page))).toHaveText('Bring me back');
+  const back = await idOf(card(page));
+  await synced(`ITEM_DATA__${back}`).toMatchObject({ data: 'Bring me back' });
+  await synced('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard').toEqual([back]);
+  await synced(`ITEM_DATA__${deleted}`).toBeUndefined();
+  await synced(`ART_BOARD_ITEM__${deleted}`).toBeUndefined();
+  await expect(page.locator('ntm-note-card')).toHaveCount(1);
+
+  // The other tab has it too, and what is written there is saved: every tab drops the edits of a deleted note.
+  await second.bringToFront();
+  await expect(second.locator('ntm-note-card')).toHaveCount(1);
+  await notepadSurface(card(second)).click();
+  await second.keyboard.press('End');
+  await second.keyboard.type(' for good');
+  await expect(notepadSurface(card(page))).toHaveText('Bring me back for good');
+  await expect
+    .poll(() => stored(page, 'local', `ITEM_DATA__${back}`))
+    .toMatchObject({ data: 'Bring me back for good' });
 });
 
 test('settings are kept in chrome.storage.sync once sync is on', async ({ newTab }) => {

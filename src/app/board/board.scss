@@ -256,7 +256,7 @@
 }
 
 // What the bar ends with. A window too narrow for it all, which depends on the language too, has it on a second row
-// rather than past its edge.
+// rather than past its edge: the bell is the one way to undo.
 .navbar__end {
   display: flex;
   flex-wrap: wrap;
@@ -264,6 +264,11 @@
   justify-content: flex-end;
   gap: 8px 16px;
   margin-left: auto;
+}
+
+// The bell and the settings, as a pair.
+.navbar__settings {
+  margin-left: -12px;
 }
 
 .navbar__logo {
@@ -357,7 +362,7 @@
 }
 
 // Phones: the Notes | Archive switch and the search get a row of their own, so nothing
-// scrolls sideways. The settings are at the end of the first one.
+// scrolls sideways. The bell and the settings are at the end of the first one.
 @media (max-width: 640px) {
   .navbar {
     gap: 8px 12px;
@@ -368,8 +373,12 @@
     display: contents;
   }
 
-  .navbar__settings {
+  .navbar__bell {
     margin-left: auto;
+  }
+
+  .navbar__settings {
+    margin-left: -8px;
   }
 
   .navbar__views,

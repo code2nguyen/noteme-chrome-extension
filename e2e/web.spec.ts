@@ -3,6 +3,7 @@ import {
   archivePreview,
   archiveRows,
   backgroundState,
+  bell,
   nextDay,
   card,
   commonsCredits,
@@ -11,10 +12,13 @@ import {
   newNote,
   newPage,
   notepadSurface,
+  notifications,
   openBoard,
   pageSurface,
   shot,
   tiles,
+  toast,
+  undo,
 } from './helpers';
 
 // The production build served as a web page: storage is localStorage (DevStorageApi). Every test fails on an
@@ -73,6 +77,64 @@ const saved = (page: Page, title: string) =>
     )
     .toContain(title);
 
+/** A note: its id, kind, type of data, title and data. */
+type SampleNote = [string, string, string, string, string];
+
+/** One note of each kind but the quick note, as Noteme stores them. */
+const SAMPLES: SampleNote[] = [
+  [
+    'list',
+    'ntm-todo-list',
+    'todo',
+    'Before the trip',
+    JSON.stringify([
+      { id: '1', label: 'Passport', done: true },
+      { id: '2', label: 'Tickets' },
+    ]),
+  ],
+  ['page', 'ntm-page', 'page', 'Trip plan', '## Day one\n\nWalk by the lake'],
+  [
+    'sheet',
+    'ntm-sheet',
+    'sheet',
+    'Budget',
+    JSON.stringify({
+      columns: [{ label: 'Item' }, { label: 'Price' }],
+      data: [
+        ['Hotel', '120'],
+        ['Total', '=B1'],
+      ],
+      rows: 2,
+    }),
+  ],
+  [
+    'table',
+    'ntm-table',
+    'table',
+    'People',
+    JSON.stringify({
+      columns: [
+        { id: 'a', label: 'Name' },
+        { id: 'b', label: 'City' },
+      ],
+      rows: [{ id: 'r', a: 'Linh', b: 'Hue' }],
+    }),
+  ],
+  [
+    'flow',
+    'ntm-flow',
+    'flow',
+    '',
+    JSON.stringify({
+      nodes: [
+        { id: '1', label: 'Pack' },
+        { id: '2', label: 'Leave' },
+      ],
+      edges: [{ source: '1', target: '2' }],
+    }),
+  ],
+];
+
 /** `count` notes last written in three months ago, "Note 0" first: the board keeps ten, the others are Older notes. */
 const seedOldNotes = (page: Page, count: number) =>
   page.evaluate((count) => {
@@ -101,6 +163,12 @@ const seedOldNotes = (page: Page, count: number) =>
       });
     });
   }, count);
+
+/** A message has the colour and the icon of its kind, on screen as under the bell. */
+async function expectToastLook(message: Locator, colour: string, icon: string): Promise<void> {
+  await expect(message.locator('[part="container"]')).toHaveCSS('background-color', colour);
+  await expect(message.locator(`c2-phosphor-${icon}`)).toBeVisible();
+}
 
 test.beforeEach(async ({ page }) => {
   await mockPhotoSources(page);
@@ -819,6 +887,344 @@ test('delete a note', async ({ page }) => {
   expect(keys).toEqual([]);
 });
 
+test.describe('undo after Delete', () => {
+  const rows = (page: Page) => notifications(page).getByRole('listitem');
+  const texts = (page: Page) => page.locator('ntm-note-card c2-notepad .ProseMirror');
+  /** Whether a note with these words is stored (saves are debounced: poll it after typing). */
+  const isStored = (page: Page, words: string) =>
+    page.evaluate((words) => Object.values(localStorage).some((value) => value.includes(words)), words);
+
+  async function deleteFromCard(note: Locator): Promise<void> {
+    await note.getByRole('button', { name: 'Note actions' }).click();
+    await note.locator('c2-menu-item[value="delete"]').click();
+  }
+
+  test('a deleted note comes back where it was and as it was written, and is kept', async ({ page }) => {
+    await openBoard(page);
+    for (const text of ['First', 'Second', 'Third']) {
+      await newNote(page);
+      await page.keyboard.type(text);
+      await expect.poll(() => isStored(page, text)).toBe(true);
+    }
+    await expect(texts(page)).toHaveText(['Third', 'Second', 'First']);
+
+    await deleteFromCard(card(page, 1));
+    await expect(texts(page)).toHaveText(['Third', 'First']);
+    await expect(toast(page)).toContainText('“Second” deleted');
+    // Gone at once, not once the message has gone: the tab may be closed before that.
+    expect(await isStored(page, 'Second')).toBe(false);
+    await shot(page, '06b-delete-undo');
+
+    await undo(page);
+    await expect(texts(page)).toHaveText(['Third', 'Second', 'First']);
+    await expect(card(page, 1)).toHaveClass(/note--blink/);
+    // Nothing else to undo: the bell's list has closed, and the message says it is done.
+    await expect(notifications(page)).toBeHidden();
+    await expect(toast(page)).toContainText('“Second” is back');
+
+    // An ordinary note again: what is written in it now is saved.
+    await notepadSurface(card(page, 1)).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' thoughts');
+    await expect.poll(() => isStored(page, 'Second thoughts')).toBe(true);
+    await page.reload();
+    await openBoard(page);
+    await expect(texts(page)).toHaveText(['Third', 'Second thoughts', 'First']);
+  });
+
+  test('a note of any kind comes back the same, on its card as in its data: only its id is new', async ({ page }) => {
+    const notes: SampleNote[] = [...SAMPLES, ['note', 'ntm-text-note-element', 'markdown', '', 'Buy a map']];
+    await page.evaluate((notes) => {
+      const put = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+      const ids = notes.map(([id]) => id);
+      put('_ART_BOARD_ITEM__IDS', ids);
+      put('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard', ids);
+      notes.forEach(([id, extensionId, dataType, title, data], order) => {
+        const dates = { createdDate: '2026-01-02T08:00:00.000Z', modifiedDate: `2026-02-0${order + 1}T08:00:00.000Z` };
+        put(`ART_BOARD_ITEM__${id}`, {
+          id,
+          extensionId,
+          boardId: 'defaultArtBoard',
+          colorIndex: order,
+          starred: order % 2 === 0,
+          properties: {},
+          gridPosition: { order, rows: 10 + order, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
+          modifiedDate: dates.modifiedDate,
+        });
+        put(`ITEM_DATA__${id}`, { id, dataType, data, empty: false, properties: { title, tags: ['trip'] }, ...dates });
+      });
+    }, notes);
+    /** Every note stored, in the board's order: its card and its data, but for its ids and the tab that wrote it. */
+    const records = () =>
+      page.evaluate(() => {
+        const read = (key: string) => JSON.parse(localStorage.getItem(`noteme-dev:${key}`)!);
+        const without = ({ id: _id, sourceId: _sourceId, silent: _silent, ...record }: Record<string, unknown>) =>
+          record;
+        return (read('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard') as string[])
+          .map((id) => ({ card: without(read(`ART_BOARD_ITEM__${id}`)), data: without(read(`ITEM_DATA__${id}`)) }))
+          .sort((a, b) => String(a.data['modifiedDate']).localeCompare(String(b.data['modifiedDate'])));
+      });
+    await page.reload();
+    await openBoard(page);
+    await expect(tiles(page)).toHaveCount(notes.length);
+    const before = await records();
+
+    for (const [id] of notes) {
+      const tile = page.locator(`c2-masonry-item[item-id="${id}"]`);
+      await tile.scrollIntoViewIfNeeded();
+      await tile.hover();
+      await tile.locator('c2-menu > c2-icon-button[slot="trigger"]').click();
+      await tile.locator('c2-menu-item[value="delete"]').click();
+      await expect(tiles(page)).toHaveCount(notes.length - 1);
+      await undo(page);
+      await expect(tiles(page)).toHaveCount(notes.length);
+      await expect.poll(records, `the ${id} brought back`).toEqual(before);
+      await expect(tile).toHaveCount(0);
+    }
+  });
+
+  test('a page or a flow deleted from its view comes back whole, with the words typed just before', async ({
+    page,
+  }) => {
+    await openBoard(page);
+    await newPage(page);
+    await page.keyboard.type('Da Lat');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('The bus leaves Friday');
+    await pasteScreenshot(pageSurface(page));
+    await expect.poll(() => drawnWidth(pageSurface(page))).toBe(400);
+    await editTitleAndChoose(page, PAGE_TITLE, PAGE_MENU, ' in May', 'delete');
+    await expect(page).toHaveURL(/#\/main-board$/);
+    await expect(toast(page)).toContainText('“Da Lat in May” deleted');
+    await expect(tiles(page)).toHaveCount(0);
+    await undo(page);
+    await tiles(page).locator('.page-card').click();
+    await expect(page.locator(PAGE_TITLE)).toHaveJSProperty('value', 'Da Lat in May');
+    await expect(pageSurface(page)).toContainText('The bus leaves Friday');
+    await expect.poll(() => drawnWidth(pageSurface(page))).toBe(400);
+    await page.locator('.page-bar__back').click();
+
+    await page.keyboard.press('f');
+    await expect.poll(() => focusedTag(page)).toBe('c2-inline-edit');
+    const flowTitle = 'ntm-flow-view c2-inline-edit.flow-bar__title';
+    await editTitleAndChoose(page, flowTitle, 'ntm-flow-view c2-menu', 'Moving house', 'delete');
+    await expect(toast(page)).toContainText('“Moving house” deleted');
+    await expect(tiles(page)).toHaveCount(1);
+    await undo(page);
+    await tiles(page).locator('.flow-card').click();
+    await expect(page.locator(flowTitle)).toHaveJSProperty('value', 'Moving house');
+  });
+
+  test('a message is under the bell, on one line or two in a small window, and a click goes through it', async ({
+    page,
+  }) => {
+    const message = toast(page).locator('[part="message"]');
+    const lines = () =>
+      message.evaluate((element) =>
+        Math.round(element.clientHeight / parseFloat(getComputedStyle(element).lineHeight)),
+      );
+    /** How far it is below the bell, and its right edge from the bell's. */
+    const place = async () => {
+      const [icon, box] = await Promise.all([bell(page).boundingBox(), toast(page).boundingBox()]);
+      return {
+        below: Math.round(box!.y - icon!.y - icon!.height),
+        right: Math.round(box!.x + box!.width - icon!.x - icon!.width),
+      };
+    };
+    await openBoard(page);
+    await newNote(page);
+    await page.keyboard.type('Call the bank about the new card before Friday and ask them about the fees abroad');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Their number is on the back');
+
+    // The header on one row, on two, and a phone's, whose messages reach the window's edge.
+    for (const [width, rightEdge, most] of [
+      [1280, 0, 1],
+      [700, 0, 2],
+      [390, 40, 2],
+    ]) {
+      await page.setViewportSize({ width, height: 780 });
+      await deleteFromCard(card(page));
+      await expect(toast(page)).toContainText('“Call the bank about the new card before…” deleted');
+      await expect.poll(place, `in a window of ${width}px`).toEqual({ below: 8, right: rightEdge });
+      expect(await lines()).toBeLessThanOrEqual(most);
+      await expectToastLook(toast(page), 'rgb(58, 54, 49)', 'trash');
+      await expect(toast(page).getByRole('button')).toHaveCount(0);
+      const hit = await toast(page).evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('ntm-toast, ntm-board')?.localName;
+      });
+      expect(hit).toBe('ntm-board');
+      await undo(page);
+      await expect(texts(page)).toContainText('ask them about the fees abroad');
+    }
+  });
+
+  test('the bell lists the messages of the last minute, with one of them on screen at a time', async ({ page }) => {
+    await page.clock.install();
+    await seedOldNotes(page, 3);
+    await page.reload();
+    await openBoard(page);
+    const dot = page.locator('ntm-bell c2-indicator');
+    const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
+    await expect(texts(page)).toHaveText(['Note 0', 'Note 1', 'Note 2']);
+    await expect(dot).toHaveJSProperty('shown', false);
+    for (let left = 3; left > 0; left--) {
+      await expect(texts(page)).toHaveCount(left);
+      await deleteFromCard(card(page));
+    }
+    await expect(toast(page)).toHaveCount(1);
+    await expect(toast(page)).toContainText('“Note 2” deleted');
+    await expect(dot).toHaveJSProperty('shown', true);
+
+    await bell(page).click();
+    await expect(rows(page)).toHaveText([/“Note 2” deleted/, /“Note 1” deleted/, /“Note 0” deleted/]);
+    await expect(dot).toHaveJSProperty('shown', false);
+    // It has the message that was on screen, which would cover it.
+    await expect(toast(page)).toBeHidden();
+    await shot(page, '06c-notifications');
+
+    // Undone, a message says so where it was: no other row moves.
+    const last = await rows(page).nth(2).boundingBox();
+    await rows(page).nth(1).getByRole('button', { name: 'Undo' }).click();
+    await expect(rows(page)).toHaveText([/“Note 2” deleted/, /“Note 1” is back/, /“Note 0” deleted/]);
+    expect(await rows(page).nth(2).boundingBox()).toEqual(last);
+    await expect(texts(page)).toHaveText(['Note 1']);
+
+    // From the keyboard, the others: with nothing left to undo it closes, and the focus is back on the bell.
+    await page.keyboard.press('Escape');
+    await expect(notifications(page)).toBeHidden();
+    await bell(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(notifications(page)).toBeVisible();
+    for (const text of ['Note 2', 'Note 0']) {
+      await page.keyboard.press('Tab');
+      await expect.poll(focused).toBe('Undo');
+      await page.keyboard.press('Enter');
+      await expect(texts(page).filter({ hasText: text })).toHaveCount(1);
+    }
+    await expect(notifications(page)).toBeHidden();
+    await expect(bell(page)).toBeFocused();
+    await expect(texts(page)).toHaveText(['Note 0', 'Note 1', 'Note 2']);
+
+    // A minute later there is nothing left to undo.
+    await deleteFromCard(card(page));
+    await expect(toast(page)).toContainText('“Note 0” deleted');
+    await expect(dot).toHaveJSProperty('shown', true);
+    await page.clock.fastForward(61_000);
+    await expect(toast(page)).toBeHidden();
+    await expect(dot).toHaveJSProperty('shown', false);
+    await bell(page).click();
+    await expect(notifications(page)).toContainText('Nothing right now.');
+    await expect(rows(page)).toHaveCount(0);
+  });
+
+  test('a note with nothing written goes without a message: there is nothing to bring back', async ({ page }) => {
+    await openBoard(page);
+    await newNote(page);
+    await deleteFromCard(card(page));
+    await expect(page.locator('ntm-note-card')).toHaveCount(0);
+    // The next one deleted has words: the only message is its own.
+    await newNote(page);
+    await page.keyboard.type('Worth keeping');
+    await deleteFromCard(card(page));
+    await expect(toast(page)).toContainText('“Worth keeping” deleted');
+    await bell(page).click();
+    await expect(rows(page)).toHaveText([/“Worth keeping” deleted/]);
+  });
+
+  test('a note deleted from the Older notes comes back once they are closed, and after a look at Home', async ({
+    page,
+  }) => {
+    await seedOldNotes(page, 13);
+    await page.reload();
+    await openBoard(page);
+    const older = page.locator('c2-sheet.older');
+    const labels = older.locator('.older__label');
+    await page.locator('.navbar__older').click();
+    await expect(labels).toHaveCount(3);
+    const names = await labels.allTextContents();
+    const note = older.locator('.older__note', { hasText: names[1] });
+    await note.locator('.older__summary').click();
+    await note.getByRole('button', { name: 'More actions' }).click();
+    await note.locator('c2-menu-item[value="delete"]').click();
+    await expect(labels).toHaveText([names[0], names[2]]);
+    await expect(toast(page)).toContainText(`“${names[1]}” deleted`);
+    await shot(page, '06d-delete-older');
+
+    // Shown on the board, though it is an older one.
+    await page.keyboard.press('Escape');
+    await expect(older).not.toHaveAttribute('open');
+    await undo(page);
+    const back = page.locator('ntm-note-card', { hasText: names[1] });
+    await expect(back).toHaveClass(/note--blink/);
+
+    // The bell still has it when the board is left and come back to.
+    await deleteFromCard(back);
+    await expect(back).toHaveCount(0);
+    await page.locator('.navbar__logo').click();
+    await expect(page.locator('ntm-home')).toBeVisible();
+    await openBoard(page);
+    await undo(page);
+    await expect(back).toHaveClass(/note--blink/);
+  });
+
+  test('a note pinned from the Older notes goes back to them, unless it was put away meanwhile', async ({ page }) => {
+    await seedOldNotes(page, 13);
+    await page.reload();
+    await openBoard(page);
+    const older = page.locator('c2-sheet.older');
+    const pinFirst = async () => {
+      await page.locator('.navbar__older').click();
+      const note = older.locator('.older__note').first();
+      const name = await note.locator('.older__label').innerText();
+      await note.locator('.older__summary').click();
+      await note.locator('.older__pin').click();
+      await expect(toast(page)).toContainText(`“${name}” is pinned to the board`);
+      await expectToastLook(toast(page), 'rgb(47, 111, 115)', 'push-pin');
+      const onBoard = page.locator('ntm-note-card', { hasText: name });
+      await expect(onBoard).toHaveCount(1);
+      return { name, onBoard };
+    };
+    /** Home and back: another board than the one it was pinned on. */
+    const leave = async () => {
+      await page.locator('.navbar__logo').click();
+      await expect(page.locator('ntm-home')).toBeVisible();
+      await openBoard(page);
+    };
+
+    const first = await pinFirst();
+    await expect(page.locator('.navbar__older')).toContainText('2');
+    await leave();
+    await undo(page);
+    await expect(toast(page)).toContainText(`“${first.name}” is no longer pinned`);
+    await expect(first.onBoard).toHaveCount(0);
+    await expect(page.locator('.navbar__older')).toContainText('3');
+
+    // Archived since: it stays there.
+    const second = await pinFirst();
+    await leave();
+    await second.onBoard.getByRole('button', { name: 'Note actions' }).click();
+    await second.onBoard.locator('c2-menu-item[value="archive"]').click();
+    await expect(second.onBoard).toHaveCount(0);
+    await undo(page);
+    await expect(toast(page)).toContainText(`“${second.name}” is no longer pinned`);
+    await page.locator('.navbar__archive').click();
+    await expect(archiveRows(page)).toHaveText([new RegExp(second.name)]);
+
+    // Deleted since: that is what can be undone, and it comes back pinned.
+    await page.locator('.navbar__workspace').getByRole('button', { name: 'My notes', exact: true }).click();
+    const third = await pinFirst();
+    await deleteFromCard(third.onBoard);
+    await bell(page).click();
+    await expect(rows(page).first()).toContainText(`“${third.name}” deleted`);
+    await expect(rows(page).filter({ hasText: `“${third.name}” is pinned` })).toHaveCount(0);
+    await rows(page).first().getByRole('button', { name: 'Undo' }).click();
+    await expect(third.onBoard).toHaveCount(1);
+    await expect(page.locator('.board__pin')).toHaveCount(1);
+  });
+});
+
 test('the header takes a second row rather than run off the window, and the Archive keeps to what is left', async ({
   page,
 }) => {
@@ -842,7 +1248,7 @@ test('the header takes a second row rather than run off the window, and the Arch
   for (const width of [390, 700, 1000, 1300, 1500]) {
     await page.setViewportSize({ width, height: 800 });
     await expect.poll(async () => (await overflow()).sideways, `in a window of ${width}px`).toBe(0);
-    await expect(page.locator('.navbar__settings')).toBeInViewport({ ratio: 1 });
+    await expect(bell(page)).toBeInViewport({ ratio: 1 });
   }
 
   await card(page).getByRole('button', { name: 'Actions de la note' }).click();
@@ -1267,6 +1673,10 @@ test('the Archive restores several notes at once, and deletes forever only once 
 
   await page.locator('.navbar__workspace').getByRole('button', { name: 'My notes', exact: true }).click();
   await expect(page.locator('ntm-note-card')).toHaveCount(2);
+  // It asked, and said forever: no message offers to bring the note back.
+  await bell(page).click();
+  await expect(notifications(page)).toContainText('2 notes are back on the board');
+  await expect(notifications(page)).not.toContainText('Old budget');
   await page.reload();
   await openBoard(page);
   await expect(page.locator('ntm-note-card')).toHaveCount(2);
@@ -2144,6 +2554,7 @@ test('a sheet copied as a table says so, and says so too when the clipboard refu
 
   await copy();
   await expect(page.locator('c2-toast')).toContainText('Copied: paste it in a page');
+  await expectToastLook(page.locator('c2-toast'), 'rgb(47, 110, 67)', 'check');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Hotel');
 
   await page.evaluate(() => {
@@ -2152,6 +2563,7 @@ test('a sheet copied as a table says so, and says so too when the clipboard refu
   });
   await copy();
   await expect(page.locator('c2-toast', { hasText: 'Couldn’t copy' })).toBeVisible();
+  await expectToastLook(page.locator('c2-toast', { hasText: 'Couldn’t copy' }), 'rgb(184, 59, 50)', 'warning');
 });
 
 test('a sheet is named, filled and styled on its card, kept after a reload, and found by a cell', async ({ page }) => {
@@ -3775,7 +4187,7 @@ test('every open tab follows the workspace selected in one, and a paper open in 
 test('Home shows notes of every kind, draws only the slides near the one shown, and loads no editor for them', async ({
   page,
 }) => {
-  await page.evaluate(() => {
+  await page.evaluate((samples) => {
     const put = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
     const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
     put('WORKSPACE__work', {
@@ -3786,49 +4198,15 @@ test('Home shows notes of every kind, draws only the slides near the one shown, 
       createdDate: at(1),
       modifiedDate: at(1),
     });
-    const tasks = JSON.stringify([
-      { id: '1', label: 'Passport', done: true },
-      { id: '2', label: 'Tickets' },
-    ]);
-    const sheet = JSON.stringify({
-      columns: [{ label: 'Item' }, { label: 'Price' }],
-      data: [
-        ['Hotel', '120'],
-        ['Total', '=B1'],
-      ],
-      rows: 2,
-    });
-    const table = JSON.stringify({
-      columns: [
-        { id: 'a', label: 'Name' },
-        { id: 'b', label: 'City' },
-      ],
-      rows: [{ id: 'r', a: 'Linh', b: 'Hue' }],
-    });
-    const flow = JSON.stringify({
-      nodes: [
-        { id: '1', label: 'Pack' },
-        { id: '2', label: 'Leave' },
-      ],
-      edges: [{ source: '1', target: '2' }],
-    });
-    const notes: [string, string, string, string, string][] = [
-      ['list', 'ntm-todo-list', 'todo', 'Before the trip', tasks],
-      ['page', 'ntm-page', 'page', 'Trip plan', '## Day one\n\nWalk by the lake'],
-      ['sheet', 'ntm-sheet', 'sheet', 'Budget', sheet],
-      ['table', 'ntm-table', 'table', 'People', table],
-      ['flow', 'ntm-flow', 'flow', '', flow],
-      ...Array.from(
-        { length: 30 },
-        (_, index) =>
-          [`note${index}`, 'ntm-text-note-element', 'markdown', '', `Note ${index}`] as [
-            string,
-            string,
-            string,
-            string,
-            string,
-          ],
-      ),
+    const notes = [
+      ...samples,
+      ...Array.from({ length: 30 }, (_, index): SampleNote => [
+        `note${index}`,
+        'ntm-text-note-element',
+        'markdown',
+        '',
+        `Note ${index}`,
+      ]),
     ];
     put(
       '_ART_BOARD_ITEM__IDS',
@@ -3859,7 +4237,7 @@ test('Home shows notes of every kind, draws only the slides near the one shown, 
         modifiedDate: at(order + 1),
       });
     });
-  });
+  }, SAMPLES);
   await page.reload();
   const carousel = page.locator('ntm-notes-carousel c2-carousel');
   const slides = carousel.locator('.note');

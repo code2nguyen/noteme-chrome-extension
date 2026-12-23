@@ -15,11 +15,12 @@ import {
   withLatestFrom,
 } from 'rxjs/operators';
 
-import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataActions } from '../actions';
+import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataActions, ItemDataApiActions } from '../actions';
 import {
   artBoardArtBoardItemIdsKey,
   artBoardItemIdsKey,
   artBoardItemKey,
+  itemDataKey,
   layoutSyncKey,
   STORAGE_API,
 } from '../../services/storage.api';
@@ -222,6 +223,45 @@ export class ArtBoardItemEffects {
     ),
   );
 
+  // Its words before its card: a tab that sees the card come back finds them. An archived note is on no board.
+  undeleteArtBoardItem$ = createEffect(() =>
+    this.actions$.pipe(
+      ofType(ArtBoardItemActions.undeleteArtBoardItem),
+      mergeMap(({ artBoardItem, itemData }) =>
+        this.oneAtATime(() =>
+          this.storageApi.set(itemDataKey(itemData.id), itemData).pipe(
+            mergeMap(() =>
+              this.storageApi.set(artBoardItemKey(artBoardItem.id), {
+                ...artBoardItem,
+                silent: false,
+                sourceId: this.id,
+              }),
+            ),
+            mergeMap(() =>
+              forkJoin(
+                [
+                  ...(artBoardItem.boardId ? [artBoardArtBoardItemIdsKey(artBoardItem.boardId)] : []),
+                  artBoardItemIdsKey(),
+                ].map((key) =>
+                  this.storageApi
+                    .get<string[]>(key)
+                    .pipe(mergeMap((ids) => this.storageApi.set(key, [...(ids ?? []), artBoardItem.id]))),
+                ),
+              ),
+            ),
+            mergeMap(() =>
+              of(
+                ItemDataApiActions.createItemDataSuccess({ itemData }),
+                ArtBoardItemApiActions.createArtBoardItemSuccess({ artBoardItem }),
+              ),
+            ),
+            catchError((error) => of(ArtBoardItemApiActions.createArtBoardItemFailure({ error }))),
+          ),
+        ),
+      ),
+    ),
+  );
+
   searchArtBoardItems$ = createEffect(({ debounce = 300, scheduler = asyncScheduler } = {}) =>
     this.actions$.pipe(
       ofType(ArtBoardItemActions.searchArtBoardItems),
@@ -338,9 +378,9 @@ export class ArtBoardItemEffects {
   );
 
   /**
-   * Create, delete, archive and restore read an id list, change it and write it back: two at once would each write
-   * their own copy and drop the other's change (restoring two notes quickly would leave one off the board). They run
-   * one after the other in this tab, and each under the lock other tabs and the worker take too (id-lists-lock.ts).
+   * Create, delete, undelete, archive and restore read an id list, change it and write it back: two at once would each
+   * write their own copy and drop the other's change (restoring two notes quickly would leave one off the board). They
+   * run one after the other in this tab, and each under the lock other tabs and the worker take too (id-lists-lock.ts).
    */
   private oneAtATime<T>(change: () => Observable<T>): Observable<T> {
     return defer(() => {

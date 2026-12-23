@@ -36,6 +36,25 @@ export function archivePreview(page: Page): Locator {
   return page.locator('ntm-archive-view .archive__preview');
 }
 
+/** The message on screen (hidden, not gone, once its time is up). */
+export function toast(page: Page): Locator {
+  return page.locator('ntm-toast c2-toast');
+}
+
+/** The bell of the board's header, and the messages it lists. */
+export function bell(page: Page): Locator {
+  return page.locator('ntm-bell').getByRole('button', { name: /^Notifications/ });
+}
+export function notifications(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Notifications' });
+}
+
+/** Undo the last thing done that can be, from the bell. */
+export async function undo(page: Page): Promise<void> {
+  await bell(page).click();
+  await notifications(page).getByRole('button', { name: 'Undo' }).first().click();
+}
+
 /** Go from Home to the board (a reload of the board stays on the board). */
 export async function openBoard(page: Page): Promise<void> {
   const notes = page.locator('ntm-home .home__link', { hasText: 'Notes' });

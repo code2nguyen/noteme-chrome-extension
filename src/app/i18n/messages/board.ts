@@ -143,4 +143,5 @@ export const boardEn = {
   'board.toast.back': (count: number, title: string) =>
     count === 1 ? `“${title}” is back on the board` : `${count} notes are back on the board`,
   'board.toast.pinned': (title: string) => `“${title}” is pinned to the board`,
+  'board.toast.unpinned': (title: string) => `“${title}” is no longer pinned`,
 };

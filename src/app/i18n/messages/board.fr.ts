@@ -138,4 +138,5 @@ export const boardFr: Translation<typeof boardEn> = {
   'board.toast.back': (count, title) =>
     count <= 1 ? `De retour sur le tableau : « ${title} »` : `${count} notes sont de retour sur le tableau`,
   'board.toast.pinned': (title) => `Épinglé au tableau : « ${title} »`,
+  'board.toast.unpinned': (title) => `Désépinglé : « ${title} »`,
 };

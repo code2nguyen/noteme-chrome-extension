@@ -50,6 +50,9 @@ Each workspace on the board (`main-board`) holds notes as cards, laid out by `c2
 - Notes you have not edited lately move to **Older notes**, filtered by kind; pin one to bring it back to the board.
 - **Archive** is shared by every workspace. It keeps notes with their workspace membership, so restoring one puts it
   back in its workspace; select several to restore or delete them together from the action bar.
+- **Notifications**: the bell lists what was done in the last minute. Undo brings a deleted note back where it was, as
+  it was written, and unpins one pinned from the Older notes. Deleting forever from the Archive asks first instead, and
+  cannot be undone.
 - **Search** (<kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>K</kbd>) finds words anywhere: in notes, pages and their tables,
   flows, lists, sheets, tables and the archive, across workspaces. Choosing an active note opens its workspace.
 - **Tags**: write a hashtag anywhere in a note, a list (its title or a task), a sheet or table (its title or a cell):
@@ -101,7 +104,7 @@ Angular 22 (standalone, zoneless, signals) with NgRx 22 for the store, and the [
 of UI: `c2-masonry` for the board; `c2-notepad`, `c2-page-editor`, `c2-flow`, `c2-todo-list`, `c2-spreadsheet` and `c2-table` for
 the notes; `c2-week-planner` and `c2-month-planner` for Plan; `c2-split-panel` and `c2-action-bar` for the archive;
 `c2-carousel` on Home; `c2-skip-link`, `c2-modal`, `c2-sheet`, `c2-menu`, `c2-search-field`, `c2-select`,
-`c2-toast-region` and the rest of the controls. The theme is c2n's: its tokens (`@c2n/components/tokens.css`),
+`c2-toast` and the rest of the controls. The theme is c2n's: its tokens (`@c2n/components/tokens.css`),
 which `src/styles.scss` maps the Noteme palette onto, and the base theme of the components Noteme uses
 (`src/c2n-theme.generated.css`). The whole base theme covers 144 components and is four times the size; `npm run
 theme` writes the part Noteme needs, and CI fails when it is out of date: run it after adding a c2 component or

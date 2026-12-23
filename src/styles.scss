@@ -69,6 +69,12 @@
   --ntm-muted: #5f5a52;
   --ntm-line: #d6d1c8;
   --ntm-shadow: 0 2px 10px rgb(35 33 30 / 12%);
+  // Each kind of message, on screen as under the bell: deep enough for light text in both themes (4.6:1 and more).
+  --ntm-toast-deleted: light-dark(#3a3631, #57514a);
+  --ntm-toast-pinned: #2f6f73;
+  --ntm-toast-done: #2f6e43;
+  --ntm-toast-failed: #b83b32;
+  --ntm-toast-ink: #ffffff;
   --ntm-scrollbar: rgb(35 33 30 / 20%);
   --ntm-scrollbar-hover: rgb(35 33 30 / 40%);
 
@@ -357,14 +363,13 @@ c2-notepad[pad='memo'] {
   --c2-spreadsheet__reference-1--color: var(--c2-theme--color-primary);
 }
 
-// Every view's messages (Toasts): on the surface, an action such as Undo in the accent colour.
-.app__toasts {
-  --c2-toast-region__container--width: auto;
-  --c2-toast__container--background: var(--c2-theme--color-surface-container);
-  --c2-toast__container--border: 1px solid var(--ntm-line);
-  --c2-toast__container--box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
-  --c2-toast__action--color: var(--ntm-accent);
-  --c2-toast__action--font-weight: 600;
-  --c2-toast__progress--color: var(--ntm-accent);
-  --c2-toast__progress--background: color-mix(in srgb, var(--ntm-accent) 20%, transparent);
+// Every view's messages (Toasts), for a screen reader only: a toast is not announced if it comes with its words in it.
+.app__said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
