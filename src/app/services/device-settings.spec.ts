@@ -3,7 +3,7 @@ import { DEFAULT_DEVICE_SETTINGS, parseDeviceSettings } from './device-settings'
 
 describe('parseDeviceSettings', () => {
   it('reads the stored record', () => {
-    const record = { language: 'vi', clock: '12h', plan: true, reminders: true, reminderLead: 30 };
+    const record = { language: 'vi', clock: '12h', plan: true, sync: false, reminders: true, reminderLead: 30 };
     expect(parseDeviceSettings(JSON.stringify(record))).toEqual(record);
   });
 
@@ -12,8 +12,14 @@ describe('parseDeviceSettings', () => {
     expect(parseDeviceSettings('{not json')).toEqual(DEFAULT_DEVICE_SETTINGS);
     expect(parseDeviceSettings('null')).toEqual(DEFAULT_DEVICE_SETTINGS);
     expect(
-      parseDeviceSettings(JSON.stringify({ language: 'xx', clock: 7, plan: 'yes', reminders: 1, reminderLead: 7 })),
+      parseDeviceSettings(
+        JSON.stringify({ language: 'xx', clock: 7, plan: 'yes', sync: 0, reminders: 1, reminderLead: 7 }),
+      ),
     ).toEqual(DEFAULT_DEVICE_SETTINGS);
+  });
+
+  it('takes the sync with the Chrome profile for on in a record written before it was there', () => {
+    expect(parseDeviceSettings(JSON.stringify({ language: 'fr', plan: true })).sync).toBe(true);
   });
 
   it('has reminders off until they are switched on', () => {
