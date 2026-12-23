@@ -45,6 +45,7 @@ import '@c2n/feather-icons/icons/archive.js';
 import '@c2n/feather-icons/icons/chevron-down.js';
 import '@c2n/feather-icons/icons/clock.js';
 import '@c2n/feather-icons/icons/hash.js';
+import '@c2n/feather-icons/icons/more-horizontal.js';
 import '@c2n/feather-icons/icons/more-vertical.js';
 import '@c2n/feather-icons/icons/move.js';
 import '@c2n/feather-icons/icons/plus.js';

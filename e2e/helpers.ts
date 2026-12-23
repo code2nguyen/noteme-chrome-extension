@@ -55,6 +55,12 @@ export async function undo(page: Page): Promise<void> {
   await notifications(page).getByRole('button', { name: 'Undo' }).first().click();
 }
 
+/** Choose what a narrow window's header has folded into its More menu. */
+export async function chooseMore(page: Page, value: string): Promise<void> {
+  await page.locator('.navbar__more-button').click();
+  await page.locator(`.navbar__more c2-menu-item[value="${value}"]`).click();
+}
+
 /** Go from Home to the board (a reload of the board stays on the board). */
 export async function openBoard(page: Page): Promise<void> {
   const notes = page.locator('ntm-home .home__link', { hasText: 'Notes' });

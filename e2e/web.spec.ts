@@ -6,6 +6,7 @@ import {
   bell,
   nextDay,
   card,
+  chooseMore,
   commonsCredits,
   focusedTag,
   mockPhotoSources,
@@ -1111,7 +1112,7 @@ test.describe('undo after Delete', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.type('Their number is on the back');
 
-    // The header on one row, on two, and a phone's, whose messages reach the window's edge.
+    // Its right edge is the bell's, but for a phone, whose messages reach the window's edge.
     for (const [width, rightEdge, most] of [
       [1280, 0, 1],
       [700, 0, 2],
@@ -1466,40 +1467,194 @@ test.describe('undo after Delete', () => {
   });
 });
 
-test('the header takes a second row rather than run off the window, and the Archive keeps to what is left', async ({
-  page,
-}) => {
-  // All it can hold, in the language with the longest words.
+/** A board whose header has all it can hold, with one tag, in the language given. */
+async function fullHeader(page: Page, language: string): Promise<void> {
   await seedOldNotes(page, 13);
-  await page.evaluate(() => {
+  await page.evaluate((language) => {
     const key = 'noteme-dev:ITEM_DATA__old-0';
-    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), data: 'Courses #maison' }));
-    localStorage.setItem('noteme-settings', JSON.stringify({ language: 'fr', features: ['plan'] }));
-  });
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), data: 'Lessons #home' }));
+    localStorage.setItem('noteme-settings', JSON.stringify({ language, features: ['plan'] }));
+  }, language);
+  await page.goto('/#/main-board');
   await page.reload();
-  await openBoard(page);
-  for (const item of ['.navbar__tags', 'ntm-today-agenda', '.navbar__older']) {
-    await expect(page.locator(item)).toBeVisible();
-  }
-  const overflow = () =>
-    page.evaluate(() => {
-      const { scrollWidth, scrollHeight, clientWidth, clientHeight } = document.documentElement;
-      return { sideways: scrollWidth - clientWidth, down: scrollHeight - clientHeight };
-    });
-  for (const width of [390, 700, 1000, 1300, 1500]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect.poll(async () => (await overflow()).sideways, `in a window of ${width}px`).toBe(0);
-    await expect(bell(page)).toBeInViewport({ ratio: 1 });
-  }
+  await expect(card(page)).toBeVisible();
+}
+const moreButton = (page: Page) => page.locator('.navbar__more-button');
+const moreRow = (page: Page, value: string) => page.locator(`.navbar__more c2-menu-item[value="${value}"]`);
 
-  await card(page).getByRole('button', { name: 'Actions de la note' }).click();
-  await card(page).locator('c2-menu-item[value="archive"]').click();
-  await page.locator('.navbar__archive').click();
-  await expect(archiveRows(page)).toHaveCount(1);
-  for (const width of [1000, 1500]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect.poll(overflow, `the Archive in a window of ${width}px`).toEqual({ sideways: 0, down: 0 });
-  }
+for (const language of ['en', 'fr', 'vi']) {
+  test(`the header is one row in any window, with the rest in its More menu (${language})`, async ({ page }) => {
+    await fullHeader(page, language);
+    /** Each control of the header by the value of its row in the menu. */
+    const controls = {
+      older: page.locator('.navbar__older'),
+      tags: page.locator('.navbar__tags'),
+      today: page.locator('.today-trigger'),
+      plan: page.locator('.plan-actions__link'),
+      archive: page.locator('.navbar__archive'),
+      settings: page.locator('.navbar__settings'),
+    };
+    const layout = () =>
+      page.evaluate(() => {
+        const shown = [...document.querySelector('.navbar')!.children].filter(
+          (child) => child.checkVisibility() && !child.matches('h1, span, c2-overlay') && child.clientWidth > 0,
+        );
+        const boxes = shown.map((child) => child.getBoundingClientRect());
+        return {
+          rows: new Set(boxes.map(({ top, bottom }) => Math.round((top + bottom) / 2))).size,
+          offScreen: boxes.filter(({ left, right }) => left < 0 || right > innerWidth).length,
+          overlapping: boxes.filter(({ left }, index) => index > 0 && left < boxes[index - 1].right).length,
+          sideways: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+    for (const width of [1500, 1280, 1000, 820, 700, 640, 560, 430, 390, 360, 1500]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect
+        .poll(layout, `in a window of ${width}px`)
+        .toEqual({ rows: 1, offScreen: 0, overlapping: 0, sideways: 0 });
+      for (const kept of ['.navbar__logo', '.navbar__workspace', '.navbar__new-button', '.bell__button']) {
+        await expect(page.locator(kept)).toBeInViewport({ ratio: 1 });
+      }
+      await expect(page.locator('.navbar__search, .navbar__search-button').filter({ visible: true })).toHaveCount(1);
+      // In the bar or in the menu, never in both.
+      const folded = await moreButton(page).isVisible();
+      if (width === 1500 || width < 1200) {
+        expect(folded, `folded at ${width}px`).toBe(width < 1200);
+      }
+      if (folded) {
+        for (const [value, control] of Object.entries(controls)) {
+          await expect(moreRow(page, value), `${value} at ${width}px`).toHaveCount((await control.isVisible()) ? 0 : 1);
+        }
+      }
+    }
+  });
+}
+
+test('what the header folded works from its More menu, with the keyboard too', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await fullHeader(page, 'en');
+  const more = moreButton(page).getByRole('button');
+  const choose = async (value: string) => {
+    await expect(moreButton(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => focusedTag(page)).toBe('c2-menu-item');
+    // By the arrows: the menu takes letters typed within 600ms of the last ones for the same word.
+    while (!(await moreRow(page, value).evaluate((row) => row === document.activeElement))) {
+      const row = await page.evaluateHandle(() => document.activeElement);
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => row.evaluate((was) => was !== document.activeElement)).toBe(true);
+    }
+    await page.keyboard.press('Enter');
+    await expect(moreRow(page, 'settings')).toBeHidden();
+  };
+  const dialog = (name: string) => page.getByRole('dialog', { name });
+
+  // Tab goes on in the order seen: New, the bell, More.
+  await page.locator('.navbar__new-button').focus();
+  await page.keyboard.press('Tab');
+  await expect(bell(page)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(moreButton(page)).toBeFocused();
+
+  await expect(moreRow(page, 'older')).toContainText('3');
+  await choose('older');
+  await expect(page.locator('c2-sheet.older .older__note')).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('c2-sheet.older')).not.toHaveAttribute('open');
+
+  await choose('today');
+  await expect(dialog('Today’s plans')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('10:30 Doctor');
+  await page.keyboard.press('Enter');
+  await expect(dialog('Today’s plans')).toContainText('Doctor');
+  await page.keyboard.press('Escape');
+  await expect(moreRow(page, 'today')).toContainText('1');
+
+  // The tags picked are said by the button, and by their row.
+  await choose('tags');
+  await expect(dialog('Show the notes of a tag')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('ntm-note-card')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(dialog('Show the notes of a tag')).toBeHidden();
+  await expect(more).toHaveAccessibleName('More: home');
+  await expect(moreRow(page, 'tags')).toContainText('home');
+
+  await choose('archive');
+  await expect(page.locator('.navbar__title')).toHaveText('Archive');
+  await expect(more).toHaveAccessibleName('More: Archive');
+  await expect(moreRow(page, 'archive')).toHaveJSProperty('checked', true);
+  // Nothing scrolls under the header there.
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+  await page.locator('.navbar__workspace').getByRole('button', { name: 'My notes', exact: true }).click();
+  await expect(page.locator('ntm-note-card')).toHaveCount(10);
+  await expect(moreRow(page, 'archive')).toHaveJSProperty('checked', false);
+  await expect(more).toHaveAccessibleName('More');
+
+  await moreButton(page).focus();
+  await choose('settings');
+  await expect(page.locator('ntm-settings-panel c2-sheet')).toHaveJSProperty('open', true);
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/settings/);
+  await moreButton(page).focus();
+  await choose('plan');
+  await expect(page).toHaveURL(/#\/plan$/);
+});
+
+test.describe('the search of a narrow window', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 800 } });
+
+  test('is a button that opens it, and it closes again once it is left', async ({ page }) => {
+    await fullHeader(page, 'en');
+    const button = page.locator('.navbar__search-button');
+    const field = page.locator('.navbar__search-field');
+    const input = field.locator('input');
+    const result = page.locator('c2-autocomplete c2-list-item', { hasText: 'Note 5' });
+    await expect(field).toBeHidden();
+
+    // The first letter typed is the search's, and the note picked is lit up.
+    await button.click();
+    await page.keyboard.type('Note 5');
+    await expect(input).toHaveValue('Note 5');
+    await expect(bell(page)).toBeInViewport({ ratio: 1 });
+    await result.click();
+    await expect(page.locator('ntm-note-card.note--blink')).toHaveCount(1);
+    await expect(field).toBeHidden();
+    // Back under the pointer or not, New waits to be pointed at.
+    await expect(page.locator('.navbar__new')).toHaveJSProperty('open', false);
+
+    await button.tap();
+    await input.fill('Note 5');
+    await result.tap();
+    await expect(page.locator('ntm-note-card.note--blink')).toHaveCount(1);
+    await expect(field).toBeHidden();
+
+    // The shortcut opens it too; Escape gives the focus back to the button. Left for somewhere else, it closes.
+    await page.keyboard.press('Escape');
+    await page.locator('.navbar__logo').focus();
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(button).toBeFocused();
+    await button.click();
+    await bell(page).click();
+    await expect(notifications(page)).toBeVisible();
+    await expect(field).toBeHidden();
+    await page.keyboard.press('Escape');
+
+    // Words that filter the Archive stay in sight. In a wider window, the field is there all along.
+    await chooseMore(page, 'archive');
+    await button.click();
+    await page.keyboard.type('nothing like it');
+    await page.locator('main.board').click({ position: { x: 5, y: 300 } });
+    await expect(input).toHaveValue('nothing like it');
+    await expect(field).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator('.navbar__workspace')).toBeVisible();
+    await expect(input).toHaveValue('nothing like it');
+  });
 });
 
 test('search finds a note and highlights it, and opens a page', async ({ page }) => {
@@ -3763,9 +3918,11 @@ test.describe('plan', () => {
     await expect(page).toHaveURL(/#\/main-board/);
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 390, height: 850 });
-    await expect(button).toBeVisible();
+    await expect(button).toBeHidden();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await button.click();
+    await page.locator('.navbar__more-button').click();
+    await expect(page.locator('.navbar__more c2-menu-item[value="today"]')).toContainText('7');
+    await page.locator('.navbar__more c2-menu-item[value="today"]').click();
     await expect(overlay).toHaveJSProperty('open', true);
     await page.waitForTimeout(300);
     await shot(page, 'today-plans-mobile');
@@ -3818,7 +3975,7 @@ test('Older notes fits a narrow window in French: its kinds scroll in their row,
   });
   await page.reload();
   await openBoard(page);
-  await page.locator('.navbar__older').click();
+  await chooseMore(page, 'older');
   const body = page.locator('c2-sheet.older .c2-sheet__body');
   await expect(page.locator('c2-sheet.older .older__note').first()).toBeVisible();
   await page

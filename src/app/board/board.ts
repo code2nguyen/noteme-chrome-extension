@@ -1,5 +1,6 @@
 import {
   afterNextRender,
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -18,8 +19,10 @@ import { Actions, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
 import { LiveAnnouncer } from '@c2n/core/live-region.js';
 import type { Autocomplete, AutocompleteSelectEventDetail } from '@c2n/components/autocomplete';
+import type { IconButton } from '@c2n/components/icon-button';
 import type { MasonryLayoutChangeDetail, MasonryLayoutSnapshot } from '@c2n/components/masonry';
 import type { Menu, MenuSelectEventDetail } from '@c2n/components/menu';
+import type { Overlay } from '@c2n/components/overlay';
 import type { SearchFieldSearchDetail } from '@c2n/components/search-field';
 import { Dictionary } from '@ngrx/entity';
 import { combineLatest, of, ReplaySubject } from 'rxjs';
@@ -50,6 +53,8 @@ import { SettingsService } from '../settings/settings.service';
 import { ArchiveView } from './archive-view';
 import { NoteCard } from './note-card';
 import { FlowCard } from './flow-card';
+import { Fold, foldHeader, foldsAt } from './header-fold';
+import { openPanel } from './open-panel';
 import { cardRows, MIN_CARD_COLUMNS, minCardRows, pageLines, storedRows } from './card-rows';
 import { PageCard } from './page-card';
 import { NotePreview } from './note-preview';
@@ -143,9 +148,8 @@ const PLACE_LENGTH = 20;
     WorkspaceSwitcher,
   ],
   templateUrl: './board.html',
-  styleUrl: './board.scss',
+  styleUrls: ['./board.scss', './header-fold.scss'],
   host: {
-    '[style.--navbar-height.px]': 'barHeight()',
     '(window:scroll)': 'onScroll()',
     '(document:keydown)': 'onKey($event)',
     '(document:visibilitychange)': 'onVisibilityChange()',
@@ -194,7 +198,7 @@ export class Board {
   private newMenuFocusWait?: () => void;
   private newHoverMuted = false;
   /** Removes the listener that lifts newHoverMuted, when it lifts or the board goes. */
-  private readonly newHoverWatch = new AbortController();
+  private newHoverWatch = new AbortController();
   private readonly route = inject(ActivatedRoute);
 
   readonly ExtensionId = ExtensionId;
@@ -402,8 +406,24 @@ export class Board {
   }
 
   private readonly bar = viewChild.required<ElementRef<HTMLElement>>('bar');
-  /** The bar's height, more than one row's in a narrow window: the Archive and the empty board take what it leaves. */
-  readonly barHeight = signal(72);
+  private readonly moreMenu = viewChild.required<ElementRef<Menu>>('moreMenu');
+  private readonly moreButton = viewChild.required<ElementRef<IconButton>>('moreButton');
+  private readonly searchButton = viewChild.required<ElementRef<IconButton>>('searchButton');
+  private readonly tagsPicker = viewChild<ElementRef<Overlay>>('tagsPicker');
+  readonly agenda = viewChild(TodayAgenda);
+  /** How much of the header is folded, for want of room on its row (header-fold.ts). */
+  private readonly foldLevel = signal(0);
+  readonly folded = computed<ReadonlySet<Fold>>(() => new Set(foldsAt(this.foldLevel())));
+  private readonly searchOpen = signal(false);
+  /** The search is in use, or holds words: its field shows where the header has room only for its button. */
+  readonly searchShown = computed(() => this.searchOpen() || this.query() !== '');
+  /** What is shown now that was chosen in the More menu: the Archive, or the tags picked. */
+  readonly moreState = computed(() => {
+    if (!this.inNotesView()) {
+      return this.folded().has('archive') ? this.t('common.archive') : '';
+    }
+    return this.folded().has('tags') ? this.pickedTags().join(', ') : '';
+  });
 
   readonly olderOpen = signal(false);
   private readonly olderAnnouncerRoot = viewChild.required<ElementRef<HTMLElement>>('olderAnnouncer');
@@ -550,18 +570,16 @@ export class Board {
     toObservable(this.olderOpen).subscribe((open) => this.toasts.bellCovered(open));
     this.toasts.said.pipe(takeUntilDestroyed()).subscribe((text) => this.sayInOlder(text));
     this.deletion.backElsewhere = (item, title) => this.backElsewhere(item, title);
-    const barWatch = new ResizeObserver(() => this.barHeight.set(this.bar().nativeElement.offsetHeight));
+    this.keepHeaderOnOneRow();
     inject(DestroyRef).onDestroy(() => {
       this.boardLoadedSubscription.unsubscribe();
       clearTimeout(this.newMenuTimer);
       this.newHoverWatch.abort();
-      barWatch.disconnect();
       this.toasts.bellCovered(false);
       this.olderAnnouncer?.destroy();
       this.deletion.backElsewhere = undefined;
     });
     afterNextRender(() => {
-      barWatch.observe(this.bar().nativeElement);
       // A click on New writes a note; resting on it opens the menu of every kind.
       this.newMenu()?.nativeElement.addEventListener('click', (event) => this.onNewClick(event), true);
     });
@@ -605,7 +623,7 @@ export class Board {
           });
       }
       if (params.has('search')) {
-        afterNextRender(() => this.searchField()?.nativeElement.focus(), { injector });
+        afterNextRender(() => this.focusSearch(), { injector });
       }
       const show = params.get('show');
       if (show) {
@@ -732,7 +750,46 @@ export class Board {
     this.query.set((event as CustomEvent<{ query: string }>).detail.query);
   }
 
+  focusSearch(): void {
+    this.searchOpen.set(true);
+    // Shown at once where only its button was: the first letters typed are the search's.
+    this.bar().nativeElement.classList.add('navbar--searching');
+    this.searchField()?.nativeElement.focus();
+  }
+
+  /** The focus left the search: back to its button. In the Archive its words stay, with the notes that match them. */
+  onSearchLeft(event: FocusEvent): void {
+    const inside = (event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null);
+    // The window lost the focus, not the field: it has it again on the way back.
+    if (inside || !document.hasFocus()) {
+      return;
+    }
+    if (this.folded().has('search') && this.inNotesView()) {
+      this.query.set('');
+    }
+    this.closeSearch();
+  }
+
+  onSearchEscape(): void {
+    if (this.folded().has('search')) {
+      this.query.set('');
+      this.closeSearch();
+      this.searchButton().nativeElement.focus();
+    }
+  }
+
+  private closeSearch(): void {
+    if (this.searchOpen() && this.folded().has('search')) {
+      // New comes back, perhaps under the pointer: that does not open its menu.
+      this.muteNewHover();
+    }
+    this.searchOpen.set(false);
+    // At once, as it opened.
+    this.bar().nativeElement.classList.toggle('navbar--searching', this.searchShown());
+  }
+
   selectSearchResult(event: Event): void {
+    this.closeSearch();
     const { item } = (event as CustomEvent<AutocompleteSelectEventDetail>).detail;
     const id = (item as SearchSuggestion).id;
     if (id.startsWith(TAG_RESULT)) {
@@ -768,6 +825,91 @@ export class Board {
     void this.router
       .navigate([], { queryParams: { workspace: workspaceQuery(workspace) } })
       .then(() => this.highlight(id));
+  }
+
+  /**
+   * Folds what the header's row has no room for, again when its width or what it holds changes. The header is measured
+   * before it is painted when it is its width that changed; a change in it (a font, a count, a name) waits for the
+   * next frame, as folding changes the very sizes that are watched.
+   */
+  private keepHeaderOnOneRow(): void {
+    let frame = 0;
+    const fitSoon = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => this.fitHeader());
+    };
+    const watch = new ResizeObserver((entries) => {
+      if (entries.some(({ target }) => target === this.bar().nativeElement)) {
+        this.fitHeader();
+      } else {
+        fitSoon();
+      }
+    });
+    afterRenderEffect(() => {
+      // What the header holds: its sizes tell the rest, but not those of what is folded.
+      this.i18n.locale();
+      this.planOn();
+      this.inNotesView();
+      this.tagUses();
+      this.pickedTags();
+      this.older();
+      this.workspace();
+      this.searchShown();
+      const bar = this.bar().nativeElement;
+      watch.observe(bar);
+      for (const child of bar.children) {
+        watch.observe(child);
+      }
+      fitSoon();
+    });
+    inject(DestroyRef).onDestroy(() => {
+      watch.disconnect();
+      cancelAnimationFrame(frame);
+    });
+  }
+
+  private fitHeader(): void {
+    const bar = this.bar().nativeElement;
+    // The search in use hides its neighbours: measured with them back. The field stays drawn, to keep the focus.
+    const searching = this.searchShown();
+    bar.classList.toggle('navbar--measuring', searching);
+    bar.classList.remove('navbar--searching');
+    const level = foldHeader(bar, this.foldLevel());
+    bar.classList.toggle('navbar--searching', searching);
+    bar.classList.remove('navbar--measuring');
+    if (level === this.foldLevel()) {
+      return;
+    }
+    this.foldLevel.set(level);
+    const more = this.moreMenu().nativeElement;
+    if (level === 0 && more.open) {
+      more.open = false;
+    }
+    // The keyboard was on a button that folded, or on More, which has gone: it stays in the header.
+    const focused = document.activeElement;
+    if (focused && bar.contains(focused) && !focused.checkVisibility()) {
+      (level > 0 ? this.moreButton().nativeElement : bar.querySelector<HTMLElement>('.navbar__settings'))?.focus();
+    }
+  }
+
+  onMoreMenu(event: Event): void {
+    const value = (event as CustomEvent<MenuSelectEventDetail>).detail.value;
+    this.afterMenuCloses(this.moreMenu().nativeElement, () => {
+      if (value === 'older') {
+        this.olderOpen.set(true);
+      } else if (value === 'tags') {
+        const picker = this.tagsPicker()?.nativeElement;
+        if (picker) {
+          openPanel(picker);
+        }
+      } else if (value === 'today') {
+        this.agenda()?.show();
+      } else if (value === 'archive') {
+        this.openArchive();
+      } else if (value === 'settings') {
+        this.openSettings();
+      }
+    });
   }
 
   /**
@@ -842,6 +984,8 @@ export class Board {
 
   /** Ignore the pointer resting on New until it moves off it (see newHoverMuted). */
   private muteNewHover(): void {
+    this.newHoverWatch.abort();
+    this.newHoverWatch = new AbortController();
     this.newHoverMuted = true;
     const onMove = (event: PointerEvent) => {
       if (!(event.target as Element | null)?.closest?.('.navbar__new')) {
@@ -892,23 +1036,29 @@ export class Board {
       this.create(kind);
       return;
     }
-    // The menu hands the focus back to New as it closes, which would take it from the new note: create the note once
-    // the menu has closed (or soon, should it not say so).
-    let created = false;
-    const createOnce = () => {
-      if (!created) {
-        created = true;
+    this.afterMenuCloses(menu, () => this.create(kind));
+  }
+
+  /**
+   * Do what a menu's row says once the menu has closed (or soon, should it not say so): it hands the focus back to its
+   * button as it closes, which would take it from the new note or the panel the row opens.
+   */
+  private afterMenuCloses(menu: Menu, run: () => void): void {
+    let done = false;
+    const once = () => {
+      if (!done) {
+        done = true;
         menu.removeEventListener('toggle', onToggle);
-        this.create(kind);
+        run();
       }
     };
     const onToggle = (toggle: Event) => {
       if ((toggle as ToggleEvent).newState === 'closed') {
-        setTimeout(createOnce);
+        setTimeout(once);
       }
     };
     menu.addEventListener('toggle', onToggle);
-    setTimeout(createOnce, 300);
+    setTimeout(once, 300);
   }
 
   /** N for a note, P for a page, F for a flow, T for a to-do list, S for a sheet (on the Notes view, where they land), when the keyboard is not busy in a field or an editor. */
@@ -919,7 +1069,7 @@ export class Board {
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      this.searchField()?.nativeElement.focus();
+      this.focusSearch();
       return;
     }
     const kind = NEW_KEYS[event.key.toLowerCase()];

@@ -1,0 +1,76 @@
+// The board's header in a narrow window: what header-fold.ts folds, by the name it writes in `data-fold`, and the More
+// menu that holds it.
+.navbar__more {
+  --c2-menu--min-width: 220px;
+  --c2-menu-item__icon--size: 16px;
+  --c2-menu-item--min-height: 36px;
+  --c2-menu-item--font-size: calc(14px * var(--ntm-text-scale));
+}
+
+// What is shown now, the Archive or the notes of some tags, was chosen in the menu.
+.navbar__more-button--current {
+  --c2-icon-button--background-color: color-mix(in srgb, var(--c2-theme--color-primary) 14%, transparent);
+  --c2-icon-button__icon--color: var(--c2-theme--color-primary);
+}
+
+.navbar__logo,
+.navbar__search-button {
+  flex: none;
+}
+
+.navbar__search-button,
+.navbar:not([data-fold]) .navbar__more,
+.navbar[data-fold~='settings'] .navbar__settings,
+.navbar[data-fold~='tags'] .navbar__tags,
+.navbar[data-fold~='older'] .navbar__older {
+  display: none;
+}
+
+.navbar[data-fold~='search'] {
+  .navbar__search {
+    display: none;
+  }
+
+  .navbar__search-button {
+    display: block;
+  }
+}
+
+// The search used in a narrow window: the field has the row, but for the logo, the bell and the More menu.
+.navbar--searching[data-fold~='search'] {
+  .navbar__search {
+    display: flex;
+  }
+
+  .navbar__search-button,
+  .navbar__views,
+  .navbar__new {
+    display: none;
+  }
+}
+
+// While that is measured (board.ts, fitHeader): out of the row, not hidden, which would take the focus from it.
+.navbar--measuring[data-fold~='search'] .navbar__search {
+  position: absolute;
+  display: flex;
+  width: 0;
+  min-width: 0;
+}
+
+// New, down to its plus.
+.navbar[data-fold~='new'] {
+  .navbar__new-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .navbar__new-button {
+    --c2-button__container--gap: 0px;
+    --c2-button__container--padding-left: 10px;
+    --c2-button__container--padding-right: 10px;
+  }
+}

@@ -16,15 +16,18 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  input,
   signal,
   viewChild,
 } from '@angular/core';
+import type { Overlay } from '@c2n/components/overlay';
 import type { TextField } from '@c2n/components/text-field';
 import { I18n } from '../i18n/i18n.service';
 import { expandPlans, fromIsoDay, isoDay, minutesOf, parseQuickAdd, PlanItem, plansOn } from '../plan/plan';
 import { PlanService } from '../plan/plan.service';
 import { formatTime } from '../settings/settings';
 import { SettingsService } from '../settings/settings.service';
+import { openPanel } from './open-panel';
 
 export function formatAgendaTime(time: string, day: string, clock: '12h' | '24h', locale: string): string {
   if (time === '24:00') return time;
@@ -60,6 +63,9 @@ export class TodayAgenda {
   );
   readonly open = signal(false);
   readonly addError = signal(false);
+  /** What the panel opens under when the header has folded these buttons into its More menu. */
+  readonly anchor = input<HTMLElement>();
+  private readonly panel = viewChild.required<ElementRef<Overlay>>('panel');
   private readonly field = viewChild<ElementRef<TextField>>('todayField');
   readonly items = computed(() => plansOn(expandPlans(this.plans.items(), this.today(), this.today()), this.today()));
   private readonly nowMinutes = computed(() => {
@@ -96,6 +102,11 @@ export class TodayAgenda {
       this.now.set(Date.now());
       this.scheduleClock();
     }
+  }
+
+  /** Opened from the More menu. */
+  show(): void {
+    openPanel(this.panel().nativeElement);
   }
 
   past(item: PlanItem): boolean {

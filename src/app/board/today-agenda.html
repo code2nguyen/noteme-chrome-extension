@@ -17,8 +17,15 @@
     </c2-button>
   </c2-button-group>
 </div>
-<c2-overlay id="today-agenda" placement="bottom-end" free-width (toggle)="open.set($any($event).newState === 'open')">
-  <section class="today-agenda" role="dialog" [attr.aria-label]="t('board.todayPlans')">
+<c2-overlay
+  #panel
+  id="today-agenda"
+  placement="bottom-end"
+  free-width
+  [anchor]="anchor()"
+  (toggle)="open.set($any($event).newState === 'open')"
+>
+  <section class="today-agenda" role="dialog" tabindex="-1" [attr.aria-label]="t('board.todayPlans')">
     <div class="today-agenda__header">
       <strong>{{ t('board.todayPlans') }}</strong>
       <span>{{ todayLabel() }}</span>
