@@ -59,9 +59,10 @@ const modelOptions = (language: string): LanguageModelOptions => ({
  */
 @Injectable({ providedIn: 'root' })
 export class PageAi {
-  /** Whether this browser, on this computer, has a model to offer: nothing is shown of it otherwise. */
-  readonly offered = signal(false);
+  /** Whether this browser, on this computer, has a model to offer; undefined until `check` has asked. */
+  readonly offered = signal<boolean | undefined>(undefined);
 
+  /** Only once the person has switched AI on in Settings: until then Chrome is asked nothing. */
   async check(): Promise<void> {
     const available = await Promise.all([this.availability('summary', 'en'), this.availability('tags', 'en')]);
     this.offered.set(!available.includes('unavailable'));

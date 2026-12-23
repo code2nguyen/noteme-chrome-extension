@@ -45,6 +45,8 @@ import { DataService } from '../services/data.service';
 import { INSTANCE_ID } from '../services/instance-id';
 import { Toasts } from '../services/toasts';
 import { pageMarkdownToText } from '../services/utils';
+import { hasFeature } from '../settings/settings';
+import { SettingsService } from '../settings/settings.service';
 import { TagsField } from '../tags/tags-field';
 import { cleanTags } from '../tags/tags';
 import { selectWorkspaceOf } from '../workspace/select-workspace';
@@ -80,6 +82,7 @@ export class PageView {
   private readonly instanceId = inject(INSTANCE_ID);
   private readonly injector = inject(Injector);
   private readonly toasts = inject(Toasts);
+  private readonly settings = inject(SettingsService).settings;
   private readonly titleField = viewChild<ElementRef<InlineEdit>>('titleField');
   private readonly editor = viewChild<ElementRef<PageEditor>>('editor');
   private readonly bar = viewChild<ElementRef<HTMLElement>>('bar');
@@ -90,8 +93,10 @@ export class PageView {
   /** Draws the notes' images (and saves those pasted into an editable one). */
   readonly images = inject(ImageStore);
 
-  /** Chrome's on-device AI: its rows are in the menu only where there is one. */
-  readonly ai = inject(PageAi);
+  private readonly ai = inject(PageAi);
+  private readonly aiSwitchedOn = computed(() => hasFeature(this.settings(), 'ai'));
+  /** Chrome's on-device AI: its rows are in the menu once switched on in Settings, where Chrome has a model. */
+  readonly aiOn = computed(() => this.aiSwitchedOn() && this.ai.offered() === true);
   /** What it was asked about the page: its dialog is open. */
   readonly aiAction = signal<PageAiAction | null>(null);
   readonly aiText = computed(() => pageText(this.title(), this.value()));
@@ -152,7 +157,11 @@ export class PageView {
   });
 
   constructor() {
-    void this.ai.check();
+    effect(() => {
+      if (this.aiSwitchedOn()) {
+        void this.ai.check();
+      }
+    });
     this.dataService.loadAllArtBoardItems();
     combineLatest([
       this.route.paramMap.pipe(map((params) => params.get('id') ?? '')),

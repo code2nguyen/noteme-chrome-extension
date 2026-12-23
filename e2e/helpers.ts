@@ -162,6 +162,8 @@ export interface AiCalls {
   prompts: string[];
   destroyed: number;
   downloadsAborted: number;
+  /** How often it was asked whether it is there. */
+  asked: number;
 }
 
 /**
@@ -172,9 +174,10 @@ export async function stubAi(target: Page | BrowserContext, stub: AiStub = {}): 
   await target.addInitScript((stub) => {
     let availability = stub.availability ?? 'available';
     let failures = stub.failures ?? 0;
-    const calls = { created: [] as string[], prompts: [] as string[], destroyed: 0, downloadsAborted: 0 };
+    const calls = { created: [] as string[], prompts: [] as string[], destroyed: 0, downloadsAborted: 0, asked: 0 };
     const api = (name: string, answer: () => string) => ({
       availability: (options: { outputLanguage?: string; expectedOutputs?: { languages: string[] }[] }) => {
+        calls.asked += 1;
         const language = options.outputLanguage ?? options.expectedOutputs?.[0].languages[0] ?? '';
         return Promise.resolve(stub.languages?.includes(language) === false ? 'unavailable' : availability);
       },

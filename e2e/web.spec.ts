@@ -4053,10 +4053,12 @@ test.describe('on-device AI on a page', () => {
       return value ? JSON.parse(value) : undefined;
     });
 
-  /** A page with a text and the tag "client", its AI stubbed. */
+  /** A page with a text and the tag "client", AI switched on and stubbed. */
   async function openPage(page: Page, stub: AiStub, text = LONG): Promise<void> {
     await stubAi(page, stub);
     await page.evaluate((text) => {
+      const settings = JSON.parse(localStorage.getItem('noteme-settings') ?? '{}');
+      localStorage.setItem('noteme-settings', JSON.stringify({ features: ['plan', 'ai'], ...settings }));
       const set = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
       const dates = { createdDate: '2026-12-01T10:00:00.000Z', modifiedDate: '2026-12-01T10:00:00.000Z' };
       set('_ART_BOARD_ITEM__IDS', ['ai']);
@@ -4086,6 +4088,44 @@ test.describe('on-device AI on a page', () => {
     await page.locator('.page-bar').getByRole('button', { name: 'Paper actions' }).click();
     await page.locator(`${PAGE_MENU} c2-menu-item[value="${value}"]`).click();
   }
+
+  test('AI is off until switched on in Settings, and Chrome is asked nothing before', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('noteme-settings', JSON.stringify({ features: ['plan'] })));
+    await openPage(page, { summary: '* One' });
+    const rows = page.locator(`${PAGE_MENU} c2-menu-item[value^="ai-"]`);
+    const openMenu = async () => {
+      await page.locator('.page-bar').getByRole('button', { name: 'Paper actions' }).click();
+      await expect(page.locator(`${PAGE_MENU} c2-menu-item[value="archive"]`)).toBeVisible();
+    };
+    await openMenu();
+    await expect(rows).toHaveCount(0);
+    expect((await aiCalls(page)).asked).toBe(0);
+
+    await page.goto('/#/?settings=1');
+    const status = page.locator('ntm-settings-panel .settings__ai');
+    await expect(page.locator('ntm-settings-panel c2-select.settings__features')).toHaveJSProperty('value', ['plan']);
+    await expect(status).toHaveCount(0);
+    await page.locator('ntm-settings-panel c2-select.settings__features').click();
+    await page.locator('c2-list-item', { hasText: 'Summarize a paper' }).click();
+    await page.keyboard.press('Escape');
+    await expect(status).toContainText('open a paper, then its');
+    await shot(page, 'ai-settings');
+
+    await page.goto('/#/page/ai');
+    await expect(pageSurface(page)).toBeVisible();
+    await openMenu();
+    await expect(rows).toHaveCount(2);
+    await rows.first().click();
+    await expect(dialog(page).locator('li')).toHaveText('One');
+  });
+
+  test('Settings says when Chrome has no model for this computer', async ({ page }) => {
+    await stubAi(page, { availability: 'unavailable' });
+    await page.evaluate(() => localStorage.setItem('noteme-settings', JSON.stringify({ features: ['ai'] })));
+    await page.goto('/#/?settings=1');
+    await page.reload();
+    await expect(page.locator('ntm-settings-panel .settings__ai')).toContainText('no model for this computer');
+  });
 
   test('a summary is previewed, and goes over the page only once accepted, as plain text', async ({ page }) => {
     const summary =

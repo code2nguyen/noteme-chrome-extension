@@ -54,6 +54,12 @@ export const settingsFr: Translation<typeof settingsEn> = {
     'Des parties facultatives de Noteme. Désactivée, une fonctionnalité quitte les menus ; ce que vous avez créé avec est conservé.',
   'settings.feature.plan': 'Agenda',
   'settings.feature.plan.description': 'Un calendrier à la semaine et au mois pour ce que vous prévoyez',
+  'settings.feature.ai': 'IA',
+  'settings.feature.ai.description': 'Résumer une feuille ou lui trouver des étiquettes, sur cet ordinateur',
+  'settings.feature.ai.where':
+    'IA : ouvrez une feuille, puis son menu •••, pour la résumer ou lui trouver des étiquettes. Le modèle de Chrome n’est téléchargé qu’avec votre accord.',
+  'settings.feature.ai.unavailable':
+    'IA : Chrome n’a pas de modèle pour cet ordinateur. Il faut une version récente de Chrome, 22 Go d’espace libre, et une carte graphique de plus de 4 Go de mémoire ou 16 Go de RAM.',
   'settings.plan': 'Agenda',
   'settings.weekStart': 'La semaine commence le',
   'settings.weekStart.monday': 'Lundi',

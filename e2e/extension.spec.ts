@@ -1093,6 +1093,15 @@ test('the language of a page decides, not that of Noteme: Vietnamese is refused,
   newTab,
 }) => {
   await stubAi(context, { summary: '* Livraison le 15 mars' });
+  // Switched on in Settings, and still on in a new tab.
+  const first = await newTab();
+  await first.goto(first.url().split('#')[0] + '#/?settings=1');
+  const features = first.locator('ntm-settings-panel c2-select.settings__features');
+  await features.click();
+  await first.locator('c2-list-item', { hasText: 'Summarize a paper' }).click();
+  await first.keyboard.press('Escape');
+  await expect(features).toHaveJSProperty('value', ['plan', 'ai']);
+  await expect(first.locator('.settings__ai')).toContainText('open a paper');
   const page = await newTab();
   await openBoard(page);
   await newPage(page);

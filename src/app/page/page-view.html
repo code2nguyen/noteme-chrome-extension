@@ -47,7 +47,7 @@
         {{ t('page.contents') }}
       </c2-menu-item>
       <hr />
-      @if (ai.offered()) {
+      @if (aiOn()) {
         <c2-menu-item value="ai-summary">
           <c2-phosphor-sparkle slot="prefix-icon"></c2-phosphor-sparkle>
           {{ t('page.ai.summary.menu') }}

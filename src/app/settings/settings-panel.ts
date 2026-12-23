@@ -28,6 +28,7 @@ import { REMINDER_LEADS, ReminderLead } from '../services/device-settings';
 import { DeviceSettingsService } from '../services/device-settings.service';
 import { SeenSync, syncNews } from '../services/sync-status';
 import { SyncStatusService } from '../services/sync-status.service';
+import { PageAi } from '../ai/page-ai.service';
 import { Feature, FEATURES, formatDate, hasFeature, Settings } from './settings';
 import { SettingsService } from './settings.service';
 import { formatBytes, readStorageUsage, StorageUsage } from './storage-usage';
@@ -49,6 +50,7 @@ export class SettingsPanel {
   private readonly device = inject(DeviceSettingsService);
   private readonly syncStatus = inject(SyncStatusService);
   private readonly i18n = inject(I18n);
+  private readonly ai = inject(PageAi);
   readonly t = this.i18n.t;
 
   readonly open = input(false);
@@ -70,6 +72,15 @@ export class SettingsPanel {
   /** Each language in its own name: whoever looks for theirs can read it. */
   readonly languages = LANGUAGES.map((id) => ({ id, name: LANGUAGE_NAMES[id] }));
   readonly planOn = computed(() => hasFeature(this.settings(), 'plan'));
+  /** With AI switched on: where to find it, or that Chrome has no model here; null until Chrome has said. */
+  readonly aiStatus = computed<MessageKey | null>(() => {
+    const offered = this.ai.offered();
+    if (!this.aiOn() || offered === undefined) {
+      return null;
+    }
+    return offered ? 'settings.feature.ai.where' : 'settings.feature.ai.unavailable';
+  });
+  private readonly aiOn = computed(() => hasFeature(this.settings(), 'ai'));
   /** Each date format, shown with today's date in the current language. */
   readonly dateFormats = computed(() =>
     (['long', 'short', 'numeric'] as const).map((format) => ({
@@ -182,6 +193,11 @@ export class SettingsPanel {
       // A sync that went through while the sheet was shut is not said when it opens.
       if (news && !this.askedSync) {
         untracked(() => this.sayDone());
+      }
+    });
+    effect(() => {
+      if (this.aiOn()) {
+        void this.ai.check();
       }
     });
     inject(DestroyRef).onDestroy(() => this.announcer?.destroy());
