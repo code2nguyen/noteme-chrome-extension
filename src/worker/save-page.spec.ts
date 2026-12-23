@@ -7,7 +7,6 @@ import {
   MAX_SELECTION,
   MAX_TITLE,
   pageNote,
-  READ_LIMIT,
   sameSelection,
   saveMenuItem,
   webAddress,
@@ -34,7 +33,7 @@ describe('pageNote', () => {
   it('saves the words selected with their line breaks, then the page', () => {
     const note = pageNote(
       { ...page, selectionText: 'Mix the flour. Let it rest.' },
-      { text: '\nMix the flour.  \r\n\r\n\r\n\r\n  Let it rest.\u2028\n', inLink: false },
+      { text: '\nMix the flour.  \r\n\r\n\r\n\r\n  Let it rest.\u2028\n', cut: false, linkInWords: false },
       'en',
     );
     expect(note).toEqual({
@@ -48,21 +47,23 @@ describe('pageNote', () => {
     const click = { ...page, selectionText: 'Mix the flour. Let it rest.' };
     const expected = `Mix the flour. Let it rest.\n\n${PAGE}`;
     expect(pageNote(click, undefined, 'en')?.markdown).toBe(expected);
-    expect(pageNote(click, { text: '', inLink: false }, 'en')?.markdown).toBe(expected);
-    expect(pageNote(click, { text: 'Buy our flour!\nLet it rest.', inLink: false }, 'en')?.markdown).toBe(expected);
+    expect(pageNote(click, { text: '', cut: false, linkInWords: false }, 'en')?.markdown).toBe(expected);
+    expect(
+      pageNote(click, { text: 'Buy our flour!\nLet it rest.', cut: false, linkInWords: false }, 'en')?.markdown,
+    ).toBe(expected);
   });
 
   it('keeps a link and its words, which a right-click on a Mac selects', () => {
     const click = { ...page, selectionText: 'the flour', linkUrl: 'https://example.org/flour' };
     const expected = `the flour\nhttps://example.org/flour\n\n${PAGE}`;
-    expect(pageNote(click, { text: 'the flour', inLink: true }, 'en')?.markdown).toBe(expected);
+    expect(pageNote(click, { text: 'the flour', cut: false, linkInWords: false }, 'en')?.markdown).toBe(expected);
     // Not known whether the words are the link's: nothing is left out.
     expect(pageNote(click, undefined, 'en')?.markdown).toBe(expected);
   });
 
   it('saves the words selected alone when the click only happened to fall on a link among them', () => {
     const click = { ...page, selectionText: 'Mix the flour well', linkUrl: 'https://example.org/flour' };
-    expect(pageNote(click, { text: 'Mix the flour well', inLink: false }, 'en')?.markdown).toBe(
+    expect(pageNote(click, { text: 'Mix the flour well', cut: false, linkInWords: true }, 'en')?.markdown).toBe(
       `Mix the flour well\n\n${PAGE}`,
     );
   });
@@ -78,7 +79,7 @@ describe('pageNote', () => {
   it('keeps a title on one line, and cuts one too long with an ellipsis', () => {
     const title = '  # Bread\n- [ ] ![x](https://evil.example/x.png)\u0000\u2028\\ **now** ';
     expect(pageNote({ ...page, title }, undefined, 'en')?.markdown.split('\n')).toEqual([
-      '\\# Bread - [ ] ![x](https://evil.example/x.png) \\\\ \\*\\*now\\*\\*',
+      '\\# Bread - [ ] \\![x](https://evil.example/x.png) \\\\ \\*\\*now\\*\\*',
       'https://example.com/bread',
     ]);
     const long = pageNote({ ...page, title: 'word '.repeat(10_000) }, undefined, 'en')?.markdown.split('\n')[0];
@@ -97,7 +98,7 @@ describe('pageNote', () => {
   it('says where a selection too long was cut, in the language', () => {
     const text = 'word\n'.repeat(MAX_SELECTION);
     for (const language of LANGUAGES) {
-      const read = { text: text.slice(0, READ_LIMIT), inLink: false };
+      const read = { text: text.slice(0, MAX_SELECTION), cut: true, linkInWords: false };
       for (const note of [
         pageNote({ ...page, selectionText: text }, read, language),
         pageNote({ ...page, selectionText: text }, undefined, language),
@@ -152,6 +153,7 @@ describe('asWords', () => {
       '<u>no</u> <mark data-color="2">no</mark> <img src=x onerror=alert(1)> <script>alert(1)</script>',
       'C:\\new\\*.txt \\',
       '1 < 2 = 3 ~ 4',
+      'Wow!![chart](https://example.com/chart.png) \\![x](https://example.com/y.png)',
     ];
     expect(asWords(words.join('\n')).split('\n')).toEqual([
       '\\# Not a heading',
@@ -165,6 +167,7 @@ describe('asWords', () => {
       '\\<u>no\\</u> \\<mark data-color="2">no\\</mark> \\<img src=x onerror=alert(1)> \\<script>alert(1)\\</script>',
       'C:\\\\new\\\\\\*.txt \\\\',
       '1 \\< 2 = 3 ~ 4',
+      'Wow!\\![chart](https://example.com/chart.png) \\\\\\![x](https://example.com/y.png)',
     ]);
     expect(markdownToText(asWords(words.join('\n')))).toBe(words.join('\n'));
   });
@@ -192,20 +195,30 @@ describe('webAddress', () => {
     expect(webAddress('https://a.example/x)?')).toBe('https://a.example/x%29');
     expect(webAddress('https://a.example/?q=what?!')).toBe('https://a.example/?q=what%3F%21');
     expect(webAddress('https://a.example/?')).toBe('https://a.example/');
+    expect(webAddress('https://a.example/faq#Why_flour?')).toBe('https://a.example/faq#Why_flour%3F');
+  });
+
+  it('never changes where a query starts, nor the route of an app', () => {
+    expect(webAddress('https://a.example/x??')).toBe('https://a.example/x?%3F');
+    expect(webAddress('https://a.example/x?!')).toBe('https://a.example/x?%21');
+    expect(webAddress('https://a.example/x?)')).toBe('https://a.example/x?%29');
+    for (const route of ['https://a.example/#/route?', 'https://a.example/x??#!/Inc.', 'https://a.example/#!']) {
+      expect(webAddress(route)).toBe(route);
+    }
   });
 });
 
 describe('sameSelection', () => {
   it('compares the words, whatever the space between them', () => {
-    expect(sameSelection('a\n\nb\tc', 'a b c')).toBe(true);
-    expect(sameSelection('a\n\nb', 'a b c')).toBe(false);
-    expect(sameSelection('', '')).toBe(false);
+    expect(sameSelection({ text: 'a\n\nb\tc', cut: false }, 'a b c')).toBe(true);
+    expect(sameSelection({ text: 'a\n\nb', cut: false }, 'a b c')).toBe(false);
+    expect(sameSelection({ text: '', cut: false }, '')).toBe(false);
   });
 
   it('compares what was read of a selection too long to read whole', () => {
     const long = 'word '.repeat(MAX_SELECTION);
-    expect(sameSelection(long.slice(0, READ_LIMIT), long)).toBe(true);
-    expect(sameSelection(`x${long}`.slice(0, READ_LIMIT), long)).toBe(false);
+    expect(sameSelection({ text: long.slice(0, MAX_SELECTION), cut: true }, long)).toBe(true);
+    expect(sameSelection({ text: `x${long}`.slice(0, MAX_SELECTION), cut: true }, long)).toBe(false);
   });
 });
 

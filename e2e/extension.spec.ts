@@ -1287,6 +1287,111 @@ test.describe('on a page Noteme may read', () => {
     await expect.poll(() => paperText(card(page))).toBe(`One\nTwo\nThree\n\n${BREAD}`);
   });
 
+  test('a link is saved with the words selected, unless it is only one of them', async ({ context, newTab }) => {
+    const page = await newTab();
+    await openBoard(page);
+    const linkUrl = 'https://example.org/flour';
+    const { web, tab } = await openWebPage(
+      context,
+      `<p id="text">Mix the <a href="${linkUrl}">flour</a> well.</p>
+       <p id="icon">Knead <a href="https://example.org/icon"><svg width="20" height="20"></svg></a></p>
+       <p><a href="https://example.org/salt"><svg width="20" height="20"></svg></a>
+       <a style="user-select: none" href="https://example.org/yeast">Yeast</a>
+       <a href="https://example.org/water">Water</a></p>
+       <p id="button">Bake <a style="user-select: none" href="https://example.org/tools">Tools</a></p>
+       <p id="alone"><a href="https://example.org/oven">The oven</a></p>`,
+    );
+    const save = async (click: Click, expected: string) => {
+      const before = await page.locator('ntm-note-card').count();
+      await chooseSave(context, tab, click);
+      await expect(page.locator('ntm-note-card')).toHaveCount(before + 1);
+      await expect.poll(() => paperText(card(page))).toBe(`${expected}\n\n${BREAD}`);
+    };
+
+    // The click fell on a link among the words selected: they are what is saved.
+    const selectionText = await select(web, '#text');
+    await save({ selectionText, linkUrl }, 'Mix the flour well.');
+    // On another link, the paragraph being left selected, as it is by one without words to select: the link is meant.
+    for (const other of ['https://example.org/salt', 'https://example.org/yeast', 'https://example.org/water']) {
+      await save({ selectionText, linkUrl: other }, `Mix the flour well.\n${other}`);
+    }
+    // Also when it is among the words: its address is nowhere in them.
+    await save(
+      { selectionText: await select(web, '#icon'), linkUrl: 'https://example.org/icon' },
+      'Knead\nhttps://example.org/icon',
+    );
+    const button = await select(web, '#button');
+    await save({ selectionText: button, linkUrl: 'https://example.org/tools' }, `${button}\nhttps://example.org/tools`);
+    // All there is in the paragraph selected.
+    await save(
+      { selectionText: await select(web, '#alone'), linkUrl: 'https://example.org/oven' },
+      'The oven\nhttps://example.org/oven',
+    );
+  });
+
+  test('a link in a web component is saved with its words', async ({ context, newTab }) => {
+    const page = await newTab();
+    await openBoard(page);
+    const linkUrl = 'https://example.org/flour';
+    const { web, tab } = await openWebPage(context, '<div id="host"></div>');
+    await web.evaluate(() => {
+      const root = (document.querySelector('#host') as Element).attachShadow({ mode: 'open' });
+      root.innerHTML = '<p>See <a>Flour</a> again.</p>';
+    });
+    // Selected with the mouse, as a right-click does on a Mac: the range Chrome gives does not go into the component. A
+    // double click does not select a link's words, so it is one only after.
+    await web.locator('#host a').dblclick();
+    await web.locator('#host a').evaluate((link, linkUrl) => link.setAttribute('href', linkUrl), linkUrl);
+    const [inside, collapsed] = await web.evaluate(() => {
+      const selection = getSelection() as Selection;
+      return [selection.toString().trim(), selection.getRangeAt(0).collapsed] as const;
+    });
+    expect(inside).toBe('Flour');
+    expect(collapsed).toBe(true);
+    await chooseSave(context, tab, { selectionText: inside, linkUrl });
+    await expect(card(page)).toBeAttached();
+    await expect.poll(() => paperText(card(page))).toBe(`Flour\n${linkUrl}\n\n${BREAD}`);
+  });
+
+  test('a selection in a frame is saved with its line breaks', async ({ context, newTab }) => {
+    const page = await newTab();
+    await openBoard(page);
+    await context.route('https://example.com/frame', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<p id="a">Mix</p><p id="b">Rest</p>' }),
+    );
+    const { web, tab } = await openWebPage(context, '<p>Above</p><iframe src="/frame"></iframe>');
+    const frame = web.frame({ url: 'https://example.com/frame' });
+    await frame?.evaluate(() => getSelection()?.selectAllChildren(document.body));
+    const frameId = await (
+      await worker(context)
+    ).evaluate(async (tabId) => {
+      const frames = await chrome.scripting.executeScript({
+        target: { tabId, allFrames: true },
+        func: () => location.pathname,
+      });
+      return frames.find(({ result }) => result === '/frame')?.frameId;
+    }, tab.id);
+    expect(frameId).toBeGreaterThan(0);
+    await chooseSave(context, tab, { selectionText: 'Mix  Rest', frameId });
+    await expect(card(page)).toBeAttached();
+    await expect.poll(() => paperText(card(page))).toBe(`Mix\n\nRest\n\n${BREAD}`);
+  });
+
+  test('a long selection cut in the middle of an emoji keeps its line breaks', async ({ context, newTab }) => {
+    const page = await newTab();
+    await openBoard(page);
+    // The first half of an emoji is character 50,001.
+    const { web, tab } = await openWebPage(context, '<p id="a">Mix</p><p id="b"></p>');
+    await web.evaluate(() => {
+      (document.querySelector('#b') as Element).textContent = 'x'.repeat(50_000 - 5) + '😀'.repeat(10);
+    });
+    const selectionText = await select(web, '#a', '#b');
+    expect(await web.evaluate(() => getSelection()?.toString().charCodeAt(50_000))).toBe(0xd83d);
+    await chooseSave(context, tab, { selectionText });
+    await expect(card(page)).toBeAttached();
+    await expect.poll(() => paperText(card(page))).toMatch(/^Mix\n\nx+\n\[Cut here: .*\]\n\nHow to bake bread\n/);
+  });
+
   test('a page that does not answer does not hold the note back', async ({ context, newTab }) => {
     const page = await newTab();
     await openBoard(page);

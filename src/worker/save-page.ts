@@ -35,28 +35,51 @@ export const MAX_ADDRESS = 8_000;
 
 /** What was selected in the page. */
 export interface PageSelection {
+  /** Its words with their line breaks, up to MAX_SELECTION characters. */
   text: string;
-  /** The selection is inside one link: its words, as a right-click on a Mac selects them. */
-  inLink: boolean;
+  /** There was more. */
+  cut: boolean;
+  /** The link clicked is one among the words selected, which go beyond it: they are what was meant. */
+  linkInWords: boolean;
 }
 
 /**
  * Run in the page, in the extension's own world, where the page's scripts cannot answer for it: the selection with its
- * line breaks, `limit` characters at most. Chrome sends this function there as text: it can use nothing around it.
+ * line breaks, `limit` characters at most, and where the link clicked is in it, if one was. Chrome sends this function
+ * there as text: it can use nothing around it.
  */
-export function readSelection(limit: number): PageSelection {
+export function readSelection(limit: number, linkUrl: string): PageSelection {
   const active = document.activeElement;
-  if (active instanceof HTMLTextAreaElement && active.selectionStart < active.selectionEnd) {
-    return { text: active.value.slice(active.selectionStart, active.selectionEnd).slice(0, limit), inLink: false };
-  }
   const selection = getSelection();
-  const around = selection?.rangeCount ? selection.getRangeAt(0).commonAncestorContainer : null;
-  const element = around instanceof Element ? around : around?.parentElement;
-  return { text: String(selection ?? '').slice(0, limit), inLink: !!element?.closest('a[href]') };
+  const inField = active instanceof HTMLTextAreaElement && active.selectionStart < active.selectionEnd;
+  const all = inField ? active.value.slice(active.selectionStart, active.selectionEnd) : String(selection ?? '');
+  // Never half a character: Chrome would not give it back as it is.
+  const text = all.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
+  const squash = (words: string) => words.replace(/\s+/g, '');
+  const range = !inField && selection?.rangeCount ? selection.getRangeAt(0) : null;
+  const links = linkUrl
+    ? [...document.querySelectorAll<HTMLAnchorElement>('a[href]')].filter((link) => link.href === linkUrl)
+    : [];
+  return {
+    text,
+    cut: all.length > limit,
+    // Only when sure: a link out of the selection, in a web component (not found here), without words of its own (an
+    // icon) or whose words cannot be selected may be what was clicked, the selection only being left as it was.
+    linkInWords:
+      !!range &&
+      !range.collapsed &&
+      links.length > 0 &&
+      links.every((link) => {
+        const words = squash(link.innerText);
+        return (
+          words !== '' &&
+          getComputedStyle(link).userSelect !== 'none' &&
+          range.intersectsNode(link) &&
+          !words.includes(squash(text))
+        );
+      }),
+  };
 }
-
-/** How much `readSelection` is asked for: one character more than is kept says there was more. */
-export const READ_LIMIT = MAX_SELECTION + 1;
 
 const squash = (text: string): string => text.replace(/\s+/g, '');
 
@@ -64,25 +87,26 @@ const squash = (text: string): string => text.replace(/\s+/g, '');
  * Whether the selection read in the page is the one that was clicked, `selectionText`, which has lost its line breaks:
  * the page may have changed it since, or it was in a place that could not be read.
  */
-export function sameSelection(read: string, selectionText: string): boolean {
-  const [ours, clicked] = [squash(read), squash(selectionText)];
-  return ours !== '' && (read.length >= READ_LIMIT ? clicked.startsWith(ours) : clicked === ours);
+export function sameSelection({ text, cut }: Pick<PageSelection, 'text' | 'cut'>, selectionText: string): boolean {
+  const [ours, clicked] = [squash(text), squash(selectionText)];
+  return ours !== '' && (cut ? clicked.startsWith(ours) : clicked === ours);
 }
 
-/** What the notepad reads as a block at the start of a line: a heading, a bullet, a checkbox, an image. */
-const BLOCK = /^(?=[#-] |(?:[-+]\s+)?\[[ xX]\](?:\s|$)| {0,3}!\[)(\s*)/;
+/** What the notepad reads as a block at the start of a line: a heading, a bullet, a checkbox. */
+const BLOCK = /^(?=[#-] |(?:[-+]\s+)?\[[ xX]\](?:\s|$))/;
 
 /**
- * Words as the notepad's markdown that reads as those words: its marks (`**`, `~~`, `==`, `\`), its tags and what
- * starts a block get a backslash, as the notepad writes them itself.
+ * Words as the notepad's markdown that reads as those words: its marks (`**`, `~~`, `==`, `\`), its tags, its images
+ * and what starts a block get a backslash. An image is one for the notepad on a line of its own only, but anywhere for
+ * Noteme's search (`markdownToText`).
  */
 export function asWords(text: string): string {
   return text
     .split('\n')
     .map((line) =>
       line
-        .replace(/[\\*<]|~{2,}|={2,}/g, (marks) => [...marks].map((mark) => '\\' + mark).join(''))
-        .replace(BLOCK, '$1\\'),
+        .replace(/[\\*<]|~{2,}|={2,}|!(?=\[)/g, (marks) => [...marks].map((mark) => '\\' + mark).join(''))
+        .replace(BLOCK, '\\'),
     )
     .join('\n');
 }
@@ -113,8 +137,10 @@ function start(text: string): string {
 
 /**
  * A web address (http or https), whole and as the notepad links it: it takes the punctuation at the end of an address,
- * or a bracket opened nowhere in it, for the sentence's, so those are percent-encoded. Undefined for any other address
- * (`javascript:`, `data:`, `file:`, Chrome's own).
+ * or a bracket opened nowhere in it, for the sentence's, so those are percent-encoded: browsers and servers read them as
+ * the same. Not so for what could then lead elsewhere: the "?" a query starts with, and the route of an app (`#/…`,
+ * `#!…`), which its own script reads; that one stays as it is, its link maybe a character short, its text whole.
+ * Undefined for any other address (`javascript:`, `data:`, `file:`, Chrome's own).
  */
 export function webAddress(address: string | undefined): string | undefined {
   let url: URL;
@@ -126,17 +152,20 @@ export function webAddress(address: string | undefined): string | undefined {
   if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) {
     return undefined;
   }
-  if (url.href.length > MAX_ADDRESS) {
+  if (url.href.length > MAX_ADDRESS || /^#[/!]/.test(url.hash)) {
     return url.href;
   }
   // A "?" with nothing after it asks for nothing.
   let kept = !url.search && url.href.endsWith('?') && !url.hash ? url.href.slice(0, -1) : url.href;
   let end = '';
+  // The "?" that starts the query, if there is one.
+  const query = kept.split('#')[0].indexOf('?');
   const count = (char: string) => kept.split(char).length;
   while (
-    /[.,;:!?'"*]$/.test(kept) ||
-    (kept.endsWith(')') && count(')') > count('(')) ||
-    (kept.endsWith(']') && count(']') > count('['))
+    kept.length - 1 !== query &&
+    (/[.,;:!?'"*]$/.test(kept) ||
+      (kept.endsWith(')') && count(')') > count('(')) ||
+      (kept.endsWith(']') && count(']') > count('[')))
   ) {
     end = `%${kept
       .charCodeAt(kept.length - 1)
@@ -176,14 +205,14 @@ export function pageNote(click: PageClick, read: PageSelection | undefined, lang
     return kept && kept.length > MAX_ADDRESS ? texts['save.longAddress'] : kept;
   };
   const clicked = click.selectionText ?? '';
-  const inPage = read && sameSelection(read.text, clicked) ? read : undefined;
+  const inPage = read && sameSelection(read, clicked) ? read : undefined;
   const selected = inPage?.text ?? clicked;
-  const cut = selected.length > MAX_SELECTION;
+  const cut = inPage ? inPage.cut : selected.length > MAX_SELECTION;
   const words = cut ? `${cleanText(start(selected))}\n${texts['save.cut'](MAX_SELECTION)}` : cleanText(selected);
 
-  // A right-click on a link selects its words on a Mac: both are the link. Words that go beyond it are what was meant,
-  // wherever in them the click fell. Not known, both are kept.
-  const link = inPage && !inPage.inLink ? undefined : address(click.linkUrl);
+  // A right-click on a link selects its words on a Mac: both are the link. It is left out only when the page says it is
+  // one among the words selected; not known, both are kept.
+  const link = inPage?.linkInWords ? undefined : address(click.linkUrl);
 
   const page = address(click.pageUrl);
   const title = cutShort((click.title ?? '').replace(CONTROL, '').replace(/\s+/g, ' ').trim(), MAX_TITLE);

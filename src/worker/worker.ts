@@ -37,10 +37,10 @@ import {
   omniboxTarget,
 } from './omnibox';
 import {
+  MAX_SELECTION,
   pageNote,
   type PageNote,
   type PageSelection,
-  READ_LIMIT,
   readSelection,
   SAVE_MENU_ID,
   saveMenuItem,
@@ -332,13 +332,13 @@ const READ_MS = 1500;
  * the menu lets Noteme read this tab, until it goes to another page (`activeTab`). Undefined where Chrome says no: its
  * own pages, the store, a frame of another site, a PDF.
  */
-async function pageSelection(tabId: number, frameId: number): Promise<PageSelection | undefined> {
+async function pageSelection(tabId: number, frameId: number, linkUrl = ''): Promise<PageSelection | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const read = chrome.scripting.executeScript({
       target: { tabId, frameIds: [frameId] },
       func: readSelection,
-      args: [READ_LIMIT],
+      args: [MAX_SELECTION, linkUrl],
       // Not once the page has finished loading: now.
       injectImmediately: true,
     });
@@ -359,7 +359,7 @@ async function clickedNote(
 ): Promise<PageNote | undefined> {
   const { selectionText, linkUrl, pageUrl, frameId } = info;
   const [read, language] = await Promise.all([
-    selectionText && tab?.id !== undefined && tab.id >= 0 ? pageSelection(tab.id, frameId ?? 0) : undefined,
+    selectionText && tab?.id !== undefined && tab.id >= 0 ? pageSelection(tab.id, frameId ?? 0, linkUrl) : undefined,
     currentLanguage(),
   ]);
   return pageNote({ selectionText, linkUrl, pageUrl: pageUrl ?? tab?.url, title: tab?.title }, read, language);
