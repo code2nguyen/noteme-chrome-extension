@@ -5081,6 +5081,30 @@ test('What’s new closes when the view behind it changes: no key pressed in it 
   await expect(page.locator('ntm-note-card')).toHaveCount(1);
 });
 
+test('What’s new stays open when another tab shows another workspace', async ({ page, context }) => {
+  await page.evaluate(() => {
+    const date = new Date().toISOString();
+    const work = { id: 'work', name: 'Work', icon: 'work', color: 'blue', createdDate: date, modifiedDate: date };
+    localStorage.setItem('noteme-dev:WORKSPACE__work', JSON.stringify(work));
+  });
+  await page.reload();
+  await openBoard(page);
+  await page.locator('.navbar__settings').click();
+  await page.locator('ntm-settings-panel').getByRole('button', { name: 'See what’s new' }).click();
+  await expect(newsPanel(page)).toBeVisible();
+  const other = await context.newPage();
+  await mockPhotoSources(other);
+  await other.goto('/');
+  await other.evaluate(() => localStorage.setItem('noteme-selected-workspace', 'work'));
+  await expect(page).toHaveURL(/workspace=work/);
+  await other.close();
+  // Asked to close, it would still be fading out: what counts is whether it was.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(news(page)).toHaveJSProperty('open', true, { timeout: 1 });
+  await expect(newsPanel(page)).toBeVisible();
+  await expect(page).toHaveURL(/settings=1/);
+});
+
 test('a tour keeps its words until it is out of sight', async ({ page }) => {
   await updated(page, 'more-menu');
   await newsSign(page).click();

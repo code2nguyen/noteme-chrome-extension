@@ -72,6 +72,8 @@ export class WhatsNewPanel {
   private readonly tour = viewChild.required<ElementRef<Tour>>('tour');
   /** Bumped by each tour asked for and each one left, so one still waiting for its view does not start. */
   private run = 0;
+  /** What is behind the panel: the view, and the sheet over it. */
+  private behind = placeOf(this.router);
   /** The address the tour started at. */
   private url = '';
 
@@ -80,8 +82,12 @@ export class WhatsNewPanel {
       if (!(event instanceof NavigationEnd)) {
         return;
       }
-      // Gone back from under the panel: what is there now has the keyboard.
-      this.whatsNew.closePanel();
+      // Gone back from under the panel: what is there now has the keyboard. Another tab's workspace is no other place.
+      const behind = placeOf(this.router);
+      if (behind !== this.behind) {
+        this.behind = behind;
+        this.whatsNew.closePanel();
+      }
       // Gone to another view, or a sheet opened over this one: what the tour points at is out of sight.
       if (this.on && this.router.url !== this.url) {
         this.tour().nativeElement.open = false;
@@ -172,6 +178,11 @@ export class WhatsNewPanel {
   private onView({ view }: NewsTour): boolean {
     return this.router.url.split('?')[0] === view;
   }
+}
+
+function placeOf(router: Router): string {
+  const { settings, view } = router.parseUrl(router.url).queryParams as Record<string, string | undefined>;
+  return [router.url.split('?')[0], view, settings].join(' ');
 }
 
 /** For each step, the first of its controls on screen, or its first: the tour then shows the step on its own. */
