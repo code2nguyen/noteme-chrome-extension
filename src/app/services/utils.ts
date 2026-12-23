@@ -57,11 +57,11 @@ function outsideCode(markdown: string, rewrite: (text: string) => string): strin
   return result + rewrite(markdown.slice(last));
 }
 
-/** Strip the c2-notepad markup so the text can be indexed and previewed. */
+/** Strip the c2-notepad markup so the text can be indexed and previewed. A tag after an odd number of `\` is words. */
 export function markdownToText(markdown: string): string {
   return imagesToText(markdown)
     .replace(/^- \[[ xX]\] /gm, '')
-    .replace(/<\/?(u|span|mark)\b[^>]*>/g, '')
+    .replace(/(?<!(?:^|[^\\])(?:\\\\)*\\)<\/?(u|span|mark)\b[^>]*>/g, '')
     .replace(/(?<!\\)(\*\*|~~|==|\*)/g, '')
     .replace(/\\(.)/g, '$1');
 }

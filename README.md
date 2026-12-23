@@ -69,6 +69,13 @@ Each workspace on the board (`main-board`) holds notes as cards, laid out by `c2
   it opens the board), and so
   does a notification when notifications are allowed. <kbd>Alt</kbd> <kbd>Enter</kbd> opens the
   board on it, and `nm +` alone opens a new note to write.
+- **Save from any web page**: right-click selected text, a link or the page itself, then **Save to Noteme**. The note
+  holds the text with its line breaks, or the link, then the page's title with its address under it. It goes first on
+  the board and is confirmed like a note added from the address bar; you stay on the page. A selection longer than
+  50,000 characters is cut there, and the note says so. On a Mac, a right-click on a word selects it: the word is then
+  saved with the page. The item is not on images that are not links, nor on Chrome's own pages. In an Incognito window
+  it is there only if you allow Noteme in Incognito in Chrome's settings; a page saved from one is a note like any
+  other, kept (and synced) after the window is closed.
 
 ### Plan
 
@@ -129,12 +136,28 @@ library and the toasts are read the first time they are used. The build's budget
 today's sizes, so a change that makes the first load heavier fails the build.
 
 The page is the whole app but for a small background service worker (`src/worker`, built into `background.js` by
-`scripts/build-worker.ts` with esbuild): it answers the address bar, syncs with Google Drive and shows the reminders, with one `chrome.alarms`
-alarm per plan to come. It shares the app's framework-free code (search, plans, texts) and can import nothing that
-needs a document: Angular, NgRx or a c2 element in its imports fails the build. What it needs from the settings, which
+`scripts/build-worker.ts` with esbuild): it answers the address bar, saves what is right-clicked on a web page, syncs
+with Google Drive and shows the reminders, with one `chrome.alarms` alarm per plan to come. What only it says is in
+`src/worker/texts.ts`, not in the app's messages, which weigh on every new tab. It shares the app's framework-free code
+(search, plans, texts) and can import nothing that needs a document: Angular, NgRx or a c2 element in its imports fails
+the build. What it needs from the settings, which
 live in `localStorage` where it cannot read, the app copies to `DEVICE__SETTINGS` in `chrome.storage.local`. A note
-added from the address bar is written by the worker to `chrome.storage.local` only, with a `SYNC__RETRY__` marker per
+added from the address bar or a web page is written by the worker to `chrome.storage.local` only, with a `SYNC__RETRY__` marker per
 record: an open Noteme tab (or the next one opened) sends it to `chrome.storage.sync`.
+
+### Permissions
+
+None of those the extension is installed with shows a warning, or asks anything again on an update:
+
+- `storage`, `unlimitedStorage`: the notes, on the device and in the Chrome profile.
+- `alarms`: the reminders, and the sync with Google Drive.
+- `contextMenus`: "Save to Noteme" in the menu of a right-click.
+- `activeTab` and `scripting`: read the page's title, and the selection with its line breaks, which Chrome's menu does
+  not give. Chrome opens a tab to Noteme only once the user uses Noteme in it, and until the tab leaves the page;
+  Noteme reads it only when "Save to Noteme" is chosen. Where Chrome refuses (its store, a frame of another site, a PDF), the menu's own text is saved.
+
+Asked for when they are first needed: `topSites` and `favicon` (site shortcuts), `notifications` (reminders) and
+`identity` (Google Drive). There is no host permission and no content script.
 
 `AGENTS.md` and `CLAUDE.md` hold the rules for coding agents (use a `c2-*` element for every control, check its API
 with the c2n MCP server, validate the markup); `npx c2n-skill install` refreshes the c2n skill and MCP configuration.

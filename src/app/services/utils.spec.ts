@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { cutShort } from './utils';
+import { cutShort, markdownToText } from './utils';
+
+describe('markdownToText', () => {
+  it('takes the tags of a note out of its words, but not one written as words', () => {
+    expect(markdownToText('<u>temp</u> is <mark data-color="2">full</mark>')).toBe('temp is full');
+    expect(markdownToText('\\<u>temp\\</u>')).toBe('<u>temp</u>');
+    // An escaped backslash, then a tag; then a tag escaped after one.
+    expect(markdownToText('C:\\\\<u>temp</u> is full')).toBe('C:\\temp is full');
+    expect(markdownToText('C:\\\\\\<u>')).toBe('C:\\<u>');
+  });
+});
 
 describe('cutShort', () => {
   it('leaves a line that fits as it is', () => {

@@ -1,13 +1,13 @@
 /**
  * Noteme's background service worker (manifest `background`), built on its own by scripts/build-worker.ts: no Angular,
- * no DOM. It answers the address bar ("nm words" searches the notes, "nm + words" adds them as a note, which the
- * toolbar button's badge confirms), shows the reminders of the plans and syncs with Google Drive (drive-sync.ts). Chrome
- * stops it when idle and starts it again
- * for an event, so it keeps nothing in memory that it cannot read again, and registers every listener right away.
+ * no DOM. It answers the address bar ("nm words" searches the notes, "nm + words" adds them as a note), saves what is
+ * right-clicked on a web page as a note, says on the toolbar button that a note was added, shows the reminders of the
+ * plans and syncs with Google Drive (drive-sync.ts). Chrome stops it when idle and starts it again for an event, so it
+ * keeps nothing in memory that it cannot read again, and registers every listener right away.
  */
 import type Fuse from 'fuse.js';
 
-import { localeTag, resolveLanguage } from '../app/i18n/language';
+import { type Language, localeTag, resolveLanguage } from '../app/i18n/language';
 import { message } from '../app/i18n/messages';
 import { withIdListsLock } from '../app/services/id-lists-lock';
 // A worker cannot wait for a language to load: every one comes with it.
@@ -37,6 +37,16 @@ import {
   omniboxSuggestions,
   omniboxTarget,
 } from './omnibox';
+import {
+  MAX_SELECTION,
+  pageNote,
+  type PageNote,
+  type PageSelection,
+  readSelection,
+  SAVE_MENU_ID,
+  saveMenuItem,
+} from './save-page';
+import { WORKER_TEXTS } from './texts';
 
 const BASE = chrome.runtime.getURL('index.html');
 const ICON = chrome.runtime.getURL('assets/icons/noteme-icon-128.png');
@@ -53,6 +63,10 @@ function deviceSettings(): Promise<DeviceSettings> {
     },
   );
   return cachedSettings;
+}
+
+async function currentLanguage(): Promise<Language> {
+  return resolveLanguage((await deviceSettings()).language);
 }
 
 function parseJson(text: unknown): unknown {
@@ -138,16 +152,24 @@ const ADDED_PREFIX = 'added:';
 /** One note added at a time: each reads the id lists the one before it wrote. */
 let adding: Promise<void> = Promise.resolve();
 
+function queueNote(add: () => Promise<void>): void {
+  adding = adding.then(add).catch((error: unknown) => console.error('Noteme could not add the note', error));
+}
+
+/** A note to add: its notepad markdown, and the words that name it where the worker says it was added. */
+type NoteToAdd = PageNote;
+
 /**
- * Adds the words as a note, first on the board, without leaving the page: Enter keeps the tab as it is, the toolbar
- * button's badge says the note is there, and so does a notification when Noteme may show them. Alt+Enter opens the
- * board on it as well.
+ * Adds a note, first on the board, without leaving the page: the toolbar button's badge says the note is there, and so
+ * does a notification when Noteme may show them. Alt+Enter in the address bar opens the board on it instead.
  */
-async function addNote(text: string, disposition: Disposition): Promise<void> {
+async function addNote(note: NoteToAdd, disposition: Disposition): Promise<void> {
   const id = crypto.randomUUID();
   // The board's id lists are read and written back whole, under the lock the tabs take to change them.
   await withIdListsLock(async () =>
-    chrome.storage.local.set(newNoteRecords(await chrome.storage.local.get(null), text, id, new Date().toISOString())),
+    chrome.storage.local.set(
+      newNoteRecords(await chrome.storage.local.get(null), note.markdown, id, new Date().toISOString()),
+    ),
   );
   const shown = `${BASE}#/main-board?show=${encodeURIComponent(id)}`;
   if (disposition !== 'currentTab') {
@@ -156,22 +178,27 @@ async function addNote(text: string, disposition: Disposition): Promise<void> {
   }
   // The note is saved: neither way of saying so may keep the other from saying it.
   await Promise.all([
-    showAdded(id, text).catch((error: unknown) => console.error('Noteme could not show the badge', error)),
-    notifyAdded(id, text).catch((error: unknown) => console.error('Noteme could not show the notification', error)),
+    showAdded(id, note).catch((error: unknown) => console.error('Noteme could not show the badge', error)),
+    notifyAdded(id, note).catch((error: unknown) => console.error('Noteme could not show the notification', error)),
   ]);
 }
 
+/** What says a note was added, and when it could not be added whole. */
+async function addedText({ cut }: NoteToAdd): Promise<string> {
+  const language = await currentLanguage();
+  return cut ? WORKER_TEXTS[language]['save.addedCut'] : message(language, 'omnibox.added');
+}
+
 /** A notification, when Noteme may show them: a click shows the note on the board. */
-async function notifyAdded(id: string, text: string): Promise<void> {
+async function notifyAdded(id: string, note: NoteToAdd): Promise<void> {
   if (!chrome.notifications) {
     return;
   }
-  const { language } = await deviceSettings();
   await chrome.notifications.create(ADDED_PREFIX + id, {
     type: 'basic',
     iconUrl: ICON,
-    title: message(resolveLanguage(language), 'omnibox.added'),
-    message: text,
+    title: await addedText(note),
+    message: note.label,
   });
 }
 
@@ -225,8 +252,8 @@ function clearAddedAt(until: number): void {
  * A check on the toolbar button for a few seconds, its tooltip the note's first line: seen when Noteme is pinned to
  * the toolbar, with or without the notifications permission.
  */
-async function showAdded(id: string, text: string): Promise<void> {
-  const [{ language }] = await Promise.all([deviceSettings(), badgeChecked]);
+async function showAdded(id: string, note: NoteToAdd): Promise<void> {
+  const [title] = await Promise.all([addedText(note), badgeChecked]);
   // From here on nothing waits before every write is under way, its end set with it: a click on the button meanwhile
   // cannot leave the badge up with nothing to clear it.
   const until = Date.now() + ADDED_BADGE_MS;
@@ -236,7 +263,7 @@ async function showAdded(id: string, text: string): Promise<void> {
     chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR }),
     chrome.action.setBadgeTextColor({ color: '#ffffff' }),
     chrome.action.setBadgeText({ text: '✓' }),
-    chrome.action.setTitle({ title: `${message(resolveLanguage(language), 'omnibox.added')}\n${noteLabel(text)}` }),
+    chrome.action.setTitle({ title: `${title}\n${noteLabel(note.label)}` }),
   ]);
 }
 
@@ -267,10 +294,92 @@ chrome.omnibox.onInputEntered.addListener((text, disposition) => {
     // "nm +" alone: a new note to write, on the board.
     void open(`${BASE}#/main-board?new=note`, disposition);
   } else {
-    adding = adding
-      .then(() => addNote(note, disposition))
-      .catch((error: unknown) => console.error('Noteme could not add the note', error));
+    queueNote(() => addNote({ markdown: note, label: note, cut: false }, disposition));
   }
+});
+
+// --- "Save to Noteme", in the menu of a right-click on a web page ---
+
+/** One at a time, so the menu ends up in the language set last. */
+let menu: Promise<void> = Promise.resolve();
+
+/**
+ * Puts the item in the menu, in Noteme's language. Chrome keeps it when the worker stops, so it is made again only
+ * when it may be missing or be out of date; one already there is brought up to date.
+ */
+function updateMenu(): void {
+  menu = menu
+    .then(async () => {
+      const item = saveMenuItem(await currentLanguage());
+      const created = await new Promise<boolean>((resolve) => {
+        // Read, or Chrome logs it as an error: the item is there.
+        chrome.contextMenus.create({ id: SAVE_MENU_ID, ...item }, () => resolve(!chrome.runtime.lastError));
+      });
+      if (!created) {
+        await chrome.contextMenus.update(SAVE_MENU_ID, item);
+      }
+    })
+    .catch((error: unknown) => console.error('Noteme could not add its item to the menu', error));
+}
+
+chrome.runtime.onInstalled.addListener(updateMenu);
+chrome.runtime.onStartup.addListener(updateMenu);
+
+/** How long the page has to say what is selected in it: a page busy or stopped must not hold the note back. */
+const READ_MS = 1500;
+
+/**
+ * The selection as the page shows it, line breaks included, which Chrome's own `selectionText` has lost. The click in
+ * the menu lets Noteme read this tab, until it goes to another page (`activeTab`). Undefined where Chrome says no: its
+ * own pages, the store, a frame of another site, a PDF.
+ */
+async function pageSelection(tabId: number, frameId: number, linkUrl = ''): Promise<PageSelection | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const read = chrome.scripting.executeScript({
+      target: { tabId, frameIds: [frameId] },
+      func: readSelection,
+      args: [MAX_SELECTION, linkUrl],
+      // Not once the page has finished loading: now.
+      injectImmediately: true,
+    });
+    const late = new Promise<[]>((resolve) => (timer = setTimeout(() => resolve([]), READ_MS)));
+    const [frame] = await Promise.race([read, late]);
+    return frame?.result ?? undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The note a click in the menu asks for. */
+async function clickedNote(
+  info: chrome.contextMenus.OnClickData,
+  tab: chrome.tabs.Tab | undefined,
+): Promise<PageNote | undefined> {
+  const { selectionText, linkUrl, pageUrl, frameId } = info;
+  const [read, language] = await Promise.all([
+    selectionText && tab?.id !== undefined && tab.id >= 0 ? pageSelection(tab.id, frameId ?? 0, linkUrl) : undefined,
+    currentLanguage(),
+  ]);
+  return pageNote({ selectionText, linkUrl, pageUrl: pageUrl ?? tab?.url, title: tab?.title }, read, language);
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== SAVE_MENU_ID) {
+    return;
+  }
+  // Read at once, before the page changes; written in its turn.
+  const clicked = clickedNote(info, tab);
+  // Caught in its turn too.
+  clicked.catch(() => undefined);
+  queueNote(async () => {
+    const note = await clicked;
+    if (note) {
+      await addNote(note, 'currentTab');
+    }
+  });
 });
 
 // --- Reminders ---
@@ -361,7 +470,7 @@ let listeningToNotifications = false;
 
 /**
  * chrome.notifications is only there once its permission is granted (Settings › Plan › Reminders): reminders, and the
- * notes added from the address bar.
+ * notes added from the address bar or a web page.
  */
 function listenToNotifications(): void {
   if (listeningToNotifications || !chrome.notifications) {
@@ -372,7 +481,7 @@ function listenToNotifications(): void {
     if (name.startsWith(REMINDER_PREFIX)) {
       void openPlan(name).catch((error: unknown) => console.error('Noteme could not open the plan', error));
     } else if (name.startsWith(ADDED_PREFIX)) {
-      // A note added from the address bar: shown on the board.
+      // A note added from the address bar or a web page: shown on the board.
       const id = encodeURIComponent(name.slice(ADDED_PREFIX.length));
       void Promise.all([
         chrome.tabs.create({ url: `${BASE}#/main-board?show=${id}` }),
@@ -400,6 +509,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   const keys = Object.keys(changes);
   if (keys.includes(DEVICE_SETTINGS_KEY)) {
     cachedSettings = undefined;
+    updateMenu();
   }
   if (keys.includes(PLAN_KEY) || keys.includes(DEVICE_SETTINGS_KEY)) {
     reschedule();

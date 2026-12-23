@@ -29,6 +29,8 @@ Search your notes: type nm, a space, then your words in the Chrome address bar t
 
 Add a note: type nm + followed by your note and press Enter. The note goes to your board and you stay on your page.
 
+Save from any web page: right-click selected text, a link or the page, then choose Save to Noteme.
+
 Stay focused: capture ideas and find information without interrupting your browsing.
 
 FIVE KINDS OF NOTES IN ONE WORKSPACE
@@ -111,6 +113,8 @@ CHERCHEZ ET CRÉEZ DES NOTES DEPUIS LA BARRE D'ADRESSE
 Cherchez dans vos notes : tapez nm, une espace, puis vos mots dans la barre d'adresse de Chrome pour trouver vos notes aussitôt.
 
 Ajoutez une note : tapez nm + suivi de votre note, puis Entrée. La note rejoint votre tableau et vous restez sur votre page.
+
+Enregistrez depuis n'importe quelle page web : clic droit sur du texte sélectionné, un lien ou la page, puis Enregistrer dans Noteme.
 
 Restez concentré : notez une idée ou retrouvez une information sans interrompre votre navigation.
 
@@ -195,6 +199,8 @@ Tìm ghi chú: gõ nm, một dấu cách, rồi từ cần tìm vào thanh đị
 
 Thêm ghi chú: gõ nm + rồi nội dung ghi chú và nhấn Enter. Ghi chú được thêm vào bảng và bạn vẫn ở lại trang đang xem.
 
+Lưu từ mọi trang web: nhấp chuột phải vào đoạn văn bản đã chọn, liên kết hoặc trang, rồi chọn Lưu vào Noteme.
+
 Luôn tập trung: ghi lại ý tưởng và tìm thông tin mà không làm gián đoạn việc duyệt web.
 
 NĂM LOẠI GHI CHÚ TRONG MỘT KHÔNG GIAN
@@ -270,7 +276,7 @@ alarms: Schedules reminders for up to 200 of the user's nearest upcoming plans a
 ```
 
 ```
-notifications (optional): Shows a reminder before a plan starts and confirms when a note is added from the address bar. Requested only when the user switches Reminders on in Settings; Noteme works without it.
+notifications (optional): Shows a reminder before a plan starts and confirms when a note is added from the address bar or saved from a web page. Requested only when the user switches Reminders on in Settings; Noteme works without it.
 ```
 
 ```
@@ -279,6 +285,18 @@ storage: Keeps the user's notes, plans and settings on the device, and, unless t
 
 ```
 unlimitedStorage: Notes, pages and sheets can exceed the default storage quota.
+```
+
+```
+contextMenus: Adds one item, "Save to Noteme", to the right-click menu of web pages, their links and selected text. It saves what was clicked as a note.
+```
+
+```
+activeTab: When the user chooses "Save to Noteme" in the right-click menu, lets Noteme read the title of that tab and the text selected in it, to save them as a note. Nothing is read without that click, and nothing is sent anywhere.
+```
+
+```
+scripting: After the user chooses "Save to Noteme", runs one small function, part of the extension's package, in the clicked tab to read the selected text with its line breaks, which the menu's own event leaves out. It does not change the page.
 ```
 
 ```
@@ -294,7 +312,7 @@ identity (optional): Lets the user connect their own Google Drive, to save a bac
 ```
 
 The background service worker and the `nm` address-bar keyword need no permission. If the review asks about them: the
-worker handles address-bar actions, toolbar clicks and badges, and note-added and plan-reminder notifications; it reads the user's notes from the device's storage and
+worker handles address-bar actions, the "Save to Noteme" menu item, toolbar clicks and badges, and note-added and plan-reminder notifications; it reads the user's notes from the device's storage and
 sends nothing anywhere.
 
 ## What's new

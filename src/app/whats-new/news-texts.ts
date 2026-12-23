@@ -13,6 +13,23 @@ export interface NewsText {
  * without its three languages does not compile.
  */
 export const NEWS_TEXTS: Record<NewsId, Record<Language, NewsText>> = {
+  'save-from-page': {
+    en: {
+      title: 'Save from any web page',
+      text: 'Right-click a page, a link or selected text, then choose “Save to Noteme”. The note goes first on your board, with the page’s address.',
+      steps: [],
+    },
+    fr: {
+      title: 'Enregistrez depuis n’importe quelle page web',
+      text: 'Faites un clic droit sur une page, un lien ou du texte sélectionné, puis choisissez « Enregistrer dans Noteme ». La note arrive en premier sur votre tableau, avec l’adresse de la page.',
+      steps: [],
+    },
+    vi: {
+      title: 'Lưu từ mọi trang web',
+      text: 'Nhấp chuột phải vào trang, liên kết hoặc đoạn văn bản đã chọn, rồi chọn “Lưu vào Noteme”. Ghi chú nằm đầu tiên trên bảng, kèm địa chỉ của trang.',
+      steps: [],
+    },
+  },
   'google-drive': {
     en: {
       title: 'The same notes on all your computers',
