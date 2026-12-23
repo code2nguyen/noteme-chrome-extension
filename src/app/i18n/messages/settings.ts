@@ -52,6 +52,12 @@ export const settingsEn = {
     'Optional parts of Noteme. Switched off, a feature leaves the menus; what you made with it is kept.',
   'settings.feature.plan': 'Plan',
   'settings.feature.plan.description': 'A week and month calendar for what you plan to do',
+  'settings.feature.ai': 'AI',
+  'settings.feature.ai.description': 'Summarize a paper or get tags for it, on this computer',
+  'settings.feature.ai.where':
+    'AI: open a paper, then its ••• menu, to summarize it or get tags for it. Chrome’s model is downloaded only once you agree.',
+  'settings.feature.ai.unavailable':
+    'AI: Chrome has no model for this computer. It takes a recent Chrome, 22 GB of free disk space, and a graphics card with more than 4 GB of memory or 16 GB of RAM.',
   'settings.plan': 'Plan',
   'settings.weekStart': 'Week starts on',
   'settings.weekStart.monday': 'Monday',

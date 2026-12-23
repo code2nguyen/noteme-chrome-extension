@@ -183,6 +183,9 @@
         }
       </c2-select>
     </div>
+    @if (aiStatus(); as status) {
+      <p class="settings__text settings__ai" role="status">{{ t(status) }}</p>
+    }
   </section>
 
   @if (planOn()) {

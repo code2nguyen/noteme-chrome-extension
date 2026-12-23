@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  aiCalls,
   archivePreview,
   card,
   mockPhotoSources,
@@ -12,6 +13,7 @@ import {
   openBoard,
   pageSurface,
   shot,
+  stubAi,
 } from './helpers';
 
 // The unpacked Manifest V3 build in Chromium, with the real chrome.storage.local and chrome.storage.sync.
@@ -1084,4 +1086,48 @@ test('workspace metadata and note membership sync, and a second open tab sees wo
   await expect
     .poll(() => stored(second, 'local', `WORKSPACE__${workspaceId}`))
     .toMatchObject({ name: 'Projects', color: 'green' });
+});
+
+test('the language of a page decides, not that of Noteme: Vietnamese is refused, French is read', async ({
+  context,
+  newTab,
+}) => {
+  await stubAi(context, { summary: '* Livraison le 15 mars' });
+  // Switched on in Settings, and still on in a new tab.
+  const first = await newTab();
+  await first.goto(first.url().split('#')[0] + '#/?settings=1');
+  const features = first.locator('ntm-settings-panel c2-select.settings__features');
+  await features.click();
+  await first.locator('c2-list-item', { hasText: 'Summarize a paper' }).click();
+  await first.keyboard.press('Escape');
+  await expect(features).toHaveJSProperty('value', ['plan', 'ai']);
+  await expect(first.locator('.settings__ai')).toContainText('open a paper');
+  const page = await newTab();
+  await openBoard(page);
+  await newPage(page);
+  await page.keyboard.type('Họp');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(
+    'Khách hàng muốn lùi ngày giao hàng thêm hai tuần vì các nhóm của họ chưa được đào tạo xong. '.repeat(3),
+  );
+  const choose = async () => {
+    await page.locator('.page-bar').getByRole('button', { name: 'Paper actions' }).click();
+    await page.locator('ntm-page-view c2-menu-item[value="ai-summary"]').click();
+  };
+  const dialog = page.locator('ntm-page-ai-dialog c2-modal');
+  await choose();
+  await expect(dialog).toContainText('does not read this language yet: Vietnamese');
+  expect((await aiCalls(page)).created).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  await pageSurface(page).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(
+    'Le client veut repousser la livraison de deux semaines parce que ses équipes ne sont pas encore formées. '.repeat(
+      3,
+    ),
+  );
+  await choose();
+  await expect(dialog.locator('li')).toHaveText('Livraison le 15 mars');
 });

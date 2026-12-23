@@ -21,6 +21,8 @@ describe('parseSettings', () => {
     expect(parseSettings({ features: [] }).features).toEqual([]);
     expect(parseSettings({ features: ['plan', 'teleport'] }).features).toEqual(['plan']);
     expect(parseSettings({ features: 'plan' }).features).toEqual(['plan']);
+    // AI is only ever on by choice.
+    expect(parseSettings({ features: ['ai', 'plan'] }).features).toEqual(['plan', 'ai']);
   });
 
   it('keeps a known text size only', () => {

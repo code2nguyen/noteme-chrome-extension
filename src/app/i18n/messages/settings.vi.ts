@@ -53,6 +53,12 @@ export const settingsVi: Translation<typeof settingsEn> = {
     'Các phần tùy chọn của Noteme. Khi tắt, tính năng sẽ rời khỏi menu; những gì bạn đã tạo vẫn được giữ lại.',
   'settings.feature.plan': 'Kế hoạch',
   'settings.feature.plan.description': 'Lịch tuần và lịch tháng cho những việc bạn dự định',
+  'settings.feature.ai': 'AI',
+  'settings.feature.ai.description': 'Tóm tắt giấy hoặc gợi ý tags, ngay trên máy này',
+  'settings.feature.ai.where':
+    'AI: mở một giấy rồi mở menu ••• để tóm tắt hoặc nhận gợi ý tags. Mô hình của Chrome chỉ được tải khi bạn đồng ý. Chưa đọc được tiếng Việt.',
+  'settings.feature.ai.unavailable':
+    'AI: Chrome không có mô hình cho máy này. Cần Chrome bản mới, 22 GB dung lượng trống, và card đồ họa trên 4 GB bộ nhớ hoặc 16 GB RAM.',
   'settings.plan': 'Kế hoạch',
   'settings.weekStart': 'Tuần bắt đầu vào',
   'settings.weekStart.monday': 'Thứ Hai',

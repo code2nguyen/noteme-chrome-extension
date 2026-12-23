@@ -17,11 +17,11 @@ export type WeekStart = 'monday' | 'sunday';
  */
 export type HomeNotesSetting = 'off' | 'auto' | 'pinned' | 'edited';
 
-/** Parts of Noteme that can be switched on or off in Settings. Plan is the first; more will join it. */
-export type Feature = 'plan';
+/** Parts of Noteme that can be switched on or off in Settings. */
+export type Feature = 'plan' | 'ai';
 
 /** The optional features, in the order Settings lists them; their names are messages (`settings.feature.<id>`). */
-export const FEATURES: readonly { id: Feature }[] = [{ id: 'plan' }];
+export const FEATURES: readonly { id: Feature }[] = [{ id: 'plan' }, { id: 'ai' }];
 
 /** How much each text size scales Noteme's text (--ntm-text-scale in styles.scss). */
 export const TEXT_SCALES: Record<TextSize, number> = { small: 0.875, default: 1, large: 1.125, larger: 1.25 };
@@ -71,7 +71,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shortcuts: true,
   homeNotes: 'auto',
   weekStart: 'monday',
-  // Plan is ready on a new install; a saved empty list still keeps it off by choice.
+  // Plan is ready on a new install; a saved empty list still keeps it off by choice. AI is off until chosen.
   features: ['plan'],
   // Quick notes, to-do lists and settings follow the Chrome profile, until switched off in Settings.
   sync: true,

@@ -1,0 +1,51 @@
+.page-ai {
+  --c2-modal__body--font-size: calc(14px * var(--ntm-text-scale));
+}
+
+.page-ai__body {
+  display: grid;
+  gap: 14px;
+
+  p {
+    margin: 0;
+  }
+}
+
+.page-ai__points {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+
+.page-ai__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.page-ai__tag {
+  --c2-chip__container--height: 32px;
+  --c2-chip__container--padding-left: 12px;
+  --c2-chip__container--padding-right: 12px;
+  --c2-chip__container--font-size: calc(14px * var(--ntm-text-scale));
+  --c2-chip__selected-icon--display: inline-flex;
+  --c2-chip__icon--size: 14px;
+}
+
+.page-ai__hint {
+  font-size: calc(13px * var(--ntm-text-scale));
+  color: var(--c2-theme--color-on-surface-variant);
+}
+
+.page-ai__cancel {
+  --c2-button__container--background-color: transparent;
+  --c2-button__container--color: var(--c2-theme--color-on-surface);
+  --c2-button__container__hover--background-color: var(--c2-theme--color-surface-container);
+  --c2-button__container__hover--color: var(--c2-theme--color-on-surface);
+}
+
+.page-ai__accept {
+  --c2-button__container--border-radius: 999px;
+}

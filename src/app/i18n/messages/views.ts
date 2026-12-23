@@ -21,6 +21,31 @@ export const viewsEn = {
   'page.placeholder': 'Write something, or press / for headings, lists, code…',
   'page.title': 'Title',
   'page.untitled': 'Untitled',
+  // Chrome's on-device AI, on a page
+  'page.ai.summary.menu': 'Summarize…',
+  'page.ai.tags.menu': 'Suggest tags…',
+  /** The dialog's title, and the summary's in the page. */
+  'page.ai.summary': 'Summary',
+  'page.ai.tags': 'Suggested tags',
+  'page.ai.summary.working': 'Summarizing…',
+  'page.ai.tags.working': 'Looking for tags…',
+  'page.ai.slow': 'Chrome is starting its AI: the first answer can take a minute.',
+  'page.ai.summary.add': 'Add to the paper',
+  'page.ai.summary.added': 'Summary added',
+  'page.ai.summary.undoFailed': 'The paper changed since: remove the summary by hand.',
+  'page.ai.tags.add': 'Add tags',
+  'page.ai.summary.none': 'No summary came out of this paper.',
+  'page.ai.tags.none': 'No new tag for this paper.',
+  'page.ai.cut': 'This paper is long: only its beginning was read.',
+  'page.ai.short': 'Write a little more first: there is not enough text yet.',
+  'page.ai.language': (language: string) => `Chrome’s AI does not read this language yet: ${language}.`,
+  'page.ai.failed': 'Chrome’s AI could not answer.',
+  'page.ai.retry': 'Try again',
+  'page.ai.download':
+    'Chrome needs to download its AI model first: about 4 GB, once. It goes on if you close this window.',
+  'page.ai.download.start': 'Download',
+  'page.ai.downloading': 'Downloading the AI model…',
+  'page.ai.private': 'The AI runs on this computer: your text is not sent anywhere. It can be wrong, so check it.',
 
   // A flow
   'flow.actions': 'Flow actions',

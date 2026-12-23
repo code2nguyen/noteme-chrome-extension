@@ -29,6 +29,10 @@ Each workspace on the board (`main-board`) holds notes as cards, laid out by `c2
   and tables with sums, formulas and cell styles; Markdown shortcuts and a `/` menu. Its card on the board shows the
   whole page as it is laid out, scrolling inside the card; click it to open the page and write. Only
   the pages on screen, or close to it, are drawn.
+  With **AI** switched on (Settings → Features, off by default) and where Chrome has its on-device model (Gemini
+  Nano), the page's menu can **summarize** it or **suggest tags**: a preview,
+  added only once accepted. It reads English, French, Spanish, German and Japanese, not Vietnamese. The text never leaves
+  the computer; Chrome downloads the model (about 4 GB) the first time, after asking.
 - **Flow**: boxes and arrows (`c2-flow`): shapes, papers, inks and icons from a box's right-click menu, labelled
   arrows, and add, tidy up and fit from a toolbar. A box can hold **fields** (a name, a type, a primary or foreign key)
   to design a data schema: arrows run between two fields, and each end shows its cardinality (one, zero or one,
