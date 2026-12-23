@@ -592,6 +592,35 @@ test('a note brought back on another computer takes the place of the one deleted
   await expect(notepadSurface(card(next))).toHaveText('Bring me back');
 });
 
+test('a note deleted here that the sync with Google Drive brings back can be written in again', async ({ newTab }) => {
+  const page = await newTab();
+  await setSync(page, false);
+  await openBoard(page);
+  await newNote(page);
+  await page.keyboard.type('Bring me back');
+  const id = await card(page).evaluate((element) => element.closest('c2-masonry-item')!.getAttribute('item-id')!);
+  const keys = [`ITEM_DATA__${id}`, `ART_BOARD_ITEM__${id}`];
+  await expect.poll(() => stored(page, 'local', keys[0])).toMatchObject({ data: 'Bring me back' });
+  const [text, noteCard] = await Promise.all(keys.map((key) => stored(page, 'local', key)));
+  await card(page).getByRole('button', { name: 'Note actions' }).click();
+  await card(page).locator('c2-menu-item[value="delete"]').click();
+  await expect(page.locator('ntm-note-card')).toHaveCount(0);
+  await expect.poll(() => stored(page, 'local', keys[0])).toBeUndefined();
+
+  // Edited on another computer meanwhile, it stays there: the worker writes it here again, under its own id.
+  const from = { sourceId: 'worker', trust: 'local', modifiedDate: new Date().toISOString() };
+  await seed(page, 'local', {
+    ...board([id]),
+    [keys[0]]: { ...text, data: 'Edited there', ...from },
+    [keys[1]]: { ...noteCard, silent: false, ...from },
+  });
+  await expect(notepadSurface(card(page))).toHaveText('Edited there');
+  await notepadSurface(card(page)).click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' and here');
+  await expect.poll(() => stored(page, 'local', keys[0])).toMatchObject({ data: 'Edited there and here' });
+});
+
 test('a tab left right after an Undo still sends it: the note is there once', async ({ newTab }) => {
   const page = await newTab();
   await openBoard(page);

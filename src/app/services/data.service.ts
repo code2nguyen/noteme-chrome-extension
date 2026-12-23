@@ -50,6 +50,10 @@ export class DataService {
         this.unsaved.delete(itemData.id);
       }
     });
+    // Its edits are dropped with it (item-data.effects.ts), and are not to be laid over the note if it comes back.
+    this.actions
+      .pipe(ofType(ItemDataApiActions.deleteItemDataSuccess))
+      .subscribe(({ itemDataId }) => this.unsaved.delete(itemDataId));
   }
 
   /** A write of this tab's edits to a note went through: a failed write never says so, nor an edit of another tab. */
@@ -176,8 +180,8 @@ export class DataService {
   }
 
   /**
-   * Write a deleted note again, as it was and where it was, under a new id, which it is returned with. A deleted id is
-   * never used again: every open tab drops the saves to it (item-data.effects.ts), and its removal may still be on its
+   * Write a deleted note again, as it was and where it was, under a new id, which it is returned with. It does
+   * not take back the one it had: every open tab drops the saves to it (item-data.effects.ts), and its removal may still be on its
    * way to chrome.storage.sync, whose echo would take the note off the board a second time. The card says which ids it
    * had: a device that still holds the note under one of them drops it (ChromeStorageApi.takeInRemote). Null when it
    * could not be written: `note` is then its only copy.

@@ -62,6 +62,13 @@ describe('asTyped', () => {
     expect(service.asTyped('new', createEmptyItemData('new'))).toMatchObject({ data: 'First', empty: false });
   });
 
+  it('forgets the words a deletion dropped: the note may come back with others', () => {
+    const { service, actions } = setUp(undefined);
+    service.updateDataItem({ id: 'gone', data: 'Bus at 23:00', dataType: DataType.PAGE });
+    actions.next(ItemDataApiActions.deleteItemDataSuccess({ itemDataId: 'gone' }));
+    expect(service.asTyped('gone', saved)).toBe(saved);
+  });
+
   it('reads a 2.x note as markdown once it is written in', () => {
     const { service } = setUp(undefined);
     const old = { ...saved, dataType: DataType.DELTA, data: { ops: [{ insert: 'eggs\n' }] } as unknown as string };

@@ -11,6 +11,7 @@ import type { Action } from '@ngrx/store';
 import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataActions, ItemDataApiActions } from '../actions';
 import { INSTANCE_ID } from '../../services/instance-id';
 import { STORAGE_API, StorageApi } from '../../services/storage.api';
+import type { ItemData } from '../models';
 import { DataType } from '../models/data-type';
 import { ItemDataEffects } from './item-data.effects';
 
@@ -102,5 +103,67 @@ describe('ItemDataEffects', () => {
       flush();
       expect(writes).toEqual(['ITEM_DATA__a']);
     });
+  });
+
+  /** Runs `act` with the effects that follow an item's life, and returns the saves they made. */
+  function savesAfter(act: (actions: Subject<Action>) => void) {
+    const { actions, values, effects } = setUp();
+    new TestScheduler((actual, expected) => expect(actual).toEqual(expected)).run(({ flush }) => {
+      effects.trackDeletions$.subscribe();
+      effects.trackReturns$.subscribe();
+      effects.updateItemData$.subscribe();
+      act(actions);
+      flush();
+    });
+    return values;
+  }
+  const typed = (data: string) =>
+    ItemDataActions.updateItemData({ itemData: { id: 'a', data, dataType: DataType.MARKDOWN } });
+  const createdBy = (sourceId?: string) =>
+    ItemDataApiActions.createItemDataSuccess({
+      itemData: { id: 'a', data: 'Back', dataType: DataType.MARKDOWN, sourceId } as ItemData,
+    });
+  const deletion = ArtBoardItemActions.deleteArtBoardItem({ boardId: 'board', artBoardItemId: 'a' });
+
+  it('saves edits again once a deleted item came back from elsewhere', () => {
+    const saves = savesAfter((actions) => {
+      actions.next(deletion);
+      actions.next(ItemDataApiActions.deleteItemDataSuccess({ itemDataId: 'a' }));
+      actions.next(createdBy('worker'));
+      actions.next(typed('Edited after'));
+    });
+    expect(saves).toMatchObject([{ id: 'a', data: 'Edited after' }]);
+  });
+
+  it('never writes an edit typed before the deletion over the item that came back', () => {
+    const before = savesAfter((actions) => {
+      actions.next(typed('Typed before'));
+      actions.next(deletion);
+      actions.next(createdBy('worker'));
+    });
+    expect(before).toEqual([]);
+    // In the same pause as an edit of the item that is back: that one alone is saved.
+    const both = savesAfter((actions) => {
+      actions.next(
+        ItemDataActions.updateItemData({ itemData: { id: 'a', data: 'Typed before', properties: { title: 'Old' } } }),
+      );
+      actions.next(deletion);
+      actions.next(createdBy('worker'));
+      actions.next(typed('Typed after'));
+    });
+    expect(both).toMatchObject([{ data: 'Typed after', properties: {} }]);
+    expect((both[0] as ItemData).properties).not.toHaveProperty('title');
+  });
+
+  it('does not take the answer to its own creation for a return', () => {
+    for (const sourceId of [undefined, 'tab']) {
+      const saves = savesAfter((actions) => {
+        actions.next(typed('Short-lived'));
+        actions.next(deletion);
+        actions.next(createdBy(sourceId));
+        actions.next(typed('Short-lived too'));
+      });
+      expect(saves).toEqual([]);
+    }
   });
 });
