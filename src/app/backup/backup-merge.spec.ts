@@ -106,6 +106,23 @@ describe('restoring over notes', () => {
     await expectSettled(device, file);
   });
 
+  it('offers the words of a note it brought back once, and that lost them since', async () => {
+    const file = await backupOf(await new FakeDevice().put(note('a', 'As backed up', day(5))));
+    const to = new FakeDevice();
+    await restoreOn(to, file);
+    to.write(to.cards()[0].id, 'Emptied by mistake', day(22));
+    await restore(to, file, { ...context(day(23)), keepOlder: true });
+    expect(await to.shown()).toEqual({ board: ['Emptied by mistake'], archive: ['As backed up'] });
+  });
+
+  it('puts no blank version in the Archive', async () => {
+    const device = await new FakeDevice().put(note('a', ' <br>', day(5)));
+    const file = await backupOf(device);
+    device.write('a', 'Written again', day(12));
+    const plan = await previewRestore(device, file, { ...context(), keepOlder: true });
+    expect(plan).toMatchObject({ newer: 1, add: [], update: [] });
+  });
+
   it('leaves no card silent, which the other tabs would not take', async () => {
     const { device, file } = await since(async (device) => {
       device.write('a', 'Older words', day(2));
@@ -248,20 +265,33 @@ describe('workspaces and plans', () => {
     await expectSettled(to, file);
   });
 
-  it('takes a newer workspace, but for a name another one has here', async () => {
-    const from = new FakeDevice();
-    await from.putWorkspace(workspace('a', 'Home', { icon: 'heart', modifiedDate: day(8) }));
+  it('takes the newer names of the workspaces, in whatever order the file has them', async () => {
+    const from = await new FakeDevice().put(note('n', 'At work', day(2), { workspaceId: 'new' }));
+    // One made since, with a name given up by another, which took that of a third.
+    await from.putWorkspace(workspace('new', 'Work', { modifiedDate: day(8) }));
+    await from.putWorkspace(workspace('a', 'Home', { modifiedDate: day(8) }));
     await from.putWorkspace(workspace('b', 'Garden', { modifiedDate: day(8) }));
-    await from.putWorkspace(workspace('default', 'garden', { modifiedDate: day(8) }));
     const file = await backupOf(from);
     const to = new FakeDevice();
     await to.putWorkspace(workspace('a', 'Work'));
     await to.putWorkspace(workspace('b', 'Home'));
-    expect(await previewRestore(to, file, context())).toMatchObject({ workspacesChanged: 3 });
+    expect(await previewRestore(to, file, context())).toMatchObject({ workspacesChanged: 2 });
     await restoreOn(to, file);
-    expect(await to.get('WORKSPACE__a')).toMatchObject({ name: 'Work', icon: 'heart' });
+    expect(await to.get('WORKSPACE__a')).toMatchObject({ name: 'Home' });
     expect(await to.get('WORKSPACE__b')).toMatchObject({ name: 'Garden' });
-    expect(await to.get('WORKSPACE__default')).toMatchObject({ name: '' });
+    expect(await to.get('WORKSPACE__new')).toMatchObject({ name: 'Work' });
+    expect(to.cards()[0].workspaceId).toBe('new');
+    await expectSettled(to, file);
+  });
+
+  it('leaves a workspace as it is when another one here has its newer name', async () => {
+    const from = new FakeDevice();
+    await from.putWorkspace(workspace('a', 'Home', { modifiedDate: day(8) }));
+    await from.putWorkspace(workspace('default', 'home', { modifiedDate: day(8) }));
+    const file = await backupOf(from);
+    const to = new FakeDevice();
+    await to.putWorkspace(workspace('a', 'Work'));
+    await to.putWorkspace(workspace('mine', 'Home'));
     await expectSettled(to, file);
   });
 

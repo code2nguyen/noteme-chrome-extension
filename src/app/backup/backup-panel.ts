@@ -218,7 +218,8 @@ export class BackupPanel {
     const olderBack = back.filter((card) => !isShown(card)).length;
     const both =
       plan.add.filter(({ kind }) => kind !== 'missing').length + plan.update.filter(({ kept }) => kept).length;
-    const updated = plan.update.filter(({ kept }) => !kept).length;
+    const relisted = new Set(plan.relist.map(({ card }) => card.id));
+    const updated = plan.update.filter(({ card, kept }) => !kept && !relisted.has(card.id)).length;
     const nothing = changesNothing(plan);
     const allHere = nothing && plan.newer === 0;
     const line = (count: number, key: 'older' | 'workspaces' | 'update' | 'archive' | 'keep' | 'same') =>
@@ -260,7 +261,8 @@ export class BackupPanel {
   private restoredMessage(result: RestoreResult): Said {
     const t = this.t;
     const back = this.list({
-      ...countNotes([...result.added, ...result.updated]),
+      // One put back on the board, then given newer words, is one note.
+      ...countNotes([...new Map([...result.added, ...result.updated].map((card) => [card.id, card])).values()]),
       pictures: result.images,
       plans: result.plans,
     });

@@ -7,7 +7,6 @@ import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataActions, ItemDataA
 import { holdsUpdate, mergeItemDataUpdates } from '../store/item-data-updates';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
 import { ArtBoardItemPosition } from '../store/models/art-board-item-position';
-import { DataType } from '../store/models/data-type';
 import { GridPosition } from '../store/models/grid-position';
 import {
   selectArchivedArtBoardItems,
@@ -22,25 +21,12 @@ import { ImageStore, referencedImages } from './image-store';
 import { INSTANCE_ID } from './instance-id';
 import { normalizeItemData } from './migration';
 import { StoreSyncService } from './store-sync.service';
-import { createEmptyItemData, getCurrentDate, isNotNullOrUndefined, uuid } from './utils';
+import { createEmptyItemData, getCurrentDate, isNotNullOrUndefined, nothingWritten, uuid } from './utils';
 
 /** A note just deleted, as it was stored (a 2.x one in its own form): what `undeleteNote` writes again. */
 export interface DeletedNote {
   artBoardItem: ArtBoardItem;
   itemData: ItemData;
-}
-
-/**
- * Whether there is nothing in a note to bring back: never written, or all of it erased since. A text note or a page
- * with a title, a tag or an image has something; what the other kinds hold is not judged here.
- */
-function nothingWritten({ empty, data, dataType, properties }: ItemData): boolean {
-  if (empty) {
-    return true;
-  }
-  const isText = dataType === DataType.MARKDOWN || dataType === DataType.PAGE;
-  const words = typeof data === 'string' ? data.replace(/<br\s*\/?>/gi, '').trim() : data;
-  return isText && !words && !properties?.title?.trim() && !properties?.tags?.length;
 }
 
 @Injectable({ providedIn: 'root' })

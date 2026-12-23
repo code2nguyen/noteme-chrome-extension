@@ -175,6 +175,9 @@ describe('a file that is not a sound backup', () => {
     const gridPosition = { order: 5, rows: 0, screenColumns: { Large: 6, Medium: 6, Small: 3, XSmall: 1 } };
     const [read] = (await readBackup(fileOf(header, record('a', { extensionId: 'ntm-sheet', gridPosition })))).notes;
     expect(read.card.gridPosition).toEqual(gridPosition);
+    // No other kind can be 0 rows high.
+    const [text] = (await readBackup(fileOf(header, record('a', { gridPosition })))).notes;
+    expect(text.card.gridPosition).toBeUndefined();
   });
 
   it('is refused when it unpacks to more than it may, in pictures or in lines that are no record', async () => {
@@ -187,6 +190,12 @@ describe('a file that is not a sound backup', () => {
     expect(await refusal(fileOf(header, ...pictures.slice(1)))).toBe('read');
     expect(await refusal(fileOf(header, ...pictures))).toBe('size');
     expect(await refusal(fileOf(header, 'x'.repeat(7000)))).toBe('size');
+    expect(await refusal(fileOf(header, '\n'.repeat(7000)))).toBe('size');
+  });
+
+  it('reads a record with a field named as what every object has', async () => {
+    const line = JSON.stringify(record('a')).replace('"card":{', '"card":{"__proto__":1,"toString":2,');
+    expect((await readBackup(fileOf(header, line))).notes.map(({ card }) => card.id)).toEqual(['a']);
   });
 
   it('leaves out a line longer than any record', async () => {

@@ -9,6 +9,7 @@
  */
 import type { PlanItem } from '../plan/plan';
 import { ArtBoardItem, ItemData } from '../store/models';
+import { nothingWritten } from '../services/utils';
 import { DEFAULT_WORKSPACE_ID, Workspace } from '../workspace/workspace';
 import { BackupFile, BackupNote, noteImages } from './backup-format';
 
@@ -154,28 +155,23 @@ function archivedCopy(version: BackupNote, { now, newId }: MergeContext): Backup
   };
 }
 
-/** Which workspaces to add, and where the notes of each of the backup's go. */
+/**
+ * Which workspaces to add or change, and where the notes of each of the backup's go. The ones here change first: a name
+ * one of them gives up, or takes, is known before those that are missing are matched by name.
+ */
 function mergeWorkspaces(file: BackupFile, state: DeviceState, needed: ReadonlySet<string>, context: MergeContext) {
-  const add: Workspace[] = [];
-  let changed = 0;
-  const target = new Map<string, string>();
   const here = new Map(state.workspaces.map((workspace) => [workspace.id, workspace]));
+  const changed = newerWorkspaces(file, here);
+  const add = [...changed];
+  const target = new Map<string, string>();
   const byName = new Map(
-    state.workspaces.filter(({ deleted, name }) => !deleted && name).map(({ id, name }) => [name.toLowerCase(), id]),
+    [...new Map([...here, ...changed.map((workspace) => [workspace.id, workspace] as const)]).values()]
+      .filter(({ deleted, name }) => !deleted && name)
+      .map(({ id, name }) => [name.toLowerCase(), id]),
   );
   for (const workspace of file.workspaces) {
     const current = here.get(workspace.id);
-    if (current && !current.deleted) {
-      if (time(workspace.modifiedDate) > time(current.modifiedDate)) {
-        add.push(named(workspace, current.name));
-        changed++;
-      }
-      continue;
-    }
-    // There always is a default workspace: without a record, it has the name Noteme gives it.
-    if (workspace.id === DEFAULT_WORKSPACE_ID) {
-      add.push(named(workspace, ''));
-      changed++;
+    if ((current && !current.deleted) || workspace.id === DEFAULT_WORKSPACE_ID) {
       continue;
     }
     const sameName = byName.get(workspace.name.toLowerCase());
@@ -192,19 +188,34 @@ function mergeWorkspaces(file: BackupFile, state: DeviceState, needed: ReadonlyS
     byName.set(added.name.toLowerCase(), added.id);
     add.push(added);
   }
-  return { add, changed, target };
+  return { add, changed: changed.length, target };
+}
 
-  /** With its new name, or the one it has when another workspace here has the new one. */
-  function named(workspace: Workspace, name: string): Workspace {
-    const holder = byName.get(workspace.name.toLowerCase());
-    if (holder && holder !== workspace.id) {
-      return { ...workspace, name };
+/**
+ * The workspaces here the backup has newer. One whose newer name another workspace would also have is left as it is:
+ * nothing would tell them apart. There always is a default workspace, without a record until it is changed.
+ */
+function newerWorkspaces(file: BackupFile, here: ReadonlyMap<string, Workspace>): Workspace[] {
+  const newer = new Map(
+    file.workspaces
+      .filter(({ id, modifiedDate }) => {
+        const current = here.get(id);
+        return current
+          ? !current.deleted && time(modifiedDate) > time(current.modifiedDate)
+          : id === DEFAULT_WORKSPACE_ID;
+      })
+      .map((workspace) => [workspace.id, workspace]),
+  );
+  // One left as it is keeps a name that another may have been about to take: looked at again until none is.
+  for (;;) {
+    const names = [...new Map([...here, ...newer]).values()].filter(({ deleted, name }) => !deleted && name);
+    const clash = [...newer.values()].find(({ id, name }) =>
+      names.some((other) => other.id !== id && other.name.toLowerCase() === name.toLowerCase()),
+    );
+    if (!clash) {
+      return [...newer.values()];
     }
-    byName.delete(name.toLowerCase());
-    if (workspace.name) {
-      byName.set(workspace.name.toLowerCase(), workspace.id);
-    }
-    return workspace;
+    newer.delete(clash.id);
   }
 }
 
@@ -220,10 +231,10 @@ export function planRestore(file: BackupFile, state: DeviceState, context: Merge
     }
     return undefined;
   };
-  // The versions restored earlier as notes of their own: they are not added a second time.
+  // The versions restored earlier whose words are still those: they are not added a second time.
   const versionsHere = new Set(
-    state.notes.flatMap(({ card: { restoredFrom } }) =>
-      restoredFrom ? [`${restoredFrom.id} ${restoredFrom.version}`] : [],
+    state.notes.flatMap(({ card: { restoredFrom }, text }) =>
+      restoredFrom && text?.modifiedDate === restoredFrom.version ? [`${restoredFrom.id} ${restoredFrom.version}`] : [],
     ),
   );
 
@@ -289,7 +300,7 @@ export function planRestore(file: BackupFile, state: DeviceState, context: Merge
     } else if (verdict === 'newer here' && !context.keepOlder) {
       plan.newer++;
     } else if (text && time(text.modifiedDate) >= time(note.text.modifiedDate)) {
-      if (isRestored) {
+      if (isRestored || nothingWritten(note.text)) {
         plan.newer++;
       } else {
         const copy = archivedCopy(version, context);
@@ -303,7 +314,10 @@ export function planRestore(file: BackupFile, state: DeviceState, context: Merge
         text: { ...note.text, id: card.id },
         was: text?.modifiedDate ?? '',
         // Kept already by a restore that failed after that.
-        ...(text && verdict === 'both changed' && !versionsHere.has(`${card.id} ${text.modifiedDate}`)
+        ...(text &&
+        verdict === 'both changed' &&
+        !nothingWritten(text) &&
+        !versionsHere.has(`${card.id} ${text.modifiedDate}`)
           ? { kept: archivedCopy({ card, text }, context) }
           : {}),
         otherwise: archivedCopy(version, context),

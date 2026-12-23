@@ -175,3 +175,16 @@ export function cutShort(line: string, length: number): string {
   // A link, or a language written without spaces, is cut where it falls.
   return (wordsEnd > length / 2 ? start.slice(0, wordsEnd) : characters.slice(0, length - 1).join('')) + '…';
 }
+
+/**
+ * Whether there is nothing in a note to bring back: never written, or all of it erased since. A text note or a page
+ * with a title, a tag or an image has something; what the other kinds hold is not judged here.
+ */
+export function nothingWritten({ empty, data, dataType, properties }: ItemData): boolean {
+  if (empty) {
+    return true;
+  }
+  const isText = dataType === DataType.MARKDOWN || dataType === DataType.PAGE;
+  const words = typeof data === 'string' ? data.replace(/<br\s*\/?>/gi, '').trim() : data;
+  return isText && !words && !properties?.title?.trim() && !properties?.tags?.length;
+}

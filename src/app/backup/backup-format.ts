@@ -8,6 +8,7 @@
  */
 import { imageIds, MAX_IMAGE_BYTES } from '../services/image-refs';
 import { parsePlans, PlanItem } from '../plan/plan';
+import { ExtensionId } from '../extension-id';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
 import { DataType } from '../store/models/data-type';
 import { parseWorkspace, Workspace } from '../workspace/workspace';
@@ -162,7 +163,9 @@ function isDate(value: unknown): value is string {
 
 /** Take out of a record the fields that are not what the app takes them for: it then does without, as with old notes. */
 function dropUnlike(record: Json, checks: Record<string, (value: unknown) => boolean>): Json {
-  return Object.fromEntries(Object.entries(record).filter(([key, value]) => !checks[key] || checks[key](value)));
+  return Object.fromEntries(
+    Object.entries(record).filter(([key, value]) => !Object.hasOwn(checks, key) || checks[key](value)),
+  );
 }
 
 function isPosition(value: unknown): boolean {
@@ -172,7 +175,6 @@ function isPosition(value: unknown): boolean {
   const { order, rows, screenColumns } = value;
   return (
     (order === undefined || isNumber(order)) &&
-    // 0: as tall as its content (board/card-rows.ts).
     (rows === undefined || (isNumber(rows) && rows >= 0 && rows <= 1000)) &&
     (screenColumns === undefined ||
       (isObject(screenColumns) &&
@@ -215,6 +217,8 @@ const PROPERTY_CHECKS = {
 };
 
 const DATA_TYPES: ReadonlySet<unknown> = new Set(Object.values(DataType));
+/** The kinds whose card is as tall as its content until it is resized, stored as 0 rows (board/card-rows.ts). */
+const AUTO_HEIGHT: ReadonlySet<unknown> = new Set([ExtensionId.Page, ExtensionId.Sheet, ExtensionId.Table]);
 /** What 2.x stored as objects; every other kind is text. */
 const OBJECT_TYPES: ReadonlySet<unknown> = new Set([DataType.DELTA, DataType.JSON]);
 
@@ -229,6 +233,9 @@ function parseNote(record: Json, made: string): BackupNote | undefined {
     return undefined;
   }
   const card = dropUnlike(withoutDeviceFields(rawCard), CARD_CHECKS);
+  if ((card['gridPosition'] as { rows?: number } | undefined)?.rows === 0 && !AUTO_HEIGHT.has(card['extensionId'])) {
+    delete card['gridPosition'];
+  }
   // Read without a check by the cards. A board other than the one there is would show the note nowhere.
   card['properties'] ??= {};
   if (card['boardId']) {
@@ -284,12 +291,15 @@ async function* readLines(stream: ReadableStream<Uint8Array>, maxSize: number): 
   let parts: string[] = [];
   let length = 0;
   let size = 0;
-  const add = (part: string) => {
-    length += part.length;
-    size += part.length;
+  const count = (characters: number) => {
+    size += characters;
     if (size > maxSize) {
       throw new BackupRefusedError('size');
     }
+  };
+  const add = (part: string) => {
+    length += part.length;
+    count(part.length);
     if (length > MAX_LINE) {
       parts = [];
     } else {
@@ -314,6 +324,8 @@ async function* readLines(stream: ReadableStream<Uint8Array>, maxSize: number): 
       const pieces = (chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true })).split('\n');
       for (const piece of pieces.slice(0, -1)) {
         add(piece);
+        // Its line break: lines with nothing in them come to an end too.
+        count(1);
         yield take();
       }
       add(pieces[pieces.length - 1]);

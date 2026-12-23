@@ -5296,6 +5296,45 @@ test('a backup brings notes of every kind back on another computer, with their p
   await expect(archiveRows(page)).toContainText('An old idea');
 });
 
+test('what a restore changes is said before and after: a workspace, a paper, a note no longer shown', async ({
+  page,
+}) => {
+  await seedEveryKind(page);
+  // A vocabulary note of 2.x, kept though nothing shows it.
+  const put = (key: string, change: object) =>
+    page.evaluate(
+      ([key, change]) => {
+        const was = JSON.parse(localStorage.getItem(`noteme-dev:${key}`) ?? '{}');
+        localStorage.setItem(`noteme-dev:${key}`, JSON.stringify({ ...was, ...change }));
+      },
+      [key, change] as const,
+    );
+  const before = '2024-01-01T00:00:00.000Z';
+  await put('ART_BOARD_ITEM__vocab', { id: 'vocab', extensionId: 'vocab', properties: {}, modifiedDate: before });
+  await put('ITEM_DATA__vocab', { id: 'vocab', dataType: 'json', data: { a: 1 }, empty: false, modifiedDate: before });
+  await page.reload();
+  const file = await saveBackup(page);
+  const panel = page.locator('ntm-backup-panel');
+
+  await put('WORKSPACE__work', { name: 'Office', modifiedDate: before });
+  await put('ITEM_DATA__page', { data: 'Older words', modifiedDate: before });
+  await page.evaluate(() => {
+    localStorage.removeItem('noteme-dev:ART_BOARD_ITEM__vocab');
+    localStorage.removeItem('noteme-dev:ITEM_DATA__vocab');
+  });
+  await page.reload();
+  await pickBackup(page, file);
+  await expect(panel.locator('.backup__plan li')).toHaveText([
+    '1 note of a kind Noteme no longer shows will be kept too.',
+    '1 workspace will get its newer name, icon and colour.',
+    /^1 note differs here and in the file/,
+    '6 notes are already here.',
+  ]);
+  await panel.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(panel.locator('c2-banner')).toContainText('Restored: 1 paper. 1 other version of a note is in');
+  expect((await noteRecords(page)).find((record) => record.includes('WORKSPACE__work'))).toContain('"name":"Work"');
+});
+
 test('restoring over a note written in since keeps it, and its other version goes to the Archive', async ({ page }) => {
   await openBoard(page);
   await newNote(page);

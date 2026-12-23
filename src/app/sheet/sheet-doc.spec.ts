@@ -37,6 +37,10 @@ describe('sheet-doc', () => {
     });
   });
 
+  it('reads a column whose label is not text', () => {
+    expect(sheetText(parseSheet('{"columns": [{"label": 2030}], "data": [["a"]]}'))).toBe('2030\na');
+  });
+
   it('fills a resized card while preserving the preferred column widths', () => {
     const columns = [{ width: 240 }, { width: 120 }, { width: 180 }];
     expect(sheetColumnWidths(columns, 600, true)).toEqual([240, 120, 240]);
