@@ -4,6 +4,7 @@ import { Store } from '@ngrx/store';
 import { asyncScheduler, defer, EMPTY, forkJoin, from, lastValueFrom, Observable, of } from 'rxjs';
 import {
   catchError,
+  concatMap,
   debounceTime,
   finalize,
   map,
@@ -231,8 +232,12 @@ export class ArtBoardItemEffects {
   undeleteArtBoardItem$ = createEffect(() =>
     this.actions$.pipe(
       ofType(ArtBoardItemActions.undeleteArtBoardItem),
-      mergeMap(({ artBoardItem, itemData }) =>
-        this.oneAtATime(() =>
+      mergeMap(({ artBoardItem, itemData }) => {
+        const lists = [
+          ...(artBoardItem.boardId ? [artBoardArtBoardItemIdsKey(artBoardItem.boardId)] : []),
+          artBoardItemIdsKey(),
+        ];
+        return this.oneAtATime(() =>
           defer(() => this.storageApi.set(itemDataKey(itemData.id), itemData)).pipe(
             mergeMap(() =>
               this.storageApi.set(artBoardItemKey(artBoardItem.id), {
@@ -241,16 +246,15 @@ export class ArtBoardItemEffects {
                 sourceId: this.id,
               }),
             ),
+            // One after the other: none is still being written when a failure takes the note off them again.
             mergeMap(() =>
-              forkJoin(
-                [
-                  ...(artBoardItem.boardId ? [artBoardArtBoardItemIdsKey(artBoardItem.boardId)] : []),
-                  artBoardItemIdsKey(),
-                ].map((key) =>
+              from(lists).pipe(
+                concatMap((key) =>
                   this.storageApi
                     .get<string[]>(key)
                     .pipe(mergeMap((ids) => this.storageApi.set(key, [...(ids ?? []), artBoardItem.id]))),
                 ),
+                toArray(),
               ),
             ),
             mergeMap(() =>
@@ -261,14 +265,28 @@ export class ArtBoardItemEffects {
             ),
             // Undo can be asked again, and writes another note then: nothing is left of this one.
             catchError((error) =>
-              this.storageApi.remove([artBoardItemKey(artBoardItem.id), itemDataKey(itemData.id)]).pipe(
-                catchError(() => of(undefined)),
+              forkJoin(
+                [
+                  this.storageApi.remove([artBoardItemKey(artBoardItem.id), itemDataKey(itemData.id)]),
+                  ...lists.map((key) =>
+                    this.storageApi
+                      .get<string[]>(key)
+                      .pipe(
+                        mergeMap((ids) =>
+                          ids?.includes(artBoardItem.id)
+                            ? this.storageApi.set(key, without(ids, artBoardItem.id))
+                            : of(undefined),
+                        ),
+                      ),
+                  ),
+                ].map((undone) => undone.pipe(catchError(() => of(undefined)))),
+              ).pipe(
                 map(() => ArtBoardItemApiActions.createArtBoardItemFailure({ artBoardItemId: artBoardItem.id, error })),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      }),
     ),
   );
 

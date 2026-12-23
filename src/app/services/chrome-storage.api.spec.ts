@@ -42,7 +42,7 @@ function setUp(localRecords: Record<string, string> = {}, { drain = false, syncE
   const injector = Injector.create({
     providers: [
       { provide: INSTANCE_ID, useValue: 'tab' },
-      { provide: StoreSyncService, useValue: { sync: () => undefined } },
+      { provide: StoreSyncService, useValue: { sync: () => undefined, unsaved: () => false } },
       { provide: SYNC_ENABLED, useValue: syncEnabled },
     ],
   });
@@ -242,6 +242,41 @@ describe('ChromeStorageApi', () => {
     });
   });
 
+  it('keeps the old copy of a note brought back elsewhere when it is being written in here', async () => {
+    const at = (day: number) => `2026-03-0${day}T10:00:00.000Z`;
+    const text = (id: string, data: string, day: number) =>
+      JSON.stringify({ id, dataType: DataType.MARKDOWN, data, empty: false, modifiedDate: at(day), trust: 'local' });
+    const start = () => {
+      const setup = setUp({
+        ART_BOARD_ITEM__old: JSON.stringify({ id: 'old', extensionId: ExtensionId.TextNote, trust: 'local' }),
+        ITEM_DATA__old: text('old', 'Words', 1),
+      });
+      setup.sync.records['ART_BOARD_ITEM__new'] = JSON.stringify({ id: 'new', replaces: ['old'], modifiedDate: at(1) });
+      setup.sync.records['ITEM_DATA__new'] = text('new', 'Words', 1);
+      return setup;
+    };
+    // Saved after the pass had read what is here.
+    const saved = start();
+    const read = saved.local.get.getMockImplementation()!;
+    saved.local.get.mockImplementation(async (keys) => {
+      const result = await read(keys);
+      if (keys === null) {
+        saved.local.records['ITEM_DATA__old'] = text('old', 'Words, and more', 2);
+      }
+      return result;
+    });
+    await saved.api.syncRemoteToLocal();
+    expect(JSON.parse(saved.local.records['ITEM_DATA__old'])).toMatchObject({ data: 'Words, and more' });
+    expect(saved.local.records['ART_BOARD_ITEM__old']).toBeDefined();
+
+    // Typed a moment ago, and not saved yet.
+    const typing = start();
+    (typing.api as unknown as { storeSync: StoreSyncService }).storeSync.unsaved = (id) => id === 'old';
+    await typing.api.syncRemoteToLocal();
+    expect(typing.local.records['ITEM_DATA__old']).toBeDefined();
+    expect(typing.local.records['ART_BOARD_ITEM__old']).toBeDefined();
+  });
+
   describe('the card of a note too long for chrome.storage.sync', () => {
     const card = { id: 'a', boardId: 'defaultArtBoard', extensionId: ExtensionId.TextNote };
     const note = (data: string) => ({ id: 'a', dataType: DataType.MARKDOWN, data, empty: false });
@@ -286,6 +321,28 @@ describe('ChromeStorageApi', () => {
       expect(queued(api)).toEqual(['ART_BOARD_ITEM__a']);
     });
 
+    it('is saved here all the same when the profile cannot be read, and is tried again', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { api, local, sync } = setUp();
+      await api.setPromise('ITEM_DATA__a', note('x'.repeat(9000)));
+      sync.getKeys.mockRejectedValueOnce(new Error('Unavailable'));
+      await api.setPromise('ART_BOARD_ITEM__a', card);
+      expect(local.records['ART_BOARD_ITEM__a']).toBeDefined();
+      expect(local.records[SYNC_RETRY_PREFIX + 'ART_BOARD_ITEM__a']).toBe('1');
+      expect(queued(api)).toEqual([]);
+    });
+
+    it('is not sent when sync is switched off while its words are read', async () => {
+      const { api, local } = setUp();
+      const read = local.get.getMockImplementation()!;
+      local.get.mockImplementation(async (keys) => {
+        api.setSyncEnabled(false);
+        return read(keys);
+      });
+      await api.setPromise('ART_BOARD_ITEM__a', card);
+      expect(queued(api)).toEqual([]);
+    });
+
     it('leaves nothing behind once the note is deleted', async () => {
       const { api, local } = setUp();
       await api.setPromise('ITEM_DATA__a', note('x'.repeat(9000)));
@@ -324,6 +381,17 @@ describe('ChromeStorageApi', () => {
       await vi.waitFor(() =>
         expect(Object.keys(sync.records).sort()).toEqual(['ITEM_DATA__new', '_ART_BOARD_ITEM__IDS']),
       );
+    });
+
+    it('marks the records before they go, as the page may not hear that they were refused', async () => {
+      const { api, local, sync, leave } = leavable();
+      let answer!: () => void;
+      sync.set.mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve(undefined))));
+      await api.setPromise('ITEM_DATA__a', note('a'));
+      leave();
+      await vi.waitFor(() => expect(local.records[SYNC_RETRY_PREFIX + 'ITEM_DATA__a']).toBe('1'));
+      answer();
+      await vi.waitFor(() => expect(local.records[SYNC_RETRY_PREFIX + 'ITEM_DATA__a']).toBeUndefined());
     });
 
     it('marks what was refused, and sends nothing with sync off', async () => {
@@ -504,7 +572,7 @@ describe('ChromeStorageApi', () => {
         Injector.create({
           providers: [
             { provide: INSTANCE_ID, useValue: 'other-tab' },
-            { provide: StoreSyncService, useValue: { sync: () => undefined } },
+            { provide: StoreSyncService, useValue: { sync: () => undefined, unsaved: () => false } },
             { provide: SYNC_ENABLED, useValue: true },
           ],
         }),

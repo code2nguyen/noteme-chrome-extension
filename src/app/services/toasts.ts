@@ -173,6 +173,10 @@ export class Toasts {
   private forgetOld(): void {
     const since = Date.now() - LISTED;
     if (!this.open() && this.coveredSince === undefined && this.listed().some(({ at }) => at <= since)) {
+      // Still on screen after a while in a hidden tab, a message whose Undo has expired goes with it.
+      if (this.listed().some(({ id, at, undo }) => undo && at <= since && id === this.now()?.id)) {
+        this.now.set(null);
+      }
       this.listed.update((listed) => listed.filter(({ at }) => at > since));
     }
   }

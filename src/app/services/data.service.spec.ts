@@ -14,6 +14,7 @@ import { DataType } from '../store/models/data-type';
 import { DataService } from './data.service';
 import { ImageStore } from './image-store';
 import { INSTANCE_ID } from './instance-id';
+import { StoreSyncService } from './store-sync.service';
 import { createEmptyItemData } from './utils';
 
 const item: ArtBoardItem = {
@@ -51,6 +52,7 @@ function setUp(stored: ItemData | undefined) {
       { provide: Store, useValue: { select: () => of(stored), dispatch: (action: Action) => dispatched.push(action) } },
       { provide: INSTANCE_ID, useValue: 'tab' },
       { provide: ImageStore, useValue: { keep } },
+      { provide: StoreSyncService, useValue: {} },
     ],
   });
   const service = runInInjectionContext(injector, () => new DataService());

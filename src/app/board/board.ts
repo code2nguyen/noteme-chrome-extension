@@ -1063,8 +1063,8 @@ export class Board {
 
   /** N for a note, P for a page, F for a flow, T for a to-do list, S for a sheet (on the Notes view, where they land), when the keyboard is not busy in a field or an editor. */
   onKey(event: KeyboardEvent): void {
-    // The settings sheet has the keyboard: N in it must not start a note behind it.
-    if (this.settingsOpen() || this.editingWorkspace() || this.deletingWorkspace()) {
+    // A sheet has the keyboard: N in it must not start a note behind it, nor the search open there.
+    if (this.settingsOpen() || this.olderOpen() || this.editingWorkspace() || this.deletingWorkspace()) {
       return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {

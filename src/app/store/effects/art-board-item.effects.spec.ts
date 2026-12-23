@@ -260,6 +260,21 @@ describe('ArtBoardItemEffects', () => {
       expect(records[itemDataKey('again')]).toEqual(delta);
     });
 
+    it('is taken off the board again when only the other list could not be written', async () => {
+      const { actions, effects, records } = setUp(
+        { [artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID)]: ['kept'], [artBoardItemIdsKey()]: ['kept'] },
+        artBoardItemIdsKey(),
+      );
+      const back = firstValueFrom(effects.undeleteArtBoardItem$);
+      const artBoardItem = note('again', 7, DEFAULT_BOARD_ID);
+      actions.next(ArtBoardItemActions.undeleteArtBoardItem({ artBoardItem, itemData }));
+      expect(await back).toMatchObject({ artBoardItemId: 'again' });
+      expect(records).toEqual({
+        [artBoardArtBoardItemIdsKey(DEFAULT_BOARD_ID)]: ['kept'],
+        [artBoardItemIdsKey()]: ['kept'],
+      });
+    });
+
     it('says which note could not be written, and leaves nothing of it', async () => {
       const { actions, effects, records } = setUp({}, 'ART_BOARD_ITEM__');
       const back = firstValueFrom(effects.undeleteArtBoardItem$);

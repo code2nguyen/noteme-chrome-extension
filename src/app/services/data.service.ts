@@ -21,6 +21,7 @@ import {
 import { ImageStore, referencedImages } from './image-store';
 import { INSTANCE_ID } from './instance-id';
 import { normalizeItemData } from './migration';
+import { StoreSyncService } from './store-sync.service';
 import { createEmptyItemData, getCurrentDate, isNotNullOrUndefined, uuid } from './utils';
 
 /** A note just deleted, as it was stored (a 2.x one in its own form): what `undeleteNote` writes again. */
@@ -55,6 +56,7 @@ export class DataService {
   private readonly unsaved = new Map<string, Partial<ItemData>>();
 
   constructor() {
+    inject(StoreSyncService).unsaved = (itemDataId) => this.unsaved.has(itemDataId);
     this.actions.pipe(ofType(ItemDataApiActions.updateItemDataSuccess)).subscribe(({ itemData }) => {
       // An edit made while the one before it was being written still waits for its own save.
       const edit = this.unsaved.get(itemData.id);

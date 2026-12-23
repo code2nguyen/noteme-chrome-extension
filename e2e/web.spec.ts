@@ -3075,6 +3075,22 @@ test('a sheet is named, filled and styled on its card, kept after a reload, and 
   await expect(card).toHaveCount(0);
 });
 
+test('Ctrl+K behind the Older notes leaves a phone’s header as it was', async ({ page }) => {
+  await seedOldNotes(page, 13);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await openBoard(page);
+  await page.locator('.navbar__more c2-icon-button').click();
+  await page.locator('.navbar__more c2-menu-item[value="older"]').click();
+  // Open, and holding the keyboard: what is behind it can no longer take the focus.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.localName)).toBe('c2-sheet');
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('c2-sheet.older')).not.toHaveAttribute('open');
+  await expect(page.locator('.navbar__new-button')).toBeVisible();
+  await expect(page.locator('.navbar__search-button')).toBeVisible();
+});
+
 test('phone width: one column, no horizontal scroll', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page);

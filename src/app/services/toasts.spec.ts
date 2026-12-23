@@ -111,6 +111,18 @@ describe('Toasts', () => {
     vi.unstubAllGlobals();
   });
 
+  it('does not show on coming back to the tab a deletion that can no longer be undone', () => {
+    const page = Object.assign(new EventTarget(), { hidden: true });
+    vi.stubGlobal('document', page);
+    const toasts = new Toasts();
+    toasts.show({ kind: 'deleted', message: 'Deleted' }, () => done('Back'));
+    vi.advanceTimersByTime(61_000);
+    page.hidden = false;
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(toasts.current()).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it('says every message aloud, the same words again too', () => {
     const toasts = new Toasts();
     const said: string[] = [];
