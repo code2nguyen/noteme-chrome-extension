@@ -211,13 +211,14 @@ for (const theme of ['light', 'dark'] as const) {
 
       // Search.
       const search = page.locator('c2-autocomplete input');
-      await search.click();
+      await (device === 'phone' ? page.locator('.navbar__search-button') : search).click();
       await search.pressSequentially('bus');
       await expect(page.locator('c2-autocomplete c2-list-item').first()).toBeVisible();
       await page.waitForTimeout(200);
       await shoot(page, name('5-search'));
       await page.keyboard.press('Escape');
-      await search.fill('');
+      // On a phone, Escape has cleared the field and put its button back.
+      if (device !== 'phone') await search.fill('');
 
       // A page.
       await page.locator('ntm-page-card', { hasText: 'Setting up the new laptop' }).click();

@@ -9,6 +9,8 @@ import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
 @Injectable({ providedIn: 'root' })
 export class StoreSyncService {
   private readonly store = inject(Store);
+  /** Whether this tab has words of a note still to save: DataService, which knows them, tells. */
+  unsaved: (itemDataId: string) => boolean = () => false;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sync(key: string, newValue: any, oldValue: any): void {

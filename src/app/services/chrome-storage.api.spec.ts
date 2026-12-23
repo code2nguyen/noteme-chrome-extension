@@ -42,7 +42,7 @@ function setUp(localRecords: Record<string, string> = {}, { drain = false, syncE
   const injector = Injector.create({
     providers: [
       { provide: INSTANCE_ID, useValue: 'tab' },
-      { provide: StoreSyncService, useValue: { sync: () => undefined } },
+      { provide: StoreSyncService, useValue: { sync: () => undefined, unsaved: () => false } },
       { provide: SYNC_ENABLED, useValue: syncEnabled },
     ],
   });
@@ -182,6 +182,232 @@ describe('ChromeStorageApi', () => {
     await Promise.all([api.syncRemoteToLocal(), api.syncRemoteToLocal()]);
     expect(JSON.parse(local.records['_ART_BOARD_ITEM__IDS'])).toEqual(['r']);
     expect(JSON.parse(local.records['_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard'])).toEqual(['r']);
+  });
+
+  describe('a note brought back by Undo on another computer, under a new id', () => {
+    const card = (id: string, more = {}) =>
+      JSON.stringify({
+        id,
+        boardId: 'defaultArtBoard',
+        extensionId: ExtensionId.TextNote,
+        modifiedDate: at(1),
+        ...more,
+      });
+    const text = (id: string, data: string, day: number, more = {}) =>
+      JSON.stringify({ id, dataType: DataType.MARKDOWN, data, empty: false, modifiedDate: at(day), ...more });
+    const at = (day: number) => `2026-03-0${day}T10:00:00.000Z`;
+    /** This computer wrote the card last, so its copy of the deleted note is its own: it is not dropped for being gone. */
+    const held = (data: string, day: number) =>
+      setUp({
+        ART_BOARD_ITEM__old: card('old', { trust: 'local' }),
+        ITEM_DATA__old: text('old', data, day, { trust: 'local' }),
+      });
+
+    it('takes the place of the copy held here', async () => {
+      const { api, local, sync } = held('Bring me back', 2);
+      sync.records['ART_BOARD_ITEM__new'] = card('new', { replaces: ['older', 'old'] });
+      sync.records['ITEM_DATA__new'] = text('new', 'Bring me back', 2);
+      await api.syncRemoteToLocal();
+      expect(Object.keys(local.records).filter((key) => key.endsWith('__old'))).toEqual([]);
+      expect(JSON.parse(local.records['ITEM_DATA__new'])).toMatchObject({ data: 'Bring me back' });
+    });
+
+    it('takes its place too when the removals of its words and of its card come one after the other', async () => {
+      const { api, local, sync } = held('Bring me back', 2);
+      sync.records['ART_BOARD_ITEM__new'] = card('new', { replaces: ['old'] });
+      sync.records['ITEM_DATA__new'] = text('new', 'Bring me back', 2);
+      sync.records['ART_BOARD_ITEM__old'] = card('old');
+      await api.syncRemoteToLocal();
+      expect(local.records['ITEM_DATA__old']).toBeUndefined();
+      delete sync.records['ART_BOARD_ITEM__old'];
+      await api.syncRemoteToLocal();
+      expect(local.records['ART_BOARD_ITEM__old']).toBeUndefined();
+    });
+
+    it('leaves a copy written in since, and one whose words have not come under the new id yet', async () => {
+      const edited = held('Bring me back, and more', 3);
+      edited.sync.records['ART_BOARD_ITEM__new'] = card('new', { replaces: ['old'] });
+      edited.sync.records['ITEM_DATA__new'] = text('new', 'Bring me back', 2);
+      await edited.api.syncRemoteToLocal();
+      expect(JSON.parse(edited.local.records['ITEM_DATA__old'])).toMatchObject({ data: 'Bring me back, and more' });
+
+      const early = held('Bring me back', 2);
+      early.sync.records['ART_BOARD_ITEM__new'] = card('new', { replaces: ['old'] });
+      await early.api.syncRemoteToLocal();
+      expect(early.local.records['ITEM_DATA__old']).toBeDefined();
+      expect(early.local.records['ART_BOARD_ITEM__old']).toBeDefined();
+      early.sync.records['ITEM_DATA__new'] = text('new', 'Bring me back', 2);
+      await early.api.syncRemoteToLocal();
+      expect(early.local.records['ITEM_DATA__old']).toBeUndefined();
+    });
+  });
+
+  it('keeps the old copy of a note brought back elsewhere when it is being written in here', async () => {
+    const at = (day: number) => `2026-03-0${day}T10:00:00.000Z`;
+    const text = (id: string, data: string, day: number) =>
+      JSON.stringify({ id, dataType: DataType.MARKDOWN, data, empty: false, modifiedDate: at(day), trust: 'local' });
+    const start = () => {
+      const setup = setUp({
+        ART_BOARD_ITEM__old: JSON.stringify({ id: 'old', extensionId: ExtensionId.TextNote, trust: 'local' }),
+        ITEM_DATA__old: text('old', 'Words', 1),
+      });
+      setup.sync.records['ART_BOARD_ITEM__new'] = JSON.stringify({ id: 'new', replaces: ['old'], modifiedDate: at(1) });
+      setup.sync.records['ITEM_DATA__new'] = text('new', 'Words', 1);
+      return setup;
+    };
+    // Saved after the pass had read what is here.
+    const saved = start();
+    const read = saved.local.get.getMockImplementation()!;
+    saved.local.get.mockImplementation(async (keys) => {
+      const result = await read(keys);
+      if (keys === null) {
+        saved.local.records['ITEM_DATA__old'] = text('old', 'Words, and more', 2);
+      }
+      return result;
+    });
+    await saved.api.syncRemoteToLocal();
+    expect(JSON.parse(saved.local.records['ITEM_DATA__old'])).toMatchObject({ data: 'Words, and more' });
+    expect(saved.local.records['ART_BOARD_ITEM__old']).toBeDefined();
+
+    // Typed a moment ago, and not saved yet.
+    const typing = start();
+    (typing.api as unknown as { storeSync: StoreSyncService }).storeSync.unsaved = (id) => id === 'old';
+    await typing.api.syncRemoteToLocal();
+    expect(typing.local.records['ITEM_DATA__old']).toBeDefined();
+    expect(typing.local.records['ART_BOARD_ITEM__old']).toBeDefined();
+  });
+
+  describe('the card of a note too long for chrome.storage.sync', () => {
+    const card = { id: 'a', boardId: 'defaultArtBoard', extensionId: ExtensionId.TextNote };
+    const note = (data: string) => ({ id: 'a', dataType: DataType.MARKDOWN, data, empty: false });
+    const queued = (api: ChromeStorageApi) => api.remoteDataQueue.map(({ key }) => key);
+
+    it('waits here while the profile has nothing of the note, and goes up once the words fit', async () => {
+      vi.useFakeTimers();
+      const { api, local, sync } = setUp({}, { drain: true });
+      await api.setPromise('ITEM_DATA__a', note('x'.repeat(9000)));
+      await api.setPromise('ART_BOARD_ITEM__a', card);
+      // Pinned, recoloured: still nothing to show there.
+      await api.setPromise('ART_BOARD_ITEM__a', { ...card, starred: true });
+      await vi.advanceTimersByTimeAsync(700 * 4);
+      expect(sync.records).toEqual({});
+      // Not a refusal: the sync status has nothing to say.
+      expect(Object.keys(local.records).filter((key) => key.startsWith(SYNC_RETRY_PREFIX))).toEqual([]);
+
+      // Another tab, later.
+      const later = setUp(local.records, { drain: true });
+      await later.api.setPromise('ITEM_DATA__a', note('Shorter'));
+      await vi.advanceTimersByTimeAsync(700 * 4);
+      expect(JSON.parse(later.sync.records['ITEM_DATA__a'])).toMatchObject({ data: 'Shorter' });
+      expect(JSON.parse(later.sync.records['ART_BOARD_ITEM__a'])).toMatchObject({ starred: true });
+      expect(Object.keys(local.records).filter((key) => key.startsWith('SYNC__'))).toEqual([]);
+    });
+
+    it('waits too when sync is switched on after', async () => {
+      const { api } = setUp({}, { syncEnabled: false });
+      await api.setPromise('ITEM_DATA__a', note('x'.repeat(9000)));
+      await api.setPromise('ART_BOARD_ITEM__a', card);
+      api.setSyncEnabled(true);
+      await api.pushLocalToRemote();
+      expect(queued(api)).toEqual([]);
+    });
+
+    it('goes up as before when the profile has an older copy that fitted', async () => {
+      const { api, sync } = setUp();
+      sync.records['ITEM_DATA__a'] = JSON.stringify(note('Shorter'));
+      sync.records['ART_BOARD_ITEM__a'] = JSON.stringify(card);
+      await api.setPromise('ITEM_DATA__a', note('x'.repeat(9000)));
+      await api.setPromise('ART_BOARD_ITEM__a', { ...card, starred: true });
+      expect(queued(api)).toEqual(['ART_BOARD_ITEM__a']);
+    });
+
+    it('is saved here all the same when the profile cannot be read, and is tried again', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { api, local, sync } = setUp();
+      await api.setPromise('ITEM_DATA__a', note('x'.repeat(9000)));
+      sync.getKeys.mockRejectedValueOnce(new Error('Unavailable'));
+      await api.setPromise('ART_BOARD_ITEM__a', card);
+      expect(local.records['ART_BOARD_ITEM__a']).toBeDefined();
+      expect(local.records[SYNC_RETRY_PREFIX + 'ART_BOARD_ITEM__a']).toBe('1');
+      expect(queued(api)).toEqual([]);
+    });
+
+    it('is not sent when sync is switched off while its words are read', async () => {
+      const { api, local } = setUp();
+      const read = local.get.getMockImplementation()!;
+      local.get.mockImplementation(async (keys) => {
+        api.setSyncEnabled(false);
+        return read(keys);
+      });
+      await api.setPromise('ART_BOARD_ITEM__a', card);
+      expect(queued(api)).toEqual([]);
+    });
+
+    it('leaves nothing behind once the note is deleted', async () => {
+      const { api, local } = setUp();
+      await api.setPromise('ITEM_DATA__a', note('x'.repeat(9000)));
+      await api.setPromise('ART_BOARD_ITEM__a', card);
+      await api.removePromise('ART_BOARD_ITEM__a');
+      await api.removePromise('ITEM_DATA__a');
+      expect(local.records).toEqual({});
+    });
+  });
+
+  describe('when the tab is left', () => {
+    const note = (id: string) => ({ id, dataType: DataType.MARKDOWN, data: 'Hi', empty: false });
+
+    function leavable(localRecords: Record<string, string> = {}) {
+      const leave: (() => void)[] = [];
+      vi.stubGlobal(
+        'addEventListener',
+        (type: string, listener: () => void) => type === 'pagehide' && leave.push(listener),
+      );
+      return { ...setUp(localRecords), leave: () => leave.forEach((listener) => listener()) };
+    }
+
+    it('sends all that still waits at once: the removals, then the records', async () => {
+      const { api, sync, leave } = leavable({ ITEM_DATA__old: JSON.stringify(note('old')) });
+      sync.records['ITEM_DATA__old'] = JSON.stringify(note('old'));
+      await api.setPromise('ITEM_DATA__gone', note('gone'));
+      await api.removePromise('ITEM_DATA__gone');
+      await api.removePromise('ITEM_DATA__old');
+      await api.setPromise('ITEM_DATA__new', note('new'));
+      await api.setPromise('_ART_BOARD_ITEM__IDS', ['new']);
+      leave();
+      // Handed over before the page goes: nothing is awaited in between.
+      expect(sync.remove).toHaveBeenCalledTimes(1);
+      expect(sync.set).toHaveBeenCalledTimes(1);
+      expect(api.remoteDataQueue).toEqual([]);
+      await vi.waitFor(() =>
+        expect(Object.keys(sync.records).sort()).toEqual(['ITEM_DATA__new', '_ART_BOARD_ITEM__IDS']),
+      );
+    });
+
+    it('marks the records before they go, as the page may not hear that they were refused', async () => {
+      const { api, local, sync, leave } = leavable();
+      let answer!: () => void;
+      sync.set.mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve(undefined))));
+      await api.setPromise('ITEM_DATA__a', note('a'));
+      leave();
+      await vi.waitFor(() => expect(local.records[SYNC_RETRY_PREFIX + 'ITEM_DATA__a']).toBe('1'));
+      answer();
+      await vi.waitFor(() => expect(local.records[SYNC_RETRY_PREFIX + 'ITEM_DATA__a']).toBeUndefined());
+    });
+
+    it('marks what was refused, and sends nothing with sync off', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { api, local, sync, leave } = leavable();
+      sync.set.mockRejectedValueOnce(new Error('QUOTA_BYTES quota exceeded'));
+      await api.setPromise('ITEM_DATA__a', note('a'));
+      leave();
+      await vi.waitFor(() => expect(local.records[SYNC_RETRY_PREFIX + 'ITEM_DATA__a']).toBe('1'));
+
+      const off = leavable();
+      await off.api.setPromise('ITEM_DATA__a', note('a'));
+      off.api.setSyncEnabled(false);
+      off.leave();
+      expect(off.sync.set).not.toHaveBeenCalled();
+    });
   });
 
   describe('a note added from the address bar (written by the background worker)', () => {
@@ -346,7 +572,7 @@ describe('ChromeStorageApi', () => {
         Injector.create({
           providers: [
             { provide: INSTANCE_ID, useValue: 'other-tab' },
-            { provide: StoreSyncService, useValue: { sync: () => undefined } },
+            { provide: StoreSyncService, useValue: { sync: () => undefined, unsaved: () => false } },
             { provide: SYNC_ENABLED, useValue: true },
           ],
         }),

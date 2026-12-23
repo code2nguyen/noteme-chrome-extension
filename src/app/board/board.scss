@@ -1,16 +1,23 @@
 :host {
   display: block;
   min-height: 100vh;
+  // One row whatever the window: what has no room folds into the More menu (header-fold.ts).
+  --navbar-height: 72px;
+
+  @media (max-width: 640px) {
+    --navbar-height: 60px;
+  }
 }
 
 .navbar {
   position: sticky;
   top: 0;
   z-index: 10;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 16px;
-  min-height: 72px;
+  height: var(--navbar-height);
   padding: 0 16px;
   background: var(--ntm-canvas);
   transition: box-shadow 0.3s ease;
@@ -107,6 +114,7 @@
   border-radius: 18px;
   background: var(--c2-theme--color-surface);
   box-shadow: var(--c2-theme--shadow-md);
+  outline: none;
 }
 
 .tags-picker__title {
@@ -248,8 +256,21 @@
   --c2-button__icon--size: 16px;
 }
 
+// The room the search leaves, before what the bar ends with. It has no gap of its own.
 .navbar__spacer {
-  flex: 1;
+  margin-left: auto;
+  margin-right: -16px;
+}
+
+// The bell and what follows it, as a pair.
+.navbar__bell {
+  flex: none;
+}
+
+.navbar__settings,
+.navbar__more {
+  flex: none;
+  margin-left: -12px;
 }
 
 .navbar__logo {
@@ -267,10 +288,10 @@
   padding: 0;
 }
 
-// The empty board and archive: a spot illustration and a line of help, in the middle of the screen below the bar
-// (72px) and the board's padding (40px), with no box of its own.
+// The empty board and archive: a spot illustration and a line of help, in the middle of the screen below the bar and
+// within the board's padding (40px), with no box of its own.
 .board__empty {
-  --c2-status-panel__container--min-height: calc(100dvh - 112px);
+  --c2-status-panel__container--min-height: calc(100dvh - var(--navbar-height) - 40px);
   --c2-status-panel__container--padding: 24px;
   --c2-status-panel__container--gap: 20px;
   --c2-status-panel__container--max-width: 100%;
@@ -342,41 +363,23 @@
   cursor: grab;
 }
 
-// Phones: the Notes | Archive switch and the search get a row of their own, so nothing
-// scrolls sideways.
 @media (max-width: 640px) {
   .navbar {
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    padding: 8px 12px;
+    gap: 8px;
+    padding: 0 12px;
   }
 
-  .navbar__views,
-  .navbar__search,
-  ntm-today-agenda,
-  .navbar__tags,
-  .navbar__older,
-  .navbar__new,
-  .navbar__settings {
-    order: 2;
+  .navbar__spacer {
+    margin-right: -8px;
   }
 
-  .navbar__search {
-    flex: 1 1 0;
-    min-width: 150px;
-    flex-basis: 150px;
+  .navbar__settings,
+  .navbar__more {
+    margin-left: -4px;
   }
 
   .navbar__search-key {
     display: none;
-  }
-
-  // The line break before the second row.
-  .navbar__spacer {
-    order: 1;
-    flex-basis: 100%;
-    height: 0;
-    margin-top: -8px;
   }
 
   .board {
@@ -387,9 +390,9 @@
     padding: 0;
   }
 
-  // The bar wraps to two rows here (108px) over the board's padding (32px).
+  // The board's padding is 32px here.
   .board__empty {
-    --c2-status-panel__container--min-height: calc(100dvh - 140px);
+    --c2-status-panel__container--min-height: calc(100dvh - var(--navbar-height) - 32px);
   }
 }
 

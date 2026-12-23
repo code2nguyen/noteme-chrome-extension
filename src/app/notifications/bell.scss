@@ -1,0 +1,116 @@
+:host {
+  display: block;
+  // The messages come out under it (toast.scss).
+  anchor-name: --ntm-bell;
+}
+
+// The bell, as the settings beside it: a 16px icon in a 36px hover circle. The dot sits on the bell's shoulder.
+.bell {
+  --c2-indicator--offset-x: 12px;
+  --c2-indicator--offset-y: 11px;
+  --c2-indicator--border: 2px solid var(--ntm-canvas);
+  --c2-indicator__dot--size: 8px;
+  --c2-indicator__primary--background: var(--ntm-action);
+}
+
+.bell__button {
+  --c2-button__container--height: 36px;
+  --c2-button__container--padding-left: 9px;
+  --c2-button__container--padding-right: 9px;
+  --c2-button__container--gap: 0px;
+  --c2-button__container--border-radius: 999px;
+  --c2-button__container--background-color: transparent;
+  --c2-button__container--color: var(--c2-theme--color-on-surface);
+  --c2-button__container__hover--background-color: var(--c2-theme--color-surface-container);
+  --c2-button__container__hover--color: var(--c2-theme--color-on-surface);
+  --c2-button__container__active--background-color: var(--c2-theme--color-surface-container);
+  --c2-button__icon--size: 16px;
+}
+
+// The panel, as that of today's plans.
+.notifications {
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 24px));
+  padding: 14px;
+  border: 1px solid var(--c2-theme--color-outline-variant);
+  border-radius: 12px;
+  background: var(--c2-theme--color-surface);
+  box-shadow: var(--ntm-shadow);
+  color: var(--c2-theme--color-on-surface);
+}
+
+.notifications__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px 8px;
+  font-size: calc(14px * var(--ntm-text-scale));
+
+  span {
+    color: var(--c2-theme--color-on-surface-variant);
+    font-size: calc(12px * var(--ntm-text-scale));
+  }
+}
+
+.notifications__list {
+  max-height: min(340px, 50vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ntm-scrollbar) transparent;
+}
+
+.notifications__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 6px 0;
+  border-radius: 8px;
+  outline-offset: -2px;
+}
+
+// The message's icon on its colour, as it was on screen.
+.notifications__icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--ntm-toast-ink);
+  --c2-phosphor-icon--size: 16px;
+}
+
+.notifications__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: calc(13px * var(--ntm-text-scale));
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.notifications__undo {
+  flex: none;
+  --c2-button__container--height: 30px;
+  --c2-button__container--padding-left: 10px;
+  --c2-button__container--padding-right: 10px;
+  --c2-button__container--border-radius: 999px;
+  --c2-button__container--font-size: calc(13px * var(--ntm-text-scale));
+  --c2-button__container--font-weight: 600;
+  --c2-button__container--background-color: transparent;
+  --c2-button__container--color: var(--c2-theme--color-primary);
+  --c2-button__container__hover--background-color: color-mix(in srgb, var(--c2-theme--color-primary) 10%, transparent);
+  --c2-button__container__hover--color: var(--c2-theme--color-primary);
+  --c2-button__container__active--background-color: color-mix(in srgb, var(--c2-theme--color-primary) 16%, transparent);
+}
+
+.notifications__empty {
+  margin: 0;
+  padding: 4px 2px;
+  color: var(--c2-theme--color-on-surface-variant);
+  font-size: calc(13px * var(--ntm-text-scale));
+  line-height: 1.5;
+}

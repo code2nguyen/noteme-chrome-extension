@@ -28,7 +28,6 @@ import '@c2n/components/sheet';
 import '@c2n/components/spinner';
 import '@c2n/components/split-panel';
 import '@c2n/components/status-panel';
-import '@c2n/components/toast';
 
 import '@c2n/phosphor-icons/icons/notepad.js';
 import '@c2n/phosphor-icons/icons/scroll.js';
@@ -46,6 +45,7 @@ import '@c2n/feather-icons/icons/archive.js';
 import '@c2n/feather-icons/icons/chevron-down.js';
 import '@c2n/feather-icons/icons/clock.js';
 import '@c2n/feather-icons/icons/hash.js';
+import '@c2n/feather-icons/icons/more-horizontal.js';
 import '@c2n/feather-icons/icons/more-vertical.js';
 import '@c2n/feather-icons/icons/move.js';
 import '@c2n/feather-icons/icons/plus.js';

@@ -42,7 +42,7 @@ export function imageIds(text: string): string[] {
 }
 
 /** The ids of the store's images the notes refer to. */
-export function referencedImages(items: readonly ItemData[]): Set<string> {
+export function referencedImages(items: readonly Pick<Partial<ItemData>, 'data'>[]): Set<string> {
   const ids = new Set<string>();
   for (const item of items) {
     const text = typeof item.data === 'string' ? item.data : JSON.stringify(item.data ?? '');
@@ -109,6 +109,27 @@ export class ImageStore {
     }
     return /^(data:image\/|https:)/i.test(src) ? src : '';
   };
+
+  /** Starts the grace period of these images now: the note that refers to them is being deleted, and may come back. */
+  async keep(ids: ReadonlySet<string>, now = Date.now()): Promise<void> {
+    if (ids.size === 0) {
+      return;
+    }
+    await this.request('readwrite', (store) => {
+      const cursor = store.openCursor();
+      cursor.onsuccess = () => {
+        const current = cursor.result;
+        if (current) {
+          const image = current.value as StoredImage;
+          if (ids.has(image.id)) {
+            current.update({ ...image, seen: now } satisfies StoredImage);
+          }
+          current.continue();
+        }
+      };
+      return cursor;
+    });
+  }
 
   /**
    * Deletes the images no note refers to any more, once past the grace period. `referenced` must hold the ids of

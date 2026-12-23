@@ -30,6 +30,12 @@ export function artBoardItemIdsKey(): string {
  */
 export const SYNC_RETRY_PREFIX = 'SYNC__RETRY__';
 
+/**
+ * Marks a card not sent to chrome.storage.sync because its note's words are too long for it: `SYNC__HELD__<key>` in
+ * chrome.storage.local. The card goes up with the first words that fit (ChromeStorageApi.holdCards).
+ */
+export const SYNC_HELD_PREFIX = 'SYNC__HELD__';
+
 /** The `sourceId` of the notes the background worker writes (added from the address bar): no tab's own id. */
 export const WORKER_SOURCE_ID = 'worker';
 

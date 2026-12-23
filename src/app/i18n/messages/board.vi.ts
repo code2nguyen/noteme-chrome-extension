@@ -136,5 +136,7 @@ export const boardVi: Translation<typeof boardEn> = {
   'board.older.none': 'Không có ghi chú cũ nào khớp.',
   'board.toast.back': (count, title) =>
     count === 1 ? `“${title}” đã trở lại bảng` : `${count} ghi chú đã trở lại bảng`,
+  'board.toast.backIn': (title, place) => `“${title}” đã trở lại trong ${place}`,
   'board.toast.pinned': (title) => `Đã ghim “${title}” lên bảng`,
+  'board.toast.unpinned': (title) => `Đã bỏ ghim “${title}”`,
 };

@@ -127,6 +127,12 @@
   --nav-ink: var(--c2-theme--color-on-surface);
 }
 
+// In a narrow header (header-fold.ts): the Archive goes into its More menu, then the workspace keeps its icon.
+:host-context([data-fold~='archive']) .navbar__archive,
+:host-context([data-fold~='workspace']) .navbar__workspace-name {
+  display: none;
+}
+
 @media (max-width: 640px) {
   .navbar__workspace-name {
     max-width: 100px;

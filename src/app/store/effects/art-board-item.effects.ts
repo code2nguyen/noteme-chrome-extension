@@ -1,9 +1,10 @@
 import { inject, Injectable } from '@angular/core';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
-import { asyncScheduler, defer, EMPTY, forkJoin, from, iif, lastValueFrom, Observable, of } from 'rxjs';
+import { asyncScheduler, defer, EMPTY, forkJoin, from, lastValueFrom, Observable, of } from 'rxjs';
 import {
   catchError,
+  concatMap,
   debounceTime,
   finalize,
   map,
@@ -15,17 +16,18 @@ import {
   withLatestFrom,
 } from 'rxjs/operators';
 
-import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataActions } from '../actions';
+import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataActions, ItemDataApiActions } from '../actions';
 import {
   artBoardArtBoardItemIdsKey,
   artBoardItemIdsKey,
   artBoardItemKey,
+  itemDataKey,
   layoutSyncKey,
   STORAGE_API,
 } from '../../services/storage.api';
-import { ArtBoardItem } from '../models';
+import { ArtBoardItem, ItemData } from '../models';
 import { getCurrentDate, isNotNullOrUndefined, without } from '../../services/utils';
-import { normalizeArtBoardItem } from '../../services/migration';
+import { normalizeArtBoardItem, normalizeItemData } from '../../services/migration';
 import { SearchService } from '../../services/search.service';
 import { INSTANCE_ID } from '../../services/instance-id';
 import { withIdListsLock } from '../../services/id-lists-lock';
@@ -82,7 +84,9 @@ export class ArtBoardItemEffects {
               ]),
             ),
             map(() => ArtBoardItemApiActions.createArtBoardItemSuccess({ artBoardItem })),
-            catchError((error) => of(ArtBoardItemApiActions.createArtBoardItemFailure({ error }))),
+            catchError((error) =>
+              of(ArtBoardItemApiActions.createArtBoardItemFailure({ artBoardItemId: artBoardItem.id, error })),
+            ),
           ),
         );
       }),
@@ -192,26 +196,27 @@ export class ArtBoardItemEffects {
       mergeMap(({ boardId, artBoardItemId }) =>
         this.oneAtATime(() =>
           forkJoin([
-            iif(() => !!boardId, this.storageApi.get<string[]>(artBoardArtBoardItemIdsKey(boardId!)), of([])),
+            boardId ? this.storageApi.get<string[]>(artBoardArtBoardItemIdsKey(boardId)) : of([]),
             this.storageApi.get<string[]>(artBoardItemIdsKey()),
+            // Before it goes, for the Undo: the store may not have read it, and holds a 2.x note as markdown.
+            this.storageApi.get<ItemData>(itemDataKey(artBoardItemId)),
           ]).pipe(
-            mergeMap(([artBoardArtBoardItemIds, artBoardItemIds]) =>
+            mergeMap(([artBoardArtBoardItemIds, artBoardItemIds, itemData]) =>
               forkJoin([
-                iif(
-                  () => !!boardId,
-                  this.storageApi.set(
-                    artBoardArtBoardItemIdsKey(boardId!),
-                    without(artBoardArtBoardItemIds ?? [], artBoardItemId),
-                  ),
-                  of(null),
-                ),
+                // An archived note is on no board.
+                boardId
+                  ? this.storageApi.set(
+                      artBoardArtBoardItemIdsKey(boardId),
+                      without(artBoardArtBoardItemIds ?? [], artBoardItemId),
+                    )
+                  : of(null),
                 this.storageApi.set(artBoardItemIdsKey(), without(artBoardItemIds ?? [], artBoardItemId)),
                 this.storageApi.remove(artBoardItemKey(artBoardItemId)),
-              ]),
+              ]).pipe(map(() => itemData ?? null)),
             ),
-            mergeMap(() =>
+            mergeMap((itemData) =>
               of(
-                ArtBoardItemApiActions.deleteArtBoardItemSuccess({ artBoardItemId }),
+                ArtBoardItemApiActions.deleteArtBoardItemSuccess({ artBoardItemId, itemData }),
                 ItemDataActions.deleteItemData({ itemDataId: artBoardItemId }),
               ),
             ),
@@ -219,6 +224,69 @@ export class ArtBoardItemEffects {
           ),
         ),
       ),
+    ),
+  );
+
+  // Its words before its card: a tab that sees the card come back finds them. An archived note is on no board. A 2.x
+  // note is written in its own form (migration.ts), and only read as markdown.
+  undeleteArtBoardItem$ = createEffect(() =>
+    this.actions$.pipe(
+      ofType(ArtBoardItemActions.undeleteArtBoardItem),
+      mergeMap(({ artBoardItem, itemData }) => {
+        const lists = [
+          ...(artBoardItem.boardId ? [artBoardArtBoardItemIdsKey(artBoardItem.boardId)] : []),
+          artBoardItemIdsKey(),
+        ];
+        return this.oneAtATime(() =>
+          defer(() => this.storageApi.set(itemDataKey(itemData.id), itemData)).pipe(
+            mergeMap(() =>
+              this.storageApi.set(artBoardItemKey(artBoardItem.id), {
+                ...artBoardItem,
+                silent: false,
+                sourceId: this.id,
+              }),
+            ),
+            // One after the other: none is still being written when a failure takes the note off them again.
+            mergeMap(() =>
+              from(lists).pipe(
+                concatMap((key) =>
+                  this.storageApi
+                    .get<string[]>(key)
+                    .pipe(mergeMap((ids) => this.storageApi.set(key, [...(ids ?? []), artBoardItem.id]))),
+                ),
+                toArray(),
+              ),
+            ),
+            mergeMap(() =>
+              of(
+                ItemDataApiActions.createItemDataSuccess({ itemData: normalizeItemData(itemData) }),
+                ArtBoardItemApiActions.createArtBoardItemSuccess({ artBoardItem }),
+              ),
+            ),
+            // Undo can be asked again, and writes another note then: nothing is left of this one.
+            catchError((error) =>
+              forkJoin(
+                [
+                  this.storageApi.remove([artBoardItemKey(artBoardItem.id), itemDataKey(itemData.id)]),
+                  ...lists.map((key) =>
+                    this.storageApi
+                      .get<string[]>(key)
+                      .pipe(
+                        mergeMap((ids) =>
+                          ids?.includes(artBoardItem.id)
+                            ? this.storageApi.set(key, without(ids, artBoardItem.id))
+                            : of(undefined),
+                        ),
+                      ),
+                  ),
+                ].map((undone) => undone.pipe(catchError(() => of(undefined)))),
+              ).pipe(
+                map(() => ArtBoardItemApiActions.createArtBoardItemFailure({ artBoardItemId: artBoardItem.id, error })),
+              ),
+            ),
+          ),
+        );
+      }),
     ),
   );
 
@@ -338,9 +406,9 @@ export class ArtBoardItemEffects {
   );
 
   /**
-   * Create, delete, archive and restore read an id list, change it and write it back: two at once would each write
-   * their own copy and drop the other's change (restoring two notes quickly would leave one off the board). They run
-   * one after the other in this tab, and each under the lock other tabs and the worker take too (id-lists-lock.ts).
+   * Create, delete, undelete, archive and restore read an id list, change it and write it back: two at once would each
+   * write their own copy and drop the other's change (restoring two notes quickly would leave one off the board). They
+   * run one after the other in this tab, and each under the lock other tabs and the worker take too (id-lists-lock.ts).
    */
   private oneAtATime<T>(change: () => Observable<T>): Observable<T> {
     return defer(() => {

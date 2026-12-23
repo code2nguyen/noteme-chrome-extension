@@ -18,6 +18,13 @@ export const commonFr: Translation<typeof commonEn> = {
   'omnibox.addEmpty': 'Écrire une nouvelle note',
   'omnibox.added': 'Note ajoutée à Noteme',
   'common.delete': 'Supprimer',
+  'common.deleted': (title) => `Supprimé : « ${title} »`,
+  'common.undeleted': (title) => `De retour : « ${title} »`,
+  'common.undeleteFailed': (title) => `Impossible de rétablir : « ${title} »`,
+  'common.notifications': 'Notifications',
+  'common.notifications.period': 'Depuis une minute',
+  'common.notifications.empty':
+    'Rien pour le moment. Après avoir supprimé une note, vous pouvez annuler ici pendant une minute.',
   'common.loading': 'Chargement…',
   'common.untitled.note': 'Note vide',
   'common.untitled.page': 'Feuille sans titre',

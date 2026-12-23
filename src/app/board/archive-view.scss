@@ -2,10 +2,10 @@
   display: block;
 }
 
-// The list beside the preview, under the bar (72px), each scrolling on its own.
+// The list beside the preview, under the bar, each scrolling on its own.
 .archive {
   display: block;
-  height: calc(100dvh - 72px);
+  height: calc(100dvh - var(--navbar-height));
   --c2-split-panel__divider--background: var(--ntm-line);
   --c2-split-panel__divider--opacity: 1;
   --c2-split-panel__divider__hover--background: var(--ntm-muted);

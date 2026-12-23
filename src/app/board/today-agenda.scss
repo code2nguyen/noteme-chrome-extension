@@ -2,6 +2,15 @@
   display: block;
 }
 
+// Folded into the header's More menu (header-fold.ts): the panel stays, for the menu to open.
+:host-context([data-fold~='plan']) {
+  position: absolute;
+
+  .plan-actions__shell {
+    display: none;
+  }
+}
+
 .plan-actions__shell {
   flex: none;
   display: inline-flex;
@@ -74,6 +83,7 @@
   background: var(--c2-theme--color-surface);
   box-shadow: var(--ntm-shadow);
   color: var(--c2-theme--color-on-surface);
+  outline: none;
 }
 
 .today-agenda__header {

@@ -51,6 +51,7 @@ import { filter, map, switchMap, take, tap, timeout } from 'rxjs/operators';
 import { I18n } from '../i18n/i18n.service';
 import { DataService } from '../services/data.service';
 import { INSTANCE_ID } from '../services/instance-id';
+import { NoteDeletion } from '../services/note-deletion';
 import { uuid } from '../services/utils';
 import { selectWorkspaceOf } from '../workspace/select-workspace';
 import { WorkspaceMove } from '../workspace/workspace-move';
@@ -97,6 +98,7 @@ import { FlowIcons, flowNodes } from './flow-nodes';
 })
 export class FlowView {
   private readonly dataService = inject(DataService);
+  private readonly deletion = inject(NoteDeletion);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly instanceId = inject(INSTANCE_ID);
@@ -375,12 +377,14 @@ export class FlowView {
       return;
     }
     this.deleted = true;
-    // A blank flow is removed rather than archived, as it would be when left.
-    if (value === 'archive' && !this.blank()) {
+    if (value === 'delete') {
+      void this.deletion.delete(item);
+    } else if (this.blank()) {
+      // A blank flow is removed rather than archived, as it would be when left.
+      this.dataService.removeArtBoardItem(item);
+    } else {
       // Decided on what the view shows: the store may not have the last edit yet (its save is debounced).
       this.dataService.hideArtBoardItem(item, { keep: true });
-    } else {
-      this.dataService.removeArtBoardItem(item);
     }
     this.router.navigate(['/main-board']);
   }

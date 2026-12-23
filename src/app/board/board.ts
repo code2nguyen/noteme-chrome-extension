@@ -1,5 +1,6 @@
 import {
   afterNextRender,
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -16,9 +17,12 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { ActivatedRoute, Router } from '@angular/router';
 import { Actions, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
+import { LiveAnnouncer } from '@c2n/core/live-region.js';
 import type { Autocomplete, AutocompleteSelectEventDetail } from '@c2n/components/autocomplete';
+import type { IconButton } from '@c2n/components/icon-button';
 import type { MasonryLayoutChangeDetail, MasonryLayoutSnapshot } from '@c2n/components/masonry';
 import type { Menu, MenuSelectEventDetail } from '@c2n/components/menu';
+import type { Overlay } from '@c2n/components/overlay';
 import type { SearchFieldSearchDetail } from '@c2n/components/search-field';
 import { Dictionary } from '@ngrx/entity';
 import { combineLatest, of, ReplaySubject } from 'rxjs';
@@ -29,24 +33,28 @@ import { ExtensionId } from '../extension-id';
 import { latestNotePaper, noteDefaultProperties, notePaperFor } from '../note-config';
 import { DataService } from '../services/data.service';
 import { DeviceSyncService } from '../services/device-sync.service';
+import { NoteDeletion } from '../services/note-deletion';
 import { FULL_SCREEN, SearchSuggestion, searchShortcut, searchSuggestions } from '../services/search-results';
 import { itemTags } from '../services/search-index';
-import { getCurrentDate, uuid } from '../services/utils';
+import { cutShort, getCurrentDate, isNotNullOrUndefined, uuid } from '../services/utils';
 import { parseSheet, sheetLines } from '../sheet/sheet-doc';
 import { ArtBoardItemApiActions, ItemDataActions } from '../store/actions';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
 import { selectIsAllLoadedItemDatas, selectItemDataEntities, selectItemDatasLoadFailed } from '../store/reducers';
 import { I18n } from '../i18n/i18n.service';
 import { ImageStore } from '../services/image-store';
-import { Toasts } from '../services/toasts';
+import { ToastKind, Toasts } from '../services/toasts';
 import { ImageCleanup } from '../services/image-cleanup';
 import type { MessageKey } from '../i18n/messages';
+import { Bell } from '../notifications/bell';
 import { hasFeature } from '../settings/settings';
 import { SettingsPanel } from '../settings/settings-panel';
 import { SettingsService } from '../settings/settings.service';
 import { ArchiveView } from './archive-view';
 import { NoteCard } from './note-card';
 import { FlowCard } from './flow-card';
+import { Fold, foldHeader, foldsAt } from './header-fold';
+import { openPanel } from './open-panel';
 import { cardRows, MIN_CARD_COLUMNS, minCardRows, pageLines, storedRows } from './card-rows';
 import { PageCard } from './page-card';
 import { NotePreview } from './note-preview';
@@ -111,6 +119,9 @@ const NEW_KINDS: Record<string, ExtensionId> = {
 const TAG_RESULT = 'tag:';
 const NO_TAGS: string[] = [];
 
+/** The most characters of a workspace's name a message quotes beside a note's title: it keeps to two lines. */
+const PLACE_LENGTH = 20;
+
 /**
  * Every note in one place, newest first. Quick notes and to-do lists are worked on right on their card; pages and
  * flows show a card and open full screen. Notes, pages, flows and lists put away land in the Archive view (`?view=archive`); the search on the
@@ -130,13 +141,14 @@ const NO_TAGS: string[] = [];
     SheetCard,
     TableCard,
     TodayAgenda,
+    Bell,
     SettingsPanel,
     WorkspaceEditor,
     WorkspaceMove,
     WorkspaceSwitcher,
   ],
   templateUrl: './board.html',
-  styleUrl: './board.scss',
+  styleUrls: ['./board.scss', './header-fold.scss'],
   host: {
     '(window:scroll)': 'onScroll()',
     '(document:keydown)': 'onKey($event)',
@@ -157,6 +169,7 @@ export class Board {
   readonly planOn = computed(() => hasFeature(this.settings(), 'plan'));
   private readonly store = inject(Store);
   private readonly dataService = inject(DataService);
+  private readonly deletion = inject(NoteDeletion);
   readonly workspaces = inject(WorkspaceService);
   private readonly workspaceList$ = toObservable(this.workspaces.workspaces);
   readonly defaultWorkspaceId = DEFAULT_WORKSPACE_ID;
@@ -185,7 +198,7 @@ export class Board {
   private newMenuFocusWait?: () => void;
   private newHoverMuted = false;
   /** Removes the listener that lifts newHoverMuted, when it lifts or the board goes. */
-  private readonly newHoverWatch = new AbortController();
+  private newHoverWatch = new AbortController();
   private readonly route = inject(ActivatedRoute);
 
   readonly ExtensionId = ExtensionId;
@@ -392,7 +405,29 @@ export class Board {
     this.router.navigate([], { queryParams: { tag: tags.length > 0 ? tags : null }, queryParamsHandling: 'merge' });
   }
 
+  private readonly bar = viewChild.required<ElementRef<HTMLElement>>('bar');
+  private readonly moreMenu = viewChild.required<ElementRef<Menu>>('moreMenu');
+  private readonly moreButton = viewChild.required<ElementRef<IconButton>>('moreButton');
+  private readonly searchButton = viewChild.required<ElementRef<IconButton>>('searchButton');
+  private readonly tagsPicker = viewChild<ElementRef<Overlay>>('tagsPicker');
+  readonly agenda = viewChild(TodayAgenda);
+  /** How much of the header is folded, for want of room on its row (header-fold.ts). */
+  private readonly foldLevel = signal(0);
+  readonly folded = computed<ReadonlySet<Fold>>(() => new Set(foldsAt(this.foldLevel())));
+  private readonly searchOpen = signal(false);
+  /** The search is in use, or holds words: its field shows where the header has room only for its button. */
+  readonly searchShown = computed(() => this.searchOpen() || this.query() !== '');
+  /** What is shown now that was chosen in the More menu: the Archive, or the tags picked. */
+  readonly moreState = computed(() => {
+    if (!this.inNotesView()) {
+      return this.folded().has('archive') ? this.t('common.archive') : '';
+    }
+    return this.folded().has('tags') ? this.pickedTags().join(', ') : '';
+  });
+
   readonly olderOpen = signal(false);
+  private readonly olderAnnouncerRoot = viewChild.required<ElementRef<HTMLElement>>('olderAnnouncer');
+  private olderAnnouncer?: LiveAnnouncer;
   /** The Older notes sheet's filters: a kind (or all of them) and words. */
   readonly olderKind = signal<'all' | NoteKind>('all');
   readonly olderQuery = signal('');
@@ -530,15 +565,24 @@ export class Board {
     this.deviceSync.sync();
     this.handleHomeActions();
     this.workspaces.selectedElsewhere.pipe(takeUntilDestroyed()).subscribe((id) => this.followWorkspace(id));
+    this.deletion.undone.pipe(takeUntilDestroyed()).subscribe((item) => this.showUndone(item));
+    // The sheet lies over the bell: what is deleted in it can be undone for a minute once it is closed.
+    toObservable(this.olderOpen).subscribe((open) => this.toasts.bellCovered(open));
+    this.toasts.said.pipe(takeUntilDestroyed()).subscribe((text) => this.sayInOlder(text));
+    this.deletion.backElsewhere = (item, title) => this.backElsewhere(item, title);
+    this.keepHeaderOnOneRow();
     inject(DestroyRef).onDestroy(() => {
       this.boardLoadedSubscription.unsubscribe();
       clearTimeout(this.newMenuTimer);
       this.newHoverWatch.abort();
+      this.toasts.bellCovered(false);
+      this.olderAnnouncer?.destroy();
+      this.deletion.backElsewhere = undefined;
     });
-    // A click on New writes a note; resting on it opens the menu of every kind.
-    afterNextRender(() =>
-      this.newMenu()?.nativeElement.addEventListener('click', (event) => this.onNewClick(event), true),
-    );
+    afterNextRender(() => {
+      // A click on New writes a note; resting on it opens the menu of every kind.
+      this.newMenu()?.nativeElement.addEventListener('click', (event) => this.onNewClick(event), true);
+    });
   }
 
   /**
@@ -579,7 +623,7 @@ export class Board {
           });
       }
       if (params.has('search')) {
-        afterNextRender(() => this.searchField()?.nativeElement.focus(), { injector });
+        afterNextRender(() => this.focusSearch(), { injector });
       }
       const show = params.get('show');
       if (show) {
@@ -626,10 +670,10 @@ export class Board {
         try {
           await this.workspaces.remove(workspace.id);
           this.selectWorkspace(DEFAULT_WORKSPACE_ID);
-          this.workspaceToast('board.workspace.deleted');
+          this.workspaceToast('board.workspace.deleted', 'deleted');
         } catch (error) {
           console.error(error);
-          this.workspaceToast('board.workspace.deleteFailed', true);
+          this.workspaceToast('board.workspace.deleteFailed', 'failed');
         }
       }
       this.deletingWorkspace.set(null);
@@ -651,13 +695,9 @@ export class Board {
       | 'board.workspace.updated'
       | 'board.workspace.deleted'
       | 'board.workspace.deleteFailed',
-    failed = false,
+    kind: ToastKind = 'done',
   ): void {
-    this.toasts.show({
-      message: this.t(key),
-      duration: 4000,
-      ...(failed ? { variant: 'error' as const } : { noIcon: true }),
-    });
+    this.toasts.show({ kind, message: this.t(key) });
   }
 
   private selectWorkspace(id: string): void {
@@ -710,7 +750,46 @@ export class Board {
     this.query.set((event as CustomEvent<{ query: string }>).detail.query);
   }
 
+  focusSearch(): void {
+    this.searchOpen.set(true);
+    // Shown at once where only its button was: the first letters typed are the search's.
+    this.bar().nativeElement.classList.add('navbar--searching');
+    this.searchField()?.nativeElement.focus();
+  }
+
+  /** The focus left the search: back to its button. In the Archive its words stay, with the notes that match them. */
+  onSearchLeft(event: FocusEvent): void {
+    const inside = (event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null);
+    // The window lost the focus, not the field: it has it again on the way back.
+    if (inside || !document.hasFocus()) {
+      return;
+    }
+    if (this.folded().has('search') && this.inNotesView()) {
+      this.query.set('');
+    }
+    this.closeSearch();
+  }
+
+  onSearchEscape(): void {
+    if (this.folded().has('search')) {
+      this.query.set('');
+      this.closeSearch();
+      this.searchButton().nativeElement.focus();
+    }
+  }
+
+  private closeSearch(): void {
+    if (this.searchOpen() && this.folded().has('search')) {
+      // New comes back, perhaps under the pointer: that does not open its menu.
+      this.muteNewHover();
+    }
+    this.searchOpen.set(false);
+    // At once, as it opened.
+    this.bar().nativeElement.classList.toggle('navbar--searching', this.searchShown());
+  }
+
   selectSearchResult(event: Event): void {
+    this.closeSearch();
     const { item } = (event as CustomEvent<AutocompleteSelectEventDetail>).detail;
     const id = (item as SearchSuggestion).id;
     if (id.startsWith(TAG_RESULT)) {
@@ -746,6 +825,91 @@ export class Board {
     void this.router
       .navigate([], { queryParams: { workspace: workspaceQuery(workspace) } })
       .then(() => this.highlight(id));
+  }
+
+  /**
+   * Folds what the header's row has no room for, again when its width or what it holds changes. The header is measured
+   * before it is painted when it is its width that changed; a change in it (a font, a count, a name) waits for the
+   * next frame, as folding changes the very sizes that are watched.
+   */
+  private keepHeaderOnOneRow(): void {
+    let frame = 0;
+    const fitSoon = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => this.fitHeader());
+    };
+    const watch = new ResizeObserver((entries) => {
+      if (entries.some(({ target }) => target === this.bar().nativeElement)) {
+        this.fitHeader();
+      } else {
+        fitSoon();
+      }
+    });
+    afterRenderEffect(() => {
+      // What the header holds: its sizes tell the rest, but not those of what is folded.
+      this.i18n.locale();
+      this.planOn();
+      this.inNotesView();
+      this.tagUses();
+      this.pickedTags();
+      this.older();
+      this.workspace();
+      this.searchShown();
+      const bar = this.bar().nativeElement;
+      watch.observe(bar);
+      for (const child of bar.children) {
+        watch.observe(child);
+      }
+      fitSoon();
+    });
+    inject(DestroyRef).onDestroy(() => {
+      watch.disconnect();
+      cancelAnimationFrame(frame);
+    });
+  }
+
+  private fitHeader(): void {
+    const bar = this.bar().nativeElement;
+    // The search in use hides its neighbours: measured with them back. The field stays drawn, to keep the focus.
+    const searching = this.searchShown();
+    bar.classList.toggle('navbar--measuring', searching);
+    bar.classList.remove('navbar--searching');
+    const level = foldHeader(bar, this.foldLevel());
+    bar.classList.toggle('navbar--searching', searching);
+    bar.classList.remove('navbar--measuring');
+    if (level === this.foldLevel()) {
+      return;
+    }
+    this.foldLevel.set(level);
+    const more = this.moreMenu().nativeElement;
+    if (level === 0 && more.open) {
+      more.open = false;
+    }
+    // The keyboard was on a button that folded, or on More, which has gone: it stays in the header.
+    const focused = document.activeElement;
+    if (focused && bar.contains(focused) && !focused.checkVisibility()) {
+      (level > 0 ? this.moreButton().nativeElement : bar.querySelector<HTMLElement>('.navbar__settings'))?.focus();
+    }
+  }
+
+  onMoreMenu(event: Event): void {
+    const value = (event as CustomEvent<MenuSelectEventDetail>).detail.value;
+    this.afterMenuCloses(this.moreMenu().nativeElement, () => {
+      if (value === 'older') {
+        this.olderOpen.set(true);
+      } else if (value === 'tags') {
+        const picker = this.tagsPicker()?.nativeElement;
+        if (picker) {
+          openPanel(picker);
+        }
+      } else if (value === 'today') {
+        this.agenda()?.show();
+      } else if (value === 'archive') {
+        this.openArchive();
+      } else if (value === 'settings') {
+        this.openSettings();
+      }
+    });
   }
 
   /**
@@ -820,6 +984,8 @@ export class Board {
 
   /** Ignore the pointer resting on New until it moves off it (see newHoverMuted). */
   private muteNewHover(): void {
+    this.newHoverWatch.abort();
+    this.newHoverWatch = new AbortController();
     this.newHoverMuted = true;
     const onMove = (event: PointerEvent) => {
       if (!(event.target as Element | null)?.closest?.('.navbar__new')) {
@@ -870,34 +1036,40 @@ export class Board {
       this.create(kind);
       return;
     }
-    // The menu hands the focus back to New as it closes, which would take it from the new note: create the note once
-    // the menu has closed (or soon, should it not say so).
-    let created = false;
-    const createOnce = () => {
-      if (!created) {
-        created = true;
+    this.afterMenuCloses(menu, () => this.create(kind));
+  }
+
+  /**
+   * Do what a menu's row says once the menu has closed (or soon, should it not say so): it hands the focus back to its
+   * button as it closes, which would take it from the new note or the panel the row opens.
+   */
+  private afterMenuCloses(menu: Menu, run: () => void): void {
+    let done = false;
+    const once = () => {
+      if (!done) {
+        done = true;
         menu.removeEventListener('toggle', onToggle);
-        this.create(kind);
+        run();
       }
     };
     const onToggle = (toggle: Event) => {
       if ((toggle as ToggleEvent).newState === 'closed') {
-        setTimeout(createOnce);
+        setTimeout(once);
       }
     };
     menu.addEventListener('toggle', onToggle);
-    setTimeout(createOnce, 300);
+    setTimeout(once, 300);
   }
 
   /** N for a note, P for a page, F for a flow, T for a to-do list, S for a sheet (on the Notes view, where they land), when the keyboard is not busy in a field or an editor. */
   onKey(event: KeyboardEvent): void {
-    // The settings sheet has the keyboard: N in it must not start a note behind it.
-    if (this.settingsOpen() || this.editingWorkspace() || this.deletingWorkspace()) {
+    // A sheet has the keyboard: N in it must not start a note behind it, nor the search open there.
+    if (this.settingsOpen() || this.olderOpen() || this.editingWorkspace() || this.deletingWorkspace()) {
       return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      this.searchField()?.nativeElement.focus();
+      this.focusSearch();
       return;
     }
     const kind = NEW_KEYS[event.key.toLowerCase()];
@@ -955,8 +1127,46 @@ export class Board {
     this.highlight(item.id);
   }
 
+  /** Deleted from its card or the Older notes; the bell can bring it back. */
   removeNote(item: ArtBoardItem): void {
-    this.dataService.removeArtBoardItem(item);
+    void this.deletion.delete(item);
+  }
+
+  /**
+   * A deleted note is back where it was: lit up, and on the board whatever its age or its tags, as it may be an older
+   * one, or not have those picked.
+   */
+  private showUndone(item: ArtBoardItem): void {
+    if (!item.boardId) {
+      return;
+    }
+    this.reveal(item.id);
+    if (this.workspaces.resolve(item.workspaceId) !== this.workspaceId() || !this.inNotesView()) {
+      return;
+    }
+    if (this.pickedTags().length > 0) {
+      this.keptUnderTags.ids.add(item.id);
+    }
+    this.highlight(item.id);
+  }
+
+  /** The message for a note brought back where this board does not show it: in another workspace, or the Archive. */
+  private backElsewhere(item: ArtBoardItem, title: string): string | null {
+    if (!item.boardId) {
+      return this.inNotesView() ? this.t('board.toast.backIn', title, this.t('common.archive')) : null;
+    }
+    const workspace = this.workspaces.resolve(item.workspaceId);
+    return this.inNotesView() && workspace === this.workspaceId()
+      ? null
+      : this.t('board.toast.backIn', title, cutShort(this.workspaces.name(workspace), PLACE_LENGTH));
+  }
+
+  /** Says a message in the Older notes sheet while it is open: the page's own region (app.ts) is inert behind it. */
+  private sayInOlder(text: string): void {
+    if (this.olderOpen()) {
+      this.olderAnnouncer ??= new LiveAnnouncer({ root: this.olderAnnouncerRoot().nativeElement });
+      this.olderAnnouncer.announce(text);
+    }
   }
 
   archive(item: ArtBoardItem): void {
@@ -977,27 +1187,23 @@ export class Board {
     for (const item of items) {
       this.restore(item);
     }
-    const title = items.length === 1 ? summarize(items[0], this.itemData(), this.t).label : '';
-    this.toasts.show({
-      message: this.t('board.toast.back', items.length, title),
-      duration: 4000,
-      noIcon: true,
-    });
+    const title = items.length === 1 ? this.toasts.title(summarize(items[0], this.itemData(), this.t).label) : '';
+    this.toasts.show({ kind: 'done', message: this.t('board.toast.back', items.length, title) });
   }
 
   /** A sheet copied as a table: where it goes, or that the clipboard refused it. */
   onSheetCopied(copied: boolean): void {
     this.toasts.show({
+      kind: copied ? 'done' : 'failed',
+      id: 'sheet-copied',
       message: this.t(copied ? 'board.sheet.copied' : 'board.sheet.copyFailed'),
-      duration: 3000,
-      noIcon: true,
     });
   }
 
-  /** Notes deleted forever from the Archive view, once confirmed there. */
+  /** Notes deleted forever from the Archive view, once confirmed there: no Undo. */
   removeMany(items: ArtBoardItem[]): void {
     for (const item of items) {
-      this.removeNote(item);
+      this.dataService.removeArtBoardItem(item);
     }
   }
 
@@ -1045,24 +1251,22 @@ export class Board {
     this.olderOpenId.set(null);
     this.olderRendered.set(new Set());
     this.highlight(item.id);
-    this.toasts.show(
-      {
-        message: this.t('board.toast.pinned', summarize(item, this.itemData(), this.t).label),
-        actionLabel: this.t('common.undo'),
-        actionPlacement: 'end',
-        duration: 6000,
-        noIcon: true,
-      },
-      () => {
-        const current = this.boardItems().find((candidate) => candidate.id === item.id) ?? item;
-        this.dataService.updateArtBoardItem({
-          ...current,
-          starred: false,
-          starredDate: undefined,
-          gridPosition: { ...current.gridPosition, order: previous.order },
-        });
-      },
-    );
+    const title = this.toasts.title(summarize(item, this.itemData(), this.t).label);
+    this.toasts.show({ kind: 'pinned', id: item.id, message: this.t('board.toast.pinned', title) }, () => {
+      // As it is by then: it may have been written in or moved, and this board left for another one.
+      this.dataService
+        .getArtBoardItemById(item.id)
+        .pipe(take(1), filter(isNotNullOrUndefined))
+        .subscribe((current) =>
+          this.dataService.updateArtBoardItem({
+            ...current,
+            starred: false,
+            starredDate: undefined,
+            gridPosition: { ...current.gridPosition, order: previous.order },
+          }),
+        );
+      return { kind: 'done', message: this.t('board.toast.unpinned', title) };
+    });
   }
 
   /** Unpin a note. It stays on the board until the next visit, if it is not among the recent ones: not gone from under the pointer. */

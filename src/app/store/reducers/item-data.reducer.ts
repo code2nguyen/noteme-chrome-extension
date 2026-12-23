@@ -32,8 +32,9 @@ export const reducer = createReducer(
     };
   }),
   on(ItemDataApiActions.getAllItemDataFailure, (state) => ({ ...state, loadFailed: true })),
+  // Nothing stored here yet (`empty`): the words may have come from another device first, and are kept.
   on(ItemDataApiActions.getItemDataSuccess, (state, { itemData }) => {
-    return adapter.upsertOne(itemData, state);
+    return itemData.empty && state.entities[itemData.id] ? state : adapter.upsertOne(itemData, state);
   }),
   // Upsert: a note synced from another device can render (and load an empty placeholder) before its data lands.
   on(ItemDataApiActions.createItemDataSuccess, (state, { itemData }) => {

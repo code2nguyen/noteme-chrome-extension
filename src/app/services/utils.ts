@@ -156,3 +156,22 @@ export function plainLine(line: string): string {
     .replace(/^(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/, '')
     .trim();
 }
+
+/** A line cut to `length` characters, the "…" included: after a whole word, unless the last one is a long one. */
+export function cutShort(line: string, length: number): string {
+  // By character as one sees it, so a flag, a family or an accent is never halved; and no further than needed.
+  const characters: string[] = [];
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(line)) {
+    characters.push(segment);
+    if (characters.length > length) {
+      break;
+    }
+  }
+  if (characters.length <= length) {
+    return line;
+  }
+  const start = characters.slice(0, length).join('');
+  const wordsEnd = start.search(/[\s,;:.]+\S*$/);
+  // A link, or a language written without spaces, is cut where it falls.
+  return (wordsEnd > length / 2 ? start.slice(0, wordsEnd) : characters.slice(0, length - 1).join('')) + '…';
+}

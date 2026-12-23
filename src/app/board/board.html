@@ -1,4 +1,4 @@
-<header class="navbar" [class.navbar--raised]="raised()">
+<header #bar class="navbar" [class.navbar--raised]="raised()" [class.navbar--searching]="searchShown()">
   <c2-icon-button
     class="navbar__logo"
     [attr.aria-label]="t('board.home')"
@@ -23,6 +23,16 @@
     (menuSelected)="onWorkspaceMenu($event)"
   />
 
+  <!-- In a narrow window the search is this button, and the field takes its place while it is used. -->
+  <c2-icon-button
+    #searchButton
+    class="navbar__search-button"
+    [attr.aria-label]="inNotesView() ? t('board.search') : t('board.search.archive')"
+    [tooltip]="inNotesView() ? t('board.search') : t('board.search.archive')"
+    (click)="focusSearch()"
+  >
+    <c2-feather-search></c2-feather-search>
+  </c2-icon-button>
   <div class="navbar__search">
     <c2-autocomplete
       #searchField
@@ -38,6 +48,8 @@
       [matcher]="matchAll"
       (query-change)="search($event)"
       (suggestion-select)="selectSearchResult($event)"
+      (focusout)="onSearchLeft($event)"
+      (keydown.escape)="onSearchEscape()"
     >
       <c2-feather-search slot="prefix-icon"></c2-feather-search>
       @if (searching()) {
@@ -77,12 +89,14 @@
       <c2-feather-chevron-down slot="suffix-icon"></c2-feather-chevron-down>
     </c2-button>
     <c2-overlay
+      #tagsPicker
       id="tags-picker"
-      placement="bottom-start"
+      [attr.placement]="folded().has('tags') ? 'bottom-end' : 'bottom-start'"
       free-width
+      [anchor]="folded().has('tags') ? moreButton : undefined"
       (toggle)="tagsOpen.set($any($event).newState === 'open')"
     >
-      <section class="tags-picker" role="dialog" [attr.aria-label]="t('board.tags.filter')">
+      <section class="tags-picker" role="dialog" tabindex="-1" [attr.aria-label]="t('board.tags.filter')">
         <h2 class="tags-picker__title">{{ t('board.tags.title') }}</h2>
         <p class="tags-picker__hint">{{ t('board.tags.hint') }}</p>
         <div class="tags-picker__stickers">
@@ -113,7 +127,7 @@
   <span class="navbar__spacer"></span>
 
   @if (planOn()) {
-    <ntm-today-agenda />
+    <ntm-today-agenda [anchor]="folded().has('plan') ? moreButton : undefined" />
   }
 
   @if (inNotesView() && older().length > 0) {
@@ -136,7 +150,7 @@
   >
     <c2-button slot="trigger" class="navbar__new-button ntm-action">
       <c2-feather-plus slot="prefix-icon"></c2-feather-plus>
-      {{ t('board.new') }}
+      <span class="navbar__new-label">{{ t('board.new') }}</span>
     </c2-button>
     <c2-menu-item value="note">
       <c2-phosphor-notepad slot="prefix-icon"></c2-phosphor-notepad>
@@ -176,6 +190,8 @@
     </c2-menu-item>
   </c2-menu>
 
+  <ntm-bell class="navbar__bell" />
+
   <c2-icon-button
     class="navbar__settings"
     [attr.aria-label]="t('common.settings')"
@@ -184,6 +200,64 @@
   >
     <c2-feather-settings></c2-feather-settings>
   </c2-icon-button>
+
+  <!-- What the one row has no room for (header-fold.ts). c2-overflow-list folds a row of plain buttons: it can neither
+       shrink the search nor open a folded button's panel from its More button. -->
+  <c2-menu
+    #moreMenu
+    class="navbar__more"
+    placement="bottom-end"
+    [attr.aria-label]="t('board.more')"
+    (menu-select)="onMoreMenu($event)"
+  >
+    <c2-icon-button
+      #moreButton
+      slot="trigger"
+      class="navbar__more-button"
+      [class.navbar__more-button--current]="moreState()"
+      [attr.aria-label]="t('board.more') + (moreState() ? ': ' + moreState() : '')"
+      [tooltip]="t('board.more')"
+    >
+      <c2-feather-more-horizontal></c2-feather-more-horizontal>
+    </c2-icon-button>
+    @if (folded().has('older') && inNotesView() && older().length > 0) {
+      <c2-menu-item value="older">
+        <c2-feather-clock slot="prefix-icon"></c2-feather-clock>
+        {{ t('board.older') }}
+        <span slot="shortcut">{{ older().length }}</span>
+      </c2-menu-item>
+    }
+    @if (folded().has('tags') && inNotesView() && tagUses().length > 0) {
+      <c2-menu-item value="tags">
+        <c2-feather-hash slot="prefix-icon"></c2-feather-hash>
+        {{ t('board.tags') }}
+        @if (pickedTags().length > 0) {
+          <span slot="description">{{ pickedTags().join(', ') }}</span>
+        }
+      </c2-menu-item>
+    }
+    @if (folded().has('plan') && planOn()) {
+      <c2-menu-item value="today">
+        <c2-phosphor-list-dashes slot="prefix-icon"></c2-phosphor-list-dashes>
+        {{ t('board.todayPlans') }}
+        <span slot="shortcut">{{ agenda()?.items()?.length ?? 0 }}</span>
+      </c2-menu-item>
+      <c2-menu-item value="plan" href="#/plan">
+        <c2-phosphor-calendar-dots slot="prefix-icon" weight="bold"></c2-phosphor-calendar-dots>
+        {{ t('board.plan') }}
+      </c2-menu-item>
+    }
+    @if (folded().has('archive')) {
+      <c2-menu-item value="archive" type="radio" name="view" [checked]="!inNotesView()">
+        <c2-feather-archive slot="prefix-icon"></c2-feather-archive>
+        {{ t('common.archive') }}
+      </c2-menu-item>
+    }
+    <c2-menu-item value="settings">
+      <c2-feather-settings slot="prefix-icon"></c2-feather-settings>
+      {{ t('common.settings') }}
+    </c2-menu-item>
+  </c2-menu>
 </header>
 
 <main class="board" [class.board--archive]="!inNotesView()">
@@ -368,6 +442,8 @@
   <span slot="title"
     >{{ t('board.older') }} <span class="older__count">· {{ older().length }}</span></span
   >
+  <!-- Where what is done in the sheet is said to a screen reader: outside of a modal dialog it would be inert. -->
+  <div #olderAnnouncer></div>
   <p class="older__intro">{{ t('board.older.intro') }}</p>
   <!-- The filter field takes the row; the kind is picked at its end, so the row fits a narrow panel in any language. -->
   <div class="older__filters">
