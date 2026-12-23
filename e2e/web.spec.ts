@@ -4079,8 +4079,9 @@ test.describe('on-device AI on a page', () => {
         ...dates,
       });
     }, text);
+    // Through a blank page, so the app starts anew on this one: a reload right after a change of hash can fail.
+    await page.goto('about:blank');
     await page.goto('/#/page/ai');
-    await page.reload();
     await expect(pageSurface(page)).toBeVisible();
   }
 
@@ -4122,8 +4123,8 @@ test.describe('on-device AI on a page', () => {
   test('Settings says when Chrome has no model for this computer', async ({ page }) => {
     await stubAi(page, { availability: 'unavailable' });
     await page.evaluate(() => localStorage.setItem('noteme-settings', JSON.stringify({ features: ['ai'] })));
+    await page.goto('about:blank');
     await page.goto('/#/?settings=1');
-    await page.reload();
     await expect(page.locator('ntm-settings-panel .settings__ai')).toContainText('no model for this computer');
   });
 
