@@ -303,6 +303,13 @@
     </section>
   }
 
+  <section class="settings__group">
+    <c2-button class="settings__news" aria-haspopup="dialog" (click)="whatsNew.openPanel()">
+      <c2-phosphor-sparkle slot="prefix-icon"></c2-phosphor-sparkle>
+      {{ t('settings.news') }}
+    </c2-button>
+  </section>
+
   <!-- What Settings says to a screen reader: in the sheet, a modal dialog, outside of which a live region is inert. -->
   <div #announcer class="settings__announcer"></div>
 </c2-sheet>

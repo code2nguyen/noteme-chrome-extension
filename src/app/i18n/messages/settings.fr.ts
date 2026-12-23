@@ -81,6 +81,7 @@ export const settingsFr: Translation<typeof settingsEn> = {
   'settings.sync.text':
     'Désactivée, tout reste sur cet ordinateur. Feuilles, flux et agenda restent sur cet ordinateur dans tous les cas pour le moment : leur synchronisation via votre Google Drive arrive bientôt.',
   'settings.about': (topic: string) => `À propos : ${topic}`,
+  'settings.news': 'Voir les nouveautés',
   'settings.storage': 'Stockage',
   'settings.storage.device': 'Sur cet ordinateur',
   'settings.storage.part': (name: string, size: string) => `${name} · ${size}`,

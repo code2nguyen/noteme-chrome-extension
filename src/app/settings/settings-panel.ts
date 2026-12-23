@@ -30,6 +30,7 @@ import { SeenSync, syncNews } from '../services/sync-status';
 import { SyncStatusService } from '../services/sync-status.service';
 import { Feature, FEATURES, formatDate, hasFeature, Settings } from './settings';
 import { SettingsService } from './settings.service';
+import { WhatsNew } from '../whats-new/whats-new';
 import { formatBytes, readStorageUsage, StorageUsage } from './storage-usage';
 
 /**
@@ -45,6 +46,7 @@ import { formatBytes, readStorageUsage, StorageUsage } from './storage-usage';
 })
 export class SettingsPanel {
   private readonly service = inject(SettingsService);
+  readonly whatsNew = inject(WhatsNew);
   private readonly topSites = inject(TopSitesService);
   private readonly device = inject(DeviceSettingsService);
   private readonly syncStatus = inject(SyncStatusService);

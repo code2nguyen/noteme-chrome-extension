@@ -30,7 +30,7 @@
     "c2n:unlink": "node scripts/link-c2n.ts --unlink",
     "changelog": "node scripts/changelog.ts",
     "theme": "node scripts/theme-subset.ts",
-    "version": "node scripts/package-extension.ts --sync && node scripts/changelog.ts --next && git add src/manifest.json CHANGELOG.md"
+    "version": "node scripts/package-extension.ts --sync && node scripts/whats-new.ts && node scripts/changelog.ts --next && git add src/manifest.json src/app/whats-new/news.ts CHANGELOG.md"
   },
   "dependencies": {
     "@angular/common": "22.2.1",

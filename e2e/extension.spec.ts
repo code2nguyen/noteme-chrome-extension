@@ -14,6 +14,7 @@ import {
   shot,
   undo,
 } from './helpers';
+import { NEWS } from '../src/app/whats-new/news';
 
 // The unpacked Manifest V3 build in Chromium, with the real chrome.storage.local and chrome.storage.sync.
 const test = base.extend<{ context: BrowserContext; newTab: () => Promise<Page> }>({
@@ -1266,4 +1267,25 @@ test('workspace metadata and note membership sync, and a second open tab sees wo
   await expect
     .poll(() => stored(second, 'local', `WORKSPACE__${workspaceId}`))
     .toMatchObject({ name: 'Projects', color: 'green' });
+});
+
+test('a new install is told of nothing new; a Noteme used before What’s new is', async ({ newTab }) => {
+  const page = await newTab();
+  const sign = page.locator('ntm-home ntm-news-sign').getByRole('button', { name: 'What’s new' });
+  const seen = () => page.evaluate(() => localStorage.getItem('noteme-news-seen'));
+  await expect.poll(seen).toBe(JSON.stringify(NEWS.map(({ id }) => id)));
+  await expect(sign).toHaveCount(0);
+
+  // Notes in chrome.storage and nothing in localStorage, which 2.x never wrote.
+  await seed(page, 'local', legacyData);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(sign).toBeVisible();
+  await sign.click();
+  await expect(page.getByRole('dialog', { name: 'What’s new' })).toBeVisible();
+  // Seen on one tab, seen on the next.
+  const next = await newTab();
+  await expect(next.locator('ntm-home .home__clock')).toBeVisible();
+  await expect.poll(seen).not.toBeNull();
+  await expect(next.locator('ntm-news-sign')).toHaveCount(0);
 });

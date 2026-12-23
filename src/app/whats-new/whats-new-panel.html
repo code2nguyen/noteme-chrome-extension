@@ -1,0 +1,32 @@
+<c2-modal class="news" [open]="whatsNew.panelOpen()" (open)="whatsNew.markSeen()" (close)="onClosed()">
+  <span slot="title">{{ t('news.title') }}</span>
+  @for (group of groups(); track group.version) {
+    <!-- Not while unreleased: a build made from the code has no number to give yet. -->
+    @if (group.version !== 'next') {
+      <p class="news__version">{{ t('news.version', group.version) }}</p>
+    }
+    <ul class="news__list">
+      @for (item of group.news; track item.id) {
+        <li class="news__item">
+          <h2 class="news__title">{{ item.title }}</h2>
+          <p class="news__text">{{ item.text }}</p>
+          @if (item.tour) {
+            <c2-button
+              class="news__show"
+              [attr.aria-label]="t('news.show.about', item.title)"
+              (click)="showMe(item.id)"
+              >{{ t('news.show') }}</c2-button
+            >
+          }
+        </li>
+      }
+    </ul>
+  }
+</c2-modal>
+
+<!-- The keys pressed in the tour are its own: N must not start a note behind it. Escape is read from the page. -->
+<c2-tour #tour class="tour" (keydown)="onTourKey($event)" (hide)="onTourEnd()">
+  @for (step of steps(); track $index) {
+    <c2-tour-step [target]="step.target" [heading]="step.heading">{{ step.text }}</c2-tour-step>
+  }
+</c2-tour>

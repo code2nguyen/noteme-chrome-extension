@@ -90,6 +90,11 @@ notifications permission. A click on a reminder opens the plan's week.
   Notes refused by a full sync storage are sent again once room is freed.
 - **Storage**: how much room the notes take on the computer, the images and photos kept with them, and, with sync on,
   how full Chrome sync is and how many notes wait for room in it.
+- **See what's new** opens the list of the latest features again (below).
+
+After an update with something worth telling, Home shows a **What's new** button with a dot. Nothing opens by itself.
+It lists the features that came since the last ones seen, 6 at most, and **Show me** takes to the notes and points at
+the control. Opened in one tab, it is seen in all of them; a new install is told of nothing.
 
 Everything else is kept on the device in `chrome.storage.local`. Images pasted or dropped into a note or a page are
 kept on the device too, in IndexedDB (`noteme-images`), and never sync: a note holds only `noteme-image:<id>`, so a
@@ -221,6 +226,22 @@ the commit body words the entry differently, and `Changelog: skip` leaves the co
 - Preview a release's notes, by version: `npm run changelog -- --notes 3.1.0` (markdown, as in the GitHub release)
   or `npm run changelog -- --store 3.1.0` (the store text; `--releases 5` for fewer). An unreleased version gets the
   commits since the last release.
+
+### What's new
+
+The features Noteme tells its users about are not the changelog: they are chosen, and written by hand in English,
+French and Vietnamese, in `src/app/whats-new`:
+
+- `news.ts`: the list, newest first. Add yours at the top: `{ id: 'undo-bell', version: 'next' }`.
+- `news-texts.ts`: its title, its line and the words of each step of its tour, in the three languages.
+- `tours.ts`: the view and the controls "Show me" points at, in one to three steps, or `null` for none.
+
+The type check fails while one of the three is missing, and the unit tests while a text is empty. `'next'` is the
+version until the release: `npm version` (so **Release a new version** too) runs `scripts/whats-new.ts`, which writes
+the new number in its place, in the commit of the release. A release with no entry shows no sign.
+
+A device remembers the ids it has shown (`noteme-news-seen`, in `localStorage`), not a version: never change or reuse
+an `id`. An old entry can be taken out of the three files once the list is long.
 
 ### One-time setup
 

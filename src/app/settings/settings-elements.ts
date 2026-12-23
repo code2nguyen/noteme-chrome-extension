@@ -10,3 +10,4 @@ import '@c2n/components/spinner';
 import '@c2n/components/switch';
 import '@c2n/components/toggletip';
 import '@c2n/feather-icons/icons/refresh-cw.js';
+import '@c2n/phosphor-icons/icons/sparkle.js';

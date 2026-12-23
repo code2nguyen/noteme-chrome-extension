@@ -8,10 +8,12 @@ import { Toast } from './notifications/toast';
 import { DeviceSettingsService } from './services/device-settings.service';
 import { ImageRefusedError, ImageStore } from './services/image-store';
 import { Toasts } from './services/toasts';
+import { WhatsNew } from './whats-new/whats-new';
+import { WhatsNewPanel } from './whats-new/whats-new-panel';
 
 @Component({
   selector: 'ntm-app',
-  imports: [RouterOutlet, Toast],
+  imports: [RouterOutlet, Toast, WhatsNewPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   // First in the page, out of sight until a Tab reaches it: it moves the focus past the header to the view's <main>.
@@ -23,9 +25,14 @@ import { Toasts } from './services/toasts';
       <ntm-toast />
     } @error {
       <p class="app__plain" aria-hidden="true">{{ toasts.current()?.message }}</p>
+    }
+    @defer (when whatsNew.panelOpen()) {
+      <ntm-whats-new-panel />
     }`,
 })
 export class App {
+  /** First: it tells a new install by nothing being stored yet, before any other service writes. */
+  readonly whatsNew = inject(WhatsNew);
   private readonly t = inject(I18n).t;
   readonly toasts = inject(Toasts);
 

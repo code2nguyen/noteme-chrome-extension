@@ -21,7 +21,8 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
 - **2.x data is migrated when read, never rewritten** (`services/migration.ts`). A note keeps its stored form until the
   user edits it. Flag any code that writes migrated data back without an edit, or that drops fields 2.x stored.
 - **Stored formats are a contract.** The keys (`ART_BOARD_ITEM__<id>`, `ITEM_DATA__<id>`, the board's index lists,
-  `PLAN__ITEMS`, `DEVICE__SETTINGS`, `noteme-settings`) and the shape of each `DataType` are read by older and newer versions on other
+  `PLAN__ITEMS`, `DEVICE__SETTINGS`, `noteme-settings`,
+  `noteme-news-seen`) and the shape of each `DataType` are read by older and newer versions on other
   devices. A change to them needs a reader for the old shape, and a parser that falls back instead of throwing
   (`parseSheet` is the pattern): one malformed record must not break the board.
 - **Empty versus archived.** An empty note is removed instead of archived. Check that a note with unsaved text is never
