@@ -1,36 +1,36 @@
 <section class="backup" aria-labelledby="settings-backup">
   <div class="backup__head">
-    <h2 id="settings-backup" class="backup__title">{{ t('backup.title') }}</h2>
-    <c2-toggletip class="backup__help" placement="top-start" [attr.label]="t('settings.about', t('backup.title'))">
-      {{ t('backup.about') }}
+    <h2 id="settings-backup" class="backup__title">{{ words('backup.title') }}</h2>
+    <c2-toggletip class="backup__help" placement="top-start" [attr.label]="t('settings.about', words('backup.title'))">
+      {{ words('backup.about') }}
     </c2-toggletip>
   </div>
 
   <div class="backup__row">
     <div class="backup__what">
-      <span>{{ t('backup.save') }}</span>
-      <span class="backup__description">{{ t('backup.save.description') }}</span>
+      <span>{{ words('backup.save') }}</span>
+      <span class="backup__description">{{ words('backup.save.description') }}</span>
     </div>
     <c2-button
       class="backup__button"
       [running]="step().is === 'saving'"
       [disabled]="busy()"
-      [attr.aria-label]="t('backup.save')"
+      [attr.aria-label]="words('backup.save')"
       (click)="save()"
-      >{{ t('backup.save.action') }}</c2-button
+      >{{ words('backup.save.action') }}</c2-button
     >
   </div>
   <div class="backup__row">
     <div class="backup__what">
-      <span>{{ t('backup.restore') }}</span>
-      <span class="backup__description">{{ t('backup.restore.description') }}</span>
+      <span>{{ words('backup.restore') }}</span>
+      <span class="backup__description">{{ words('backup.restore.description') }}</span>
     </div>
     <c2-button
       class="backup__button"
       [disabled]="busy()"
-      [attr.aria-label]="t('backup.restore') + ', ' + t('backup.restore.choose')"
+      [attr.aria-label]="words('backup.restore') + ', ' + words('backup.restore.choose')"
       (click)="chooseFile()"
-      >{{ t('backup.restore.choose') }}</c2-button
+      >{{ words('backup.restore.choose') }}</c2-button
     >
   </div>
 
@@ -38,7 +38,7 @@
   <div #answer class="backup__answer" tabindex="-1">
     @switch (step().is) {
       @case ('reading') {
-        <p class="backup__text" role="status">{{ t('backup.reading') }}</p>
+        <p class="backup__text" role="status">{{ words('backup.reading') }}</p>
       }
       @case ('said') {
         <c2-banner
@@ -68,8 +68,8 @@
           </ul>
           @if (picked().hasOlder) {
             <c2-list-item class="backup__older">
-              {{ t('backup.older') }}
-              <span slot="description">{{ t('backup.older.description') }}</span>
+              {{ words('backup.older') }}
+              <span slot="description">{{ words('backup.older.description') }}</span>
               <c2-switch
                 slot="control"
                 [checked]="picked().keepOlder"
@@ -80,13 +80,13 @@
           }
           <div class="backup__actions">
             @if (picked().nothing) {
-              <c2-button class="backup__button" (click)="cancel()">{{ t('backup.close') }}</c2-button>
+              <c2-button class="backup__button" (click)="cancel()">{{ words('backup.close') }}</c2-button>
             } @else {
               <c2-button class="backup__button backup__cancel" [disabled]="restoring()" (click)="cancel()">{{
                 t('common.cancel')
               }}</c2-button>
               <c2-button class="backup__button" [running]="restoring()" (click)="restore()">{{
-                restoring() ? t('backup.restoring') : t('backup.confirm')
+                restoring() ? words('backup.restoring') : words('backup.confirm')
               }}</c2-button>
             }
           </div>

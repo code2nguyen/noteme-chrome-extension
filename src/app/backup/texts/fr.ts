@@ -1,6 +1,6 @@
-import type { backupEn } from './backup';
-import type { Translation } from './types';
-import { numberText } from '../language';
+import type { backupEn } from './en';
+import type { Translation } from '../../i18n/messages/types';
+import { numberText } from '../../i18n/language';
 
 const number = (count: number) => numberText('fr', count);
 

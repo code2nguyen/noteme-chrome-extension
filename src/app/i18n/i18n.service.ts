@@ -4,6 +4,7 @@ import { SettingsService } from '../settings/settings.service';
 import { loadComponentTranslations } from './components';
 import { Language, localeTag, resolveLanguage } from './language';
 import { hasCatalog, loadCatalog, message, MessageArgs, MessageKey } from './messages';
+import type { ArgsOf, Messages, Translation } from './messages/types';
 
 /**
  * Read what a language needs before it is spoken: Noteme's own messages and the c2 components'. Nothing for English,
@@ -49,4 +50,12 @@ export class I18n {
 
   readonly t = <K extends MessageKey>(key: K, ...args: MessageArgs<K>): string =>
     message(this.language(), key, ...args);
+
+  /** `t` for a part whose texts come with it, in every language, rather than with every new tab. */
+  speak<T extends Messages>(texts: Record<Language, Translation<T>>) {
+    return <K extends keyof T>(key: K, ...args: ArgsOf<T, K>): string => {
+      const text = texts[this.language()][key] as string | ((...values: unknown[]) => string);
+      return typeof text === 'function' ? text(...args) : text;
+    };
+  }
 }

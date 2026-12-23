@@ -1,4 +1,4 @@
-import { numberText } from '../language';
+import { numberText } from '../../i18n/language';
 
 const number = (count: number) => numberText('en', count);
 

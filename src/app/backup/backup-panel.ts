@@ -21,7 +21,6 @@ import '@c2n/components/toggletip';
 import type { Switch } from '@c2n/components/switch';
 import { ExtensionId } from '../extension-id';
 import { I18n } from '../i18n/i18n.service';
-import type { MessageKey } from '../i18n/messages';
 import { isSupportedNote, normalizeArtBoardItem } from '../services/migration';
 import { ArtBoardItem } from '../store/models';
 import { DEFAULT_WORKSPACE_ID } from '../workspace/workspace';
@@ -29,6 +28,7 @@ import { BackupFile, BackupRefusedError, readBackup } from './backup-format';
 import { changesNothing, RestorePlan } from './backup-merge';
 import type { MadeBackup, RestoreResult } from './backup-restore';
 import { BackupService } from './backup.service';
+import { BACKUP_TEXTS, type BackupTexts } from './texts';
 
 type Step =
   | { is: 'idle' | 'saving' | 'reading' }
@@ -68,6 +68,7 @@ export class BackupPanel {
   private readonly injector = inject(Injector);
   private readonly answer = viewChild.required<ElementRef<HTMLElement>>('answer');
   readonly t = this.i18n.t;
+  readonly words = this.i18n.speak<BackupTexts>(BACKUP_TEXTS);
 
   /** Whether the settings sheet is open: it starts afresh each time. */
   readonly open = input(false);
@@ -112,7 +113,7 @@ export class BackupPanel {
       this.say(this.savedMessage(made));
     } catch (error) {
       console.error(error);
-      this.say({ variant: 'error', text: this.t('backup.save.failed') });
+      this.say({ variant: 'error', text: this.words('backup.save.failed') });
     }
     // At the end of the sheet, the answer may be under its edge. Focus stays on Save.
     this.onceDrawn((answer) => answer.scrollIntoView({ block: 'nearest' }));
@@ -151,8 +152,8 @@ export class BackupPanel {
       }
       this.say({
         variant: 'error',
-        heading: this.t('backup.refused'),
-        text: this.t(`backup.refused.${reason}` as const),
+        heading: this.words('backup.refused'),
+        text: this.words(`backup.refused.${reason}` as const),
       });
     }
     this.focusAnswer();
@@ -181,7 +182,7 @@ export class BackupPanel {
       this.say(this.restoredMessage(await this.backup.restore(step.file, step.keepOlder)));
     } catch (error) {
       console.error(error);
-      this.say({ variant: 'error', heading: this.t('backup.unsaved'), text: this.t('backup.unsaved.again') });
+      this.say({ variant: 'error', heading: this.words('backup.unsaved'), text: this.words('backup.unsaved.again') });
     }
     this.focusAnswer();
   }
@@ -200,7 +201,7 @@ export class BackupPanel {
 
   /** What a file holds and restoring it would do, in the user's words. */
   private describe(file: BackupFile, plan: RestorePlan) {
-    const t = this.t;
+    const words = this.words;
     const older = file.notes.filter(({ card }) => !isShown(card)).length;
     const holds = this.list({
       ...countNotes(file.notes.map(({ card }) => card)),
@@ -223,28 +224,28 @@ export class BackupPanel {
     const nothing = changesNothing(plan);
     const allHere = nothing && plan.newer === 0;
     const line = (count: number, key: 'older' | 'workspaces' | 'update' | 'archive' | 'keep' | 'same') =>
-      count > 0 ? [t(`backup.will.${key}` as const, count)] : [];
+      count > 0 ? [words(`backup.will.${key}` as const, count)] : [];
     const made = new Date(file.created);
     return {
-      title: t('backup.file', made.toLocaleString(this.i18n.locale(), { dateStyle: 'long', timeStyle: 'short' })),
+      title: words('backup.file', made.toLocaleString(this.i18n.locale(), { dateStyle: 'long', timeStyle: 'short' })),
       holds: [
-        holds ? t('backup.file.holds', holds) : t('backup.file.empty'),
-        ...(older > 0 ? [t('backup.file.older', older)] : []),
+        holds ? words('backup.file.holds', holds) : words('backup.file.empty'),
+        ...(older > 0 ? [words('backup.file.older', older)] : []),
       ],
       warnings: [
-        ...(file.cut ? [t('backup.file.cut')] : []),
-        ...(file.damaged > 0 ? [t('backup.file.damaged', file.damaged)] : []),
+        ...(file.cut ? [words('backup.file.cut')] : []),
+        ...(file.damaged > 0 ? [words('backup.file.damaged', file.damaged)] : []),
       ],
       changes: [
-        ...(allHere && (holds || older) ? [t('backup.will.nothing')] : []),
-        ...(added ? [t('backup.will.add', added)] : []),
+        ...(allHere && (holds || older) ? [words('backup.will.nothing')] : []),
+        ...(added ? [words('backup.will.add', added)] : []),
         ...line(olderBack, 'older'),
         ...line(plan.workspacesChanged, 'workspaces'),
         ...line(updated, 'update'),
         ...line(both, 'archive'),
         ...line(plan.newer, 'keep'),
         ...(allHere ? [] : line(plan.same, 'same')),
-        ...(plan.settings ? [t('backup.will.settings')] : []),
+        ...(plan.settings ? [words('backup.will.settings')] : []),
       ],
       nothing,
     };
@@ -252,14 +253,14 @@ export class BackupPanel {
 
   private savedMessage({ notes, images, missingImages }: MadeBackup): Said {
     const what = this.list({ ...countNotes(notes), pictures: images });
-    const text = what ? this.t('backup.saved', what) : this.t('backup.saved.empty');
+    const text = what ? this.words('backup.saved', what) : this.words('backup.saved.empty');
     return missingImages > 0
-      ? { variant: 'warning', text: `${text} ${this.t('backup.saved.missing', missingImages)}` }
+      ? { variant: 'warning', text: `${text} ${this.words('backup.saved.missing', missingImages)}` }
       : { variant: 'success', text };
   }
 
   private restoredMessage(result: RestoreResult): Said {
-    const t = this.t;
+    const words = this.words;
     const back = this.list({
       // One put back on the board, then given newer words, is one note.
       ...countNotes([...new Map([...result.added, ...result.updated].map((card) => [card.id, card])).values()]),
@@ -267,8 +268,8 @@ export class BackupPanel {
       plans: result.plans,
     });
     const text = [
-      back ? t('backup.restored', back) : '',
-      result.archived > 0 ? t('backup.restored.archived', result.archived) : '',
+      back ? words('backup.restored', back) : '',
+      result.archived > 0 ? words('backup.restored.archived', result.archived) : '',
     ];
     const failed = this.list({
       notes: result.failedNotes,
@@ -278,25 +279,25 @@ export class BackupPanel {
     if (failed) {
       return {
         variant: 'error',
-        heading: t('backup.unsaved'),
+        heading: words('backup.unsaved'),
         text: [
-          t('backup.unsaved.what', failed),
-          result.full ? t('backup.unsaved.full') : '',
+          words('backup.unsaved.what', failed),
+          result.full ? words('backup.unsaved.full') : '',
           ...text,
-          t('backup.unsaved.again'),
+          words('backup.unsaved.again'),
         ]
           .filter(Boolean)
           .join(' '),
       };
     }
-    return { variant: 'success', text: text.filter(Boolean).join(' ') || t('backup.restored.done') };
+    return { variant: 'success', text: text.filter(Boolean).join(' ') || words('backup.restored.done') };
   }
 
   /** "12 notes, 3 papers and 4 pictures", without what there is none of. */
   private list(counts: Counts): string {
     const parts = Object.entries(counts)
       .filter(([, count]) => !!count)
-      .map(([what, count]) => this.t(`backup.${what}` as MessageKey & `backup.${keyof Counts}`, count!));
+      .map(([what, count]) => this.words(`backup.${what}` as `backup.${keyof Counts}`, count!));
     return new Intl.ListFormat(this.i18n.locale(), { type: 'conjunction' }).format(parts);
   }
 }
