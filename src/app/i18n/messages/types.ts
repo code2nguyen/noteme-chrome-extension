@@ -5,6 +5,9 @@
  */
 export type Messages = Record<string, string | ((...args: never[]) => string)>;
 
+/** The values a message of `T` takes: none for a string, the function's own for a function. */
+export type ArgsOf<T extends Messages, K extends keyof T> = T[K] extends (...args: infer A) => string ? A : [];
+
 /** The same keys as `T`, each a string, or a function of the same values as in English. */
 export type Translation<T extends Messages> = {
   [K in keyof T]: T[K] extends (...args: infer A) => string ? (...args: A) => string : string;

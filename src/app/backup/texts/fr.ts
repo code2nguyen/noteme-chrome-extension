@@ -1,6 +1,6 @@
-import type { backupEn } from './backup';
-import type { Translation } from './types';
-import { numberText } from '../language';
+import type { backupEn } from './en';
+import type { Translation } from '../../i18n/messages/types';
+import { numberText } from '../../i18n/language';
 
 const number = (count: number) => numberText('fr', count);
 
@@ -88,4 +88,32 @@ export const backupFr: Translation<typeof backupEn> = {
   'backup.refused.newer': 'Une version plus récente de Noteme l’a fait. Mettez Noteme à jour, puis réessayez.',
   'backup.refused.size': 'Il est trop gros pour être lu ici.',
   'backup.refused.other': 'Il n’a pas pu être lu. Rien n’a changé dans vos notes : réessayez.',
+  'drive.title': 'Google Drive',
+  'drive.connect': 'Connecter',
+  'drive.connecting': 'En attente de votre réponse dans la fenêtre de Google…',
+  'drive.connect.about':
+    'Enregistrez votre sauvegarde dans votre propre Google Drive, et restaurez-la sur un autre ordinateur.',
+  'drive.access': 'Noteme n’y voit que les sauvegardes qu’il enregistre, aucun de vos autres fichiers.',
+  'drive.disconnect': 'Déconnecter',
+  'drive.disconnected': 'Cet ordinateur est déconnecté de Google Drive. Vos sauvegardes y sont toujours.',
+  'drive.save': 'Enregistrer dans Google Drive',
+  'drive.save.never': 'Pas encore enregistré depuis cet ordinateur',
+  'drive.save.last': (date) => `Dernier enregistrement : ${date}`,
+  'drive.saved': (what) => `La sauvegarde est dans votre Google Drive, avec ${what}.`,
+  'drive.saved.empty': 'La sauvegarde est dans votre Google Drive. Elle ne contient encore aucune note.',
+  'drive.saved.kept': 'Elle contient bien moins que la dernière, qui y est toujours aussi.',
+  'drive.restore': 'Restaurer depuis Google Drive',
+  'drive.restore.action': 'Restaurer',
+  'drive.looking': 'Recherche dans votre Google Drive…',
+  'drive.none': 'Il n’y a pas encore de sauvegarde de Noteme dans votre Google Drive.',
+  'drive.choose': 'Quelle sauvegarde ?',
+  'drive.here': 'cet ordinateur',
+  'drive.failed': 'Cela n’a pas marché avec Google Drive',
+  'drive.failed.refused': 'Noteme n’a pas reçu l’accès. Vous pouvez réessayer quand vous voulez.',
+  'drive.failed.offline': 'Il n’y a pas de connexion. Réessayez une fois en ligne.',
+  'drive.failed.full': 'Il n’y a plus de place dans votre Google Drive.',
+  'drive.failed.gone': 'Cette sauvegarde n’y est plus.',
+  'drive.failed.unsupported':
+    'Ce navigateur ne permet pas à Noteme de se connecter à Google. Enregistrez plutôt un fichier de sauvegarde.',
+  'drive.failed.other': 'Google n’a pas répondu comme prévu. Rien n’a changé dans vos notes : réessayez plus tard.',
 };

@@ -93,6 +93,8 @@ notifications permission. A click on a reminder opens the plan's week.
 - **Backup**: save everything you made in one file, and restore from it, here or on another computer. Before anything is
   written, Settings says what the file holds and what restoring will do. It adds and never deletes (see
   [The backup file](#the-backup-file)).
+- **Google Drive**: the same backup, saved in the user's own Drive and restored from it on another computer, once they
+  connect it (see [Google Drive](#google-drive)).
 - **See what's new** opens the list of the latest features again (below).
 
 After an update with something worth telling, Home shows a **What's new** button with a dot. Nothing opens by itself.
@@ -182,6 +184,38 @@ Restoring compares notes by id, and by the ids a note had before (`replaces`):
 - Each note is written whole or not at all, its words before its card. What could not be saved is said, and restoring the
   file again completes it. The writes go through the same storage as any other, so sync, its quota and its 8 KB limit
   work as usual.
+
+## Google Drive
+
+The code is in `src/app/backup/drive`: `drive-client.ts` speaks to Drive's REST API and knows neither Angular nor
+Chrome, `drive-auth.ts` has the token from Chrome, `drive.service.ts` ties them to Settings.
+
+- **Access.** The scope is `drive.file`: Google shows Noteme only the files it made, none of the user's others. Chrome
+  keeps the account and its tokens; Noteme stores none. `identity` is an optional permission, without a warning, asked
+  for by the click on Connect. Nothing is sent to Google before that, nor without a click after it.
+- **What is saved.** The backup file, readable by whoever can open the user's Drive. Its private properties
+  (`appProperties`) say which computer saved it, when, on which system and how much
+  of each kind it holds.
+- **One file for each computer.** Saving again takes the place of the backup of that computer alone, so a new, empty
+  Noteme never takes the place of a full one. Nor does one that lost something: with less than half of what
+  the last one held of any kind (notes, papers, pictures, plans), a backup is saved next to it. Google Drive keeps
+  earlier versions of a file for a time.
+- **Finding it.** By a property, not by its name or folder: the user can rename it and move it. One in the bin is left.
+- **What fails.** Google asks the user only when they click, and that wait can be left. A connection lost while sending
+  goes on from where it was. A refused token is asked for again once. What
+  may pass is tried again, 5 times in all; the rest is said at once.
+- **Disconnect** forgets the account on this computer only. Taking the access back for every computer is done in the
+  Google account (Security > Third-party connections).
+
+The OAuth client is in `src/manifest.json` (`oauth2`) and only lets the store's ID sign in. To try it with a build:
+
+```sh
+npm run build && npm run google:key
+```
+
+then load `dist/noteme-chrome-extension` unpacked, **in a Chrome profile kept for tests**: where Noteme is installed from
+the store, a build with the same ID takes its place and works on its notes. While the Google Cloud project is in
+"Testing", only its test users can connect, for 7 days at a time.
 
 ## Develop
 

@@ -19,19 +19,31 @@ import '@c2n/components/list-item';
 import '@c2n/components/switch';
 import '@c2n/components/toggletip';
 import type { Switch } from '@c2n/components/switch';
-import { ExtensionId } from '../extension-id';
 import { I18n } from '../i18n/i18n.service';
-import type { MessageKey } from '../i18n/messages';
-import { isSupportedNote, normalizeArtBoardItem } from '../services/migration';
-import { ArtBoardItem } from '../store/models';
 import { DEFAULT_WORKSPACE_ID } from '../workspace/workspace';
+import { countNotes, Counts, isShown } from './backup-counts';
 import { BackupFile, BackupRefusedError, readBackup } from './backup-format';
 import { changesNothing, RestorePlan } from './backup-merge';
 import type { MadeBackup, RestoreResult } from './backup-restore';
 import { BackupService } from './backup.service';
+import { DriveBackup, DriveError } from './drive/drive-client';
+import { DriveService } from './drive/drive.service';
+import { BACKUP_TEXTS, type BackupTexts } from './texts';
 
 type Step =
-  | { is: 'idle' | 'saving' | 'reading' }
+  | {
+      is:
+        | 'idle'
+        | 'saving'
+        | 'reading'
+        | 'connecting'
+        | 'asked'
+        | 'disconnecting'
+        | 'saving to Drive'
+        | 'looking in Drive';
+    }
+  /** Google Drive has the backups of several computers. */
+  | { is: 'choosing'; backups: DriveBackup[] }
   /** A file was read: what it holds and would change, for the user to confirm. */
   | {
       is: 'picked';
@@ -49,8 +61,6 @@ interface Said {
   text: string;
 }
 
-type Counts = Partial<Record<'notes' | 'papers' | 'pictures' | 'plans' | 'workspaces' | 'others', number>>;
-
 /** How long a file handed to the browser to be saved stays readable, in ms. */
 const DOWNLOAD_TIME = 60_000;
 
@@ -64,10 +74,12 @@ const DOWNLOAD_TIME = 60_000;
 })
 export class BackupPanel {
   private readonly backup = inject(BackupService);
+  readonly drive = inject(DriveService);
   private readonly i18n = inject(I18n);
   private readonly injector = inject(Injector);
   private readonly answer = viewChild.required<ElementRef<HTMLElement>>('answer');
   readonly t = this.i18n.t;
+  readonly words = this.i18n.speak<BackupTexts>(BACKUP_TEXTS);
 
   /** Whether the settings sheet is open: it starts afresh each time. */
   readonly open = input(false);
@@ -77,7 +89,7 @@ export class BackupPanel {
     const step = this.step();
     return step.is === 'picked' && step.restoring;
   });
-  readonly busy = computed(() => this.step().is === 'saving' || this.step().is === 'reading' || this.restoring());
+  readonly busy = computed(() => !['idle', 'said', 'choosing', 'picked'].includes(this.step().is) || this.restoring());
   readonly said = computed<Said>(() => {
     const step = this.step();
     return step.is === 'said' ? step.say : { variant: 'success', text: '' };
@@ -93,10 +105,35 @@ export class BackupPanel {
       : { title: '', holds: [], warnings: [], changes: [], nothing: true, keepOlder: false, hasOlder: false };
   });
 
+  /** When this computer last saved to Google Drive, in words. */
+  readonly lastSaved = computed(() => {
+    const { saved } = this.drive.state();
+    return saved ? this.words('drive.save.last', this.when(saved)) : this.words('drive.save.never');
+  });
+  readonly choices = computed(() => {
+    const step = this.step();
+    const here = this.drive.state().device;
+    return (step.is === 'choosing' ? step.backups : []).map(({ id, created, holds, system, device }) => ({
+      id,
+      title: this.when(created),
+      about: [
+        this.list({ notes: holds.notes, papers: holds.papers, pictures: holds.pictures, plans: holds.plans }) ||
+          this.words('backup.notes', 0),
+        ...(system ? [system] : []),
+        ...(device === here ? [this.words('drive.here')] : []),
+      ].join(' · '),
+    }));
+  });
+
+  /** The step that waits for access to Google Drive: closing Settings leaves it. */
+  private waiting: Step | null = null;
+
   constructor() {
     effect(() => {
-      if (!this.open()) {
-        untracked(() => !this.busy() && this.step.set({ is: 'idle' }));
+      if (this.open()) {
+        untracked(() => this.drive.refresh());
+      } else {
+        untracked(() => (!this.busy() || this.step() === this.waiting) && this.step.set({ is: 'idle' }));
       }
     });
   }
@@ -112,10 +149,121 @@ export class BackupPanel {
       this.say(this.savedMessage(made));
     } catch (error) {
       console.error(error);
-      this.say({ variant: 'error', text: this.t('backup.save.failed') });
+      this.say({ variant: 'error', text: this.words('backup.save.failed') });
     }
-    // At the end of the sheet, the answer may be under its edge. Focus stays on Save.
-    this.onceDrawn((answer) => answer.scrollIntoView({ block: 'nearest' }));
+    this.showAnswer();
+  }
+
+  async connectDrive(): Promise<void> {
+    if (this.busy()) {
+      return;
+    }
+    if (await this.isConnected('connecting')) {
+      this.step.set({ is: 'idle' });
+      // Connect gave its place to what can be done now.
+      this.focusAnswer();
+    }
+  }
+
+  /**
+   * Whether Google lets Noteme in, on the way to `next`. When it has to ask the user, the answer may never come: that
+   * wait can be left (`cancel`), and an answer that comes after changes nothing on screen.
+   */
+  private async isConnected(next: 'connecting' | 'saving to Drive' | 'looking in Drive'): Promise<boolean> {
+    const wait = (step: Step) => this.step.set((this.waiting = step));
+    const isWaiting = () => this.step() === this.waiting;
+    wait({ is: next });
+    try {
+      await this.drive.connect(() => {
+        if (!isWaiting()) {
+          throw new DriveError('refused', 'left');
+        }
+        wait({ is: 'asked' });
+      });
+      return isWaiting();
+    } catch (error) {
+      if (isWaiting()) {
+        this.sayDrive(error);
+        this.focusAnswer();
+      }
+      return false;
+    }
+  }
+
+  async disconnectDrive(): Promise<void> {
+    if (this.busy()) {
+      return;
+    }
+    this.step.set({ is: 'disconnecting' });
+    try {
+      await this.drive.disconnect();
+      this.say({ variant: 'success', text: this.words('drive.disconnected') });
+    } catch (error) {
+      this.sayDrive(error);
+    }
+    this.focusAnswer();
+  }
+
+  async saveToDrive(): Promise<void> {
+    if (this.busy() || !(await this.isConnected('saving to Drive'))) {
+      return;
+    }
+    this.step.set({ is: 'saving to Drive' });
+    try {
+      const made = await this.drive.save(() => this.backup.backUp());
+      const said = this.savedMessage(made, 'drive');
+      this.say(made.keptBefore ? { variant: 'warning', text: `${said.text} ${this.words('drive.saved.kept')}` } : said);
+    } catch (error) {
+      this.sayDrive(error);
+    }
+    this.showAnswer();
+  }
+
+  /** The one backup there is, or the choice between those of several computers. */
+  async lookInDrive(): Promise<void> {
+    if (this.busy() || !(await this.isConnected('looking in Drive'))) {
+      return;
+    }
+    this.step.set({ is: 'looking in Drive' });
+    try {
+      const backups = await this.drive.backups();
+      if (backups.length > 1) {
+        this.step.set({ is: 'choosing', backups });
+      } else if (backups.length === 1) {
+        await this.openBackup(await this.drive.read(backups[0].id));
+      } else {
+        this.say({ variant: 'warning', text: this.words('drive.none') });
+      }
+    } catch (error) {
+      this.sayDrive(error);
+    }
+    this.focusAnswer();
+  }
+
+  async pickFromDrive(id: string): Promise<void> {
+    if (this.busy()) {
+      return;
+    }
+    this.step.set({ is: 'looking in Drive' });
+    this.focusAnswer();
+    try {
+      await this.openBackup(await this.drive.read(id));
+    } catch (error) {
+      this.sayDrive(error);
+    }
+    this.focusAnswer();
+  }
+
+  private sayDrive(error: unknown): void {
+    const reason = error instanceof DriveError ? error.reason : 'other';
+    if (reason === 'other') {
+      console.error(error);
+    }
+    this.say({
+      variant: reason === 'refused' ? 'warning' : 'error',
+      heading: this.words('drive.failed'),
+      text: this.words(`drive.failed.${reason}` as const),
+    });
   }
 
   /**
@@ -134,6 +282,12 @@ export class BackupPanel {
     if (!file || this.busy()) {
       return;
     }
+    await this.openBackup(file);
+    this.focusAnswer();
+  }
+
+  /** Read a backup, wherever it comes from, and say what restoring it would do. */
+  private async openBackup(file: Blob): Promise<void> {
     this.step.set({ is: 'reading' });
     try {
       const read = await readBackup(file);
@@ -151,11 +305,10 @@ export class BackupPanel {
       }
       this.say({
         variant: 'error',
-        heading: this.t('backup.refused'),
-        text: this.t(`backup.refused.${reason}` as const),
+        heading: this.words('backup.refused'),
+        text: this.words(`backup.refused.${reason}` as const),
       });
     }
-    this.focusAnswer();
   }
 
   /** Whether the older versions the file has of the notes here go to the Archive. */
@@ -181,13 +334,18 @@ export class BackupPanel {
       this.say(this.restoredMessage(await this.backup.restore(step.file, step.keepOlder)));
     } catch (error) {
       console.error(error);
-      this.say({ variant: 'error', heading: this.t('backup.unsaved'), text: this.t('backup.unsaved.again') });
+      this.say({ variant: 'error', heading: this.words('backup.unsaved'), text: this.words('backup.unsaved.again') });
     }
     this.focusAnswer();
   }
 
   private say(say: Said): void {
     this.step.set({ is: 'said', say });
+  }
+
+  /** At the end of the sheet, the answer may be under its edge. The focus stays on Save. */
+  private showAnswer(): void {
+    this.onceDrawn((answer) => answer.scrollIntoView({ block: 'nearest' }));
   }
 
   private focusAnswer(): void {
@@ -200,7 +358,7 @@ export class BackupPanel {
 
   /** What a file holds and restoring it would do, in the user's words. */
   private describe(file: BackupFile, plan: RestorePlan) {
-    const t = this.t;
+    const words = this.words;
     const older = file.notes.filter(({ card }) => !isShown(card)).length;
     const holds = this.list({
       ...countNotes(file.notes.map(({ card }) => card)),
@@ -223,43 +381,42 @@ export class BackupPanel {
     const nothing = changesNothing(plan);
     const allHere = nothing && plan.newer === 0;
     const line = (count: number, key: 'older' | 'workspaces' | 'update' | 'archive' | 'keep' | 'same') =>
-      count > 0 ? [t(`backup.will.${key}` as const, count)] : [];
-    const made = new Date(file.created);
+      count > 0 ? [words(`backup.will.${key}` as const, count)] : [];
     return {
-      title: t('backup.file', made.toLocaleString(this.i18n.locale(), { dateStyle: 'long', timeStyle: 'short' })),
+      title: words('backup.file', this.when(file.created)),
       holds: [
-        holds ? t('backup.file.holds', holds) : t('backup.file.empty'),
-        ...(older > 0 ? [t('backup.file.older', older)] : []),
+        holds ? words('backup.file.holds', holds) : words('backup.file.empty'),
+        ...(older > 0 ? [words('backup.file.older', older)] : []),
       ],
       warnings: [
-        ...(file.cut ? [t('backup.file.cut')] : []),
-        ...(file.damaged > 0 ? [t('backup.file.damaged', file.damaged)] : []),
+        ...(file.cut ? [words('backup.file.cut')] : []),
+        ...(file.damaged > 0 ? [words('backup.file.damaged', file.damaged)] : []),
       ],
       changes: [
-        ...(allHere && (holds || older) ? [t('backup.will.nothing')] : []),
-        ...(added ? [t('backup.will.add', added)] : []),
+        ...(allHere && (holds || older) ? [words('backup.will.nothing')] : []),
+        ...(added ? [words('backup.will.add', added)] : []),
         ...line(olderBack, 'older'),
         ...line(plan.workspacesChanged, 'workspaces'),
         ...line(updated, 'update'),
         ...line(both, 'archive'),
         ...line(plan.newer, 'keep'),
         ...(allHere ? [] : line(plan.same, 'same')),
-        ...(plan.settings ? [t('backup.will.settings')] : []),
+        ...(plan.settings ? [words('backup.will.settings')] : []),
       ],
       nothing,
     };
   }
 
-  private savedMessage({ notes, images, missingImages }: MadeBackup): Said {
+  private savedMessage({ notes, images, missingImages }: MadeBackup, where: 'backup' | 'drive' = 'backup'): Said {
     const what = this.list({ ...countNotes(notes), pictures: images });
-    const text = what ? this.t('backup.saved', what) : this.t('backup.saved.empty');
+    const text = what ? this.words(`${where}.saved`, what) : this.words(`${where}.saved.empty`);
     return missingImages > 0
-      ? { variant: 'warning', text: `${text} ${this.t('backup.saved.missing', missingImages)}` }
+      ? { variant: 'warning', text: `${text} ${this.words('backup.saved.missing', missingImages)}` }
       : { variant: 'success', text };
   }
 
   private restoredMessage(result: RestoreResult): Said {
-    const t = this.t;
+    const words = this.words;
     const back = this.list({
       // One put back on the board, then given newer words, is one note.
       ...countNotes([...new Map([...result.added, ...result.updated].map((card) => [card.id, card])).values()]),
@@ -267,8 +424,8 @@ export class BackupPanel {
       plans: result.plans,
     });
     const text = [
-      back ? t('backup.restored', back) : '',
-      result.archived > 0 ? t('backup.restored.archived', result.archived) : '',
+      back ? words('backup.restored', back) : '',
+      result.archived > 0 ? words('backup.restored.archived', result.archived) : '',
     ];
     const failed = this.list({
       notes: result.failedNotes,
@@ -278,35 +435,31 @@ export class BackupPanel {
     if (failed) {
       return {
         variant: 'error',
-        heading: t('backup.unsaved'),
+        heading: words('backup.unsaved'),
         text: [
-          t('backup.unsaved.what', failed),
-          result.full ? t('backup.unsaved.full') : '',
+          words('backup.unsaved.what', failed),
+          result.full ? words('backup.unsaved.full') : '',
           ...text,
-          t('backup.unsaved.again'),
+          words('backup.unsaved.again'),
         ]
           .filter(Boolean)
           .join(' '),
       };
     }
-    return { variant: 'success', text: text.filter(Boolean).join(' ') || t('backup.restored.done') };
+    return { variant: 'success', text: text.filter(Boolean).join(' ') || words('backup.restored.done') };
+  }
+
+  private when(date: string): string {
+    return new Date(date).toLocaleString(this.i18n.locale(), { dateStyle: 'long', timeStyle: 'short' });
   }
 
   /** "12 notes, 3 papers and 4 pictures", without what there is none of. */
   private list(counts: Counts): string {
     const parts = Object.entries(counts)
       .filter(([, count]) => !!count)
-      .map(([what, count]) => this.t(`backup.${what}` as MessageKey & `backup.${keyof Counts}`, count!));
+      .map(([what, count]) => this.words(`backup.${what}` as `backup.${keyof Counts}`, count!));
     return new Intl.ListFormat(this.i18n.locale(), { type: 'conjunction' }).format(parts);
   }
-}
-
-const isShown = (card: ArtBoardItem) => isSupportedNote(normalizeArtBoardItem(card));
-
-function countNotes(cards: ArtBoardItem[]): Counts {
-  const shown = cards.filter(isShown);
-  const papers = shown.filter(({ extensionId }) => extensionId === ExtensionId.Page).length;
-  return { notes: shown.length - papers, papers };
 }
 
 /** The one there always is does not count. */

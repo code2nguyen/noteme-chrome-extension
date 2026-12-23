@@ -46,7 +46,8 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
 ## 3. Extension and security
 
 - **Permissions:** `storage`, `unlimitedStorage` and `alarms` (none of them shown at install), plus optional
-  `topSites`, `favicon` and `notifications` (asked for when reminders are switched on). A new permission, host
+  `topSites`, `favicon`, `notifications` (asked for when reminders are switched on) and `identity` (asked for by Connect,
+  in Settings › Backup › Google Drive). A new permission, host
   permission or `content_security_policy` change affects every user's install prompt and the store review. Flag it,
   and check it is requested only when the feature needs it.
 - **The background worker** (`src/worker`, `background.js`) answers the address bar ("nm words" searches, "nm + words"
@@ -61,13 +62,14 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
   (`DEVICE__SETTINGS`) is this device's and never syncs.
 - **Manifest V3:** no remote code, `eval`, `new Function` or scripts loaded from a URL.
 - **Network:** the only outside calls are Wikimedia Commons (`home/background*.ts`: the search API and the photos it
-  returns). A new host is a privacy question as much as a code one. Commons answers are untrusted: credits are stripped
+  returns) and, once the user has connected it and only on their click, their own Google Drive
+  (`backup/drive`: `www.googleapis.com`, scope `drive.file`). A new host or scope is a privacy question as much as a code one. Commons answers are untrusted: credits are stripped
   to plain text and rendered by interpolation. Flag `innerHTML`, `bypassSecurityTrust*` or `[innerHTML]` fed with
   anything but a constant (`flow/box-menu.ts` uses a constant glyph table).
 - **Note content is untrusted too.** It can come from another device, from 2.x data or from a backup file. Markdown, page HTML, flow
   labels and sheet cells must not run script or load remote content when rendered. A sheet formula must not reach
   outside its sheet.
-- Never log note text, and never send it anywhere.
+- Never log note text, and never send it anywhere but where the user asked: Chrome sync, a file, their Google Drive.
 
 ## 4. Angular (zoneless, signals) and lifetimes
 

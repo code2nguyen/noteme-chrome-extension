@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { BACKUP_TEXTS } from '../backup/texts';
 import { localeTag, numberText, resolveLanguage } from './language';
 import { CATALOGS } from './messages/all';
 
@@ -26,9 +27,12 @@ describe('localeTag', () => {
 });
 
 describe('catalogs', () => {
-  it('have the same keys in every language, with no empty message', () => {
-    const keys = Object.keys(CATALOGS.en).sort();
-    for (const catalog of Object.values(CATALOGS)) {
+  it.each([
+    ['every tab’s', CATALOGS],
+    ['the backup’s', BACKUP_TEXTS],
+  ])('have the same keys in every language, with no empty message: %s', (_, texts) => {
+    const keys = Object.keys(texts.en).sort();
+    for (const catalog of Object.values(texts)) {
       expect(Object.keys(catalog).sort()).toEqual(keys);
       for (const message of Object.values(catalog)) {
         expect(typeof message === 'function' || (message as string).trim().length > 0).toBe(true);
@@ -38,7 +42,7 @@ describe('catalogs', () => {
 });
 
 it('writes numbers as each language does', () => {
-  expect(CATALOGS.en['backup.notes'](1500)).toBe('1,500 notes');
-  expect(CATALOGS.fr['backup.notes'](1500)).toMatch(/^1\s500 notes$/);
+  expect(BACKUP_TEXTS.en['backup.notes'](1500)).toBe('1,500 notes');
+  expect(BACKUP_TEXTS.fr['backup.notes'](1500)).toMatch(/^1\s500 notes$/);
   expect(numberText('vi', 1500)).toBe('1.500');
 });

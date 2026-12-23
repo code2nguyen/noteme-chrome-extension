@@ -72,6 +72,7 @@ async function readNotes(device: BackupDevice): Promise<{ card: ArtBoardItem; te
 export interface MadeBackup {
   file: Blob;
   notes: ArtBoardItem[];
+  plans: number;
   images: number;
   /** Pictures its notes refer to that this device does not have: a synced note's are on the computer they were put on. */
   missingImages: number;
@@ -81,16 +82,16 @@ export interface MadeBackup {
 export async function backUp(device: BackupDevice, header: BackupHeader): Promise<MadeBackup> {
   const notes = (await readNotes(device)).filter((note): note is BackupNote => !!note.text);
   const workspaces = (await readWorkspaces(device)).filter(({ deleted }) => !deleted);
-  const stored = await device.get(PLAN_KEY);
+  const plans = parsePlans(await device.get(PLAN_KEY));
   const referred = new Set(notes.flatMap(({ text }) => noteImages(text)));
-  const made = { notes: notes.map(({ card }) => card), images: 0, missingImages: 0 };
+  const made = { notes: notes.map(({ card }) => card), plans: plans.length, images: 0, missingImages: 0 };
 
   async function* records(): AsyncGenerator<BackupRecord> {
     yield { type: 'settings', settings: device.settings() };
     for (const workspace of workspaces) {
       yield { type: 'workspace', workspace };
     }
-    for (const plan of parsePlans(stored)) {
+    for (const plan of plans) {
       yield { type: 'plan', plan };
     }
     for (const { card, text } of notes) {
