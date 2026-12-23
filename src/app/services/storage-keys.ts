@@ -36,7 +36,7 @@ export const SYNC_RETRY_PREFIX = 'SYNC__RETRY__';
  */
 export const SYNC_HELD_PREFIX = 'SYNC__HELD__';
 
-/** The `sourceId` of the notes the background worker writes (added from the address bar): no tab's own id. */
+/** The `sourceId` of the notes the background worker writes (added from the address bar or a web page): no tab's own id. */
 export const WORKER_SOURCE_ID = 'worker';
 
 /** The one record holding every plan: small, so it is read and written whole. */
