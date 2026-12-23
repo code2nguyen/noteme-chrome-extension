@@ -188,7 +188,7 @@ const legacyData = {
 
 test('the extension replaces the new tab page', async ({ newTab }) => {
   const page = await newTab();
-  expect(page.url()).toMatch(/^chrome-extension:\/\/[a-p]{32}\/index\.html#\/$/);
+  await expect(page).toHaveURL(/^chrome-extension:\/\/[a-p]{32}\/index\.html#\/$/);
   await expect(page.locator('.home__time')).toBeVisible();
   await expect(page.locator('.home__photo')).toHaveAttribute('src', /^(blob:|assets\/bg\/)/);
   // Shortcuts are an optional permission: Home offers them instead of asking Chrome on its own.
@@ -1741,6 +1741,8 @@ test('the sync with Google Drive is switched on in Settings, which says how it g
   const drive = await fakeDrive(context);
   const asked = await askedOfWorker(context);
   const page = await newTab();
+  // The worker, which this test answers for, syncs by itself once Chrome's sync is off.
+  await setSync(page, false);
   const panel = await openBackup(page);
   const status = (record: object) => seed(page, 'local', { DEVICE__DRIVE_SYNC_STATUS: record });
   const control = panel.getByRole('switch', { name: 'Keep your computers in sync' });
@@ -1841,6 +1843,32 @@ test('the sync with Google Drive is switched on in Settings, which says how it g
   await expect(banner).toHaveCount(0);
   await control.click();
   await expect(control).toHaveJSProperty('checked', false);
+  expect(await stored(page, 'local', 'DEVICE__DRIVE_SYNC')).toEqual({ on: false });
+});
+
+test('the sync with Google Drive and the one with the Chrome profile switch each other off', async ({
+  context,
+  newTab,
+}) => {
+  await fakeDrive(context);
+  await askedOfWorker(context);
+  const page = await newTab();
+  const panel = await openBackup(page);
+  const chromes = page.locator('ntm-settings-panel').getByRole('switch', { name: 'Sync with your Chrome profile' });
+  const drives = panel.getByRole('switch', { name: 'Keep your computers in sync' });
+  const inDevice = async () => (await stored(page, 'local', 'DEVICE__SETTINGS')).sync;
+  await expect(chromes).toHaveJSProperty('checked', true);
+  await panel.getByRole('button', { name: 'Connect, Google Drive' }).click();
+  await expect(panel).toContainText('It takes the place of the sync with your Chrome profile');
+  await drives.click();
+  await expect(chromes).toHaveJSProperty('checked', false);
+  await expect(drives).toHaveJSProperty('checked', true);
+  // What the background worker goes by.
+  await expect.poll(inDevice).toBe(false);
+  await chromes.click();
+  await expect(drives).toHaveJSProperty('checked', false);
+  await expect(chromes).toHaveJSProperty('checked', true);
+  await expect.poll(inDevice).toBe(true);
   expect(await stored(page, 'local', 'DEVICE__DRIVE_SYNC')).toEqual({ on: false });
 });
 

@@ -107,7 +107,7 @@ export const backupEn = {
   'sync.switch': 'Keep your computers in sync',
   'sync.description': 'The same notes, pictures, plans and workspaces on each one, a moment after a change',
   'sync.about':
-    'Each of your computers needs it switched on. What you delete on one is deleted on the others too, unless it was edited there meanwhile. When a note is edited on two of them, the newer version stays and the other goes to the Archive. Your settings are not part of it. What is in your Google Drive is not encrypted.',
+    'Each of your computers needs it switched on. It takes the place of the sync with your Chrome profile, which it switches off on that computer. What you delete on one is deleted on the others too, unless it was edited there meanwhile. When a note is edited on two of them, the newer version stays and the other goes to the Archive. Your settings are not part of it. What is in your Google Drive is not encrypted.',
   'sync.running': 'Syncing…',
   'sync.last': (date: string) => `Last synced ${date}`,
   'sync.never': 'Not synced yet',

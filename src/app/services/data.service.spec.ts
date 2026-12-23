@@ -16,6 +16,7 @@ import { ImageStore } from './image-store';
 import { INSTANCE_ID } from './instance-id';
 import { StoreSyncService } from './store-sync.service';
 import { createEmptyItemData } from './utils';
+import { WRITING_LOCK } from './writing-lock';
 
 const item: ArtBoardItem = {
   id: 'gone',
@@ -66,6 +67,25 @@ describe('asTyped', () => {
     const { service, actions } = setUp(undefined);
     service.updateDataItem({ id: 'gone', data: 'Bus at 23:00', dataType: DataType.PAGE });
     actions.next(ItemDataApiActions.deleteItemDataSuccess({ itemDataId: 'gone' }));
+    expect(service.asTyped('gone', saved)).toBe(saved);
+  });
+
+  it('holds the sync for as long as words are not saved, but not for those of a note that is gone', async () => {
+    const { service, actions } = setUp(undefined);
+    const holds = async () => (await navigator.locks.query()).held?.filter(({ name }) => name === WRITING_LOCK).length;
+    // The other tests here save nothing.
+    const before = (await holds()) ?? 0;
+    const isHeld = async () => (await holds()) === before + 1;
+    service.updateDataItem({ id: 'gone', data: 'Bus at 23:00', dataType: DataType.PAGE });
+    await expect.poll(isHeld).toBe(true);
+    actions.next(ItemDataApiActions.updateItemDataSuccess({ itemData: { ...saved, data: 'Bus at 23:00' } }));
+    await expect.poll(isHeld).toBe(false);
+    // Its editor sends what it had as it goes.
+    actions.next(ItemDataApiActions.deleteItemDataSuccess({ itemDataId: 'gone' }));
+    service.updateDataItem({ id: 'gone', data: '', dataType: DataType.PAGE });
+    await expect.poll(isHeld).toBe(true);
+    actions.next(ItemDataApiActions.updateItemDataDropped({ itemDataId: 'gone' }));
+    await expect.poll(isHeld).toBe(false);
     expect(service.asTyped('gone', saved)).toBe(saved);
   });
 

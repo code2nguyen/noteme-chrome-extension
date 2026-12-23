@@ -112,7 +112,7 @@ export const backupFr: Translation<typeof backupEn> = {
   'sync.description':
     'Les mêmes notes, images, événements et espaces de travail sur chacun, peu après une modification',
   'sync.about':
-    'Activez la synchronisation sur chacun de vos ordinateurs. Ce que vous supprimez sur l’un est supprimé aussi sur les autres, sauf si vous l’y avez modifié entre-temps. Quand une note est modifiée sur deux d’entre eux, la version la plus récente reste et l’autre va dans les Archives. Vos réglages n’en font pas partie. Ce qui est dans votre Google Drive n’est pas chiffré.',
+    'Activez la synchronisation sur chacun de vos ordinateurs. Elle remplace celle de votre profil Chrome, qu’elle y désactive. Ce que vous supprimez sur l’un est supprimé aussi sur les autres, sauf si vous l’y avez modifié entre-temps. Quand une note est modifiée sur deux d’entre eux, la version la plus récente reste et l’autre va dans les Archives. Vos réglages n’en font pas partie. Ce qui est dans votre Google Drive n’est pas chiffré.',
   'sync.running': 'Synchronisation…',
   'sync.last': (date) => `Dernière synchronisation : ${date}`,
   'sync.never': 'Pas encore synchronisé',

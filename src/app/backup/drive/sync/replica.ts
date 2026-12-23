@@ -13,8 +13,11 @@
  *
  * What is missing is never taken for deleted. A deletion is an entry too, without a value: a version written by someone
  * who had not seen it brings the note back.
+ *
+ * A computer that joins later has notes no clock knows of (Chrome's sync brought them, or a backup). So an entry also
+ * remembers the versions it had before (`past`): one of those, whoever has it, is an old copy and not another version.
  */
-import type { PlanItem } from '../../../plan/plan';
+import type { PlanItem, PlanRepeat } from '../../../plan/plan';
 import { nothingWritten } from '../../../services/utils';
 import type { ArtBoardItem, ItemData } from '../../../store/models';
 import type { Workspace } from '../../../workspace/workspace';
@@ -30,16 +33,22 @@ export interface Mark {
   at: number;
   /** The value's hash, or null once it is deleted. */
   hash: string | null;
-  /** Of a deleted one: the hash it had. The same coming back, from Chrome's sync, is not a change. */
-  was?: string;
+  /** Of a text or a plan: the versions it had before, the first ones and the last ones, by the start of their hash. */
+  past?: readonly string[];
 }
 
-/** The kinds of entry: `text` and `card` make a note, under its id. A note is there as long as its text is. */
-export const KINDS = ['text', 'card', 'plan', 'workspace'] as const;
+/**
+ * The kinds of entry: `text`, `card` and `place` make a note, under its id. A note is there as long as its text is. Where
+ * a card is on the board is apart from the rest of it: moving one card gives every other one a new place.
+ */
+export const KINDS = ['text', 'card', 'place', 'plan', 'workspace'] as const;
 export type Kind = (typeof KINDS)[number];
+export type Card = Omit<ArtBoardItem, 'gridPosition'>;
+export type Place = Pick<ArtBoardItem, 'modifiedDate'> & Partial<Pick<ArtBoardItem, 'gridPosition'>>;
 interface Values {
   text: ItemData;
-  card: ArtBoardItem;
+  card: Card;
+  place: Place;
   plan: PlanItem;
   workspace: Workspace;
 }
@@ -47,6 +56,11 @@ export type EntryKey = `${Kind} ${string}`;
 export const entryKey = (kind: Kind, id: string): EntryKey => `${kind} ${id}`;
 export const kindOf = (key: EntryKey) => key.slice(0, key.indexOf(' ')) as Kind;
 export const idOf = (key: EntryKey) => key.slice(key.indexOf(' ') + 1);
+
+/** What makes a note goes, or stays, together. */
+export const isOfNote = (key: EntryKey) => ['text', 'card', 'place'].includes(kindOf(key));
+export const entriesOfSame = (key: EntryKey): EntryKey[] =>
+  isOfNote(key) ? (['text', 'card', 'place'] as const).map((kind) => entryKey(kind, idOf(key))) : [key];
 
 export type Value = Values[Kind];
 /** An entry whole: without a value when it is deleted. */
@@ -116,8 +130,26 @@ export function hashOf(text: string): string {
 
 /** Its dates and who wrote it last are not what a value says: written again as it was, it has not changed. */
 export function valueHash(value: Value): string {
-  const { modifiedDate: _modified, ...said } = withoutDeviceFields(value) as Value & { modifiedDate?: string };
+  const {
+    modifiedDate: _modified,
+    createdDate: _created,
+    empty: _empty,
+    ...said
+  } = withoutDeviceFields(value) as Partial<ItemData>;
   return hashOf(canonical(said));
+}
+
+export function splitCard({ gridPosition, ...card }: ArtBoardItem): [Card, Place] {
+  return [card, { ...(gridPosition ? { gridPosition } : {}), modifiedDate: card.modifiedDate }];
+}
+
+export function wholeCard(card: Card, place: Place | undefined): ArtBoardItem {
+  const { gridPosition, modifiedDate = '' } = place ?? {};
+  return {
+    ...card,
+    ...(gridPosition ? { gridPosition } : {}),
+    modifiedDate: time(modifiedDate) > time(card.modifiedDate) ? modifiedDate : card.modifiedDate,
+  } as ArtBoardItem;
 }
 
 /** What someone wrote in a note: not how it was last looked at (a page's width, its outline folded). */
@@ -128,6 +160,12 @@ function wordsOf({ data, dataType, properties }: ItemData): string {
 export const sameWords = (a: ItemData, b: ItemData): boolean => wordsOf(a) === wordsOf(b);
 
 const time = (date: string | undefined): number => (date ? Date.parse(date) || 0 : 0);
+
+/** When a value was last written, in ms, or 0. Archiving a note, or bringing it back, leaves its card's other date. */
+function writtenAt(value: Value): number {
+  const { modifiedDate, archivedDate, restoredDate } = value as Partial<ArtBoardItem>;
+  return Math.max(time(modifiedDate), time(archivedDate), time(restoredDate));
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Clocks
@@ -152,18 +190,46 @@ const changedBy = (clock: Clock, who: string, at: number): Clock => ({
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The versions before
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The first versions are what another computer most likely has a copy of, and the last ones. */
+const [FIRST, LAST] = [4, 16];
+export const MAX_PAST = FIRST + LAST;
+
+/** Enough of a hash to know a version of the same note by. */
+const short = (hash: string) => hash.slice(0, 12);
+
+function pastOf(before: readonly (string | null | undefined)[], hash: string | null): Pick<Mark, 'past'> {
+  const past = [...new Set(before.flatMap((one) => (one ? [short(one)] : [])))].filter(
+    (one) => hash === null || one !== short(hash),
+  );
+  return past.length > 0
+    ? { past: past.length > MAX_PAST ? [...past.slice(0, FIRST), ...past.slice(-LAST)] : past }
+    : {};
+}
+
+const wasOnce = (mark: Mark | undefined, hash: string | null) => !!hash && !!mark?.past?.includes(short(hash));
+
+const hasPast = (key: EntryKey) => ['text', 'plan'].includes(kindOf(key));
+
+// ---------------------------------------------------------------------------------------------------------------------
 // What changed here since the last sync
 // ---------------------------------------------------------------------------------------------------------------------
 
 export interface ObserveContext {
   /** In ms. */
   now: number;
-  /**
-   * In whose name a change is noted: this computer's, or, for what Chrome's sync carries, that of the Chrome profile. Its
-   * computers have those versions from one another, by date, and none of them is written without knowing of the others.
-   */
-  who: (key: EntryKey, value: Value | undefined) => string;
+  /** This computer's name: a change is noted in it. */
+  device: string;
 }
+
+const deleted = ({ clock, hash, past }: Mark, { now, device }: ObserveContext): Entry => ({
+  hash: null,
+  at: now,
+  clock: changedBy(clock, device, now),
+  ...pastOf([...(past ?? []), hash], null),
+});
 
 /** The notes gone from this computer since the last sync. */
 export function goneNotes(ledger: Ledger, here: Holdings): string[] {
@@ -173,19 +239,20 @@ export function goneNotes(ledger: Ledger, here: Holdings): string[] {
 }
 
 /** What this computer has, with its changes since the last sync noted. */
-export function observe(ledger: Ledger, here: Holdings, { now, who }: ObserveContext): Replica {
+export function observe(ledger: Ledger, here: Holdings, context: ObserveContext): Replica {
   const replica: Replica = new Map();
   for (const [key, value] of here) {
     const known = ledger.get(key);
     const hash = valueHash(value);
     if (known?.hash === hash) {
       replica.set(key, { ...known, value });
-    } else if (known?.hash === null && known.was === hash) {
-      // It came back as it was when it was deleted: from Chrome's sync, which had not heard of it.
+    } else if (known?.hash === null && wasOnce(known, hash)) {
+      // Deleted, and back as it once was: from Chrome's sync, which had not heard of it. It goes again.
       replica.set(key, known);
     } else {
-      const at = time((value as { modifiedDate?: string }).modifiedDate) || now;
-      replica.set(key, { value, hash, at, clock: changedBy(known?.clock ?? {}, who(key, value), at) });
+      const at = writtenAt(value) || context.now;
+      const past = hasPast(key) && known ? pastOf([...(known.past ?? []), known.hash], hash) : {};
+      replica.set(key, { value, hash, at, clock: changedBy(known?.clock ?? {}, context.device, at), ...past });
     }
   }
   for (const [key, known] of ledger) {
@@ -196,12 +263,7 @@ export function observe(ledger: Ledger, here: Holdings, { now, who }: ObserveCon
     if (known.hash === null) {
       replica.set(key, known);
     } else if (kind === 'text' || kind === 'plan') {
-      replica.set(key, {
-        hash: null,
-        was: known.hash,
-        at: now,
-        clock: changedBy(known.clock, who(key, undefined), now),
-      });
+      replica.set(key, deleted(known, context));
     }
     // A card goes with its text. A workspace deleted keeps its record: one without is not known here any more.
   }
@@ -220,20 +282,40 @@ function isNewer(a: Entry, b: Entry): boolean {
   return a.at !== b.at ? a.at > b.at : (a.hash ?? '') >= (b.hash ?? '');
 }
 
-/** One version out of two, and the words that would be lost by it. */
-function mergeEntry(mine: Entry, theirs: Entry, isText: boolean): { entry: Entry; lost?: Entry } {
-  const [isMineLater, isTheirsLater] = [covers(mine.clock, theirs.clock), covers(theirs.clock, mine.clock)];
-  if (isMineLater && isTheirsLater) {
-    // One version. A copy for the Archive, made on two computers, may have the colour its note had on each.
-    return { entry: isNewer(mine, theirs) ? mine : theirs };
+/** Days of a repeated plan removed on one computer and on another stay removed, whichever version stays. */
+function withDaysSkipped(stays: Entry, goes: Entry): Entry {
+  const [repeat, other] = [stays, goes].map(({ value }) => (value as PlanItem | undefined)?.repeat);
+  const skipped = [...new Set([...(repeat?.skipped ?? []), ...(other?.skipped ?? [])])].sort();
+  if (!repeat || skipped.length === (repeat.skipped ?? []).length) {
+    return stays;
   }
-  if (isMineLater || isTheirsLater) {
+  const value = { ...(stays.value as PlanItem), repeat: { ...repeat, skipped } satisfies PlanRepeat };
+  return { ...stays, value, hash: valueHash(value) };
+}
+
+/** One version out of two, and the words that would be lost by it. */
+function mergeEntry(key: EntryKey, mine: Entry, theirs: Entry): { entry: Entry; lost?: Entry } {
+  const [isMineLater, isTheirsLater] = [covers(mine.clock, theirs.clock), covers(theirs.clock, mine.clock)];
+  if (isMineLater !== isTheirsLater) {
     return { entry: isMineLater ? mine : theirs };
   }
-  const [stays, goes] = isNewer(mine, theirs) ? [mine, theirs] : [theirs, mine];
-  const entry = { ...stays, clock: together(mine.clock, theirs.clock) };
+  // Neither had seen the other. Or both have seen the same, and chose apart: two computers merge three versions in the
+  // order they come. What follows only depends on the two, so that both computers then choose the same.
+  const [isMineOld, isTheirsOld] = [wasOnce(theirs, mine.hash), wasOnce(mine, theirs.hash)];
+  const isMine = isMineOld === isTheirsOld ? isNewer(mine, theirs) : isTheirsOld;
+  const [stays, goes, isOld] = isMine ? [mine, theirs, isTheirsOld] : [theirs, mine, isMineOld];
+  const kept = kindOf(key) === 'plan' ? withDaysSkipped(stays, goes) : stays;
+  const isSeen = isMineLater && isTheirsLater;
+  const entry = isSeen
+    ? kept
+    : {
+        ...kept,
+        clock: together(mine.clock, theirs.clock),
+        ...(hasPast(key) ? pastOf([...(goes.past ?? []), goes.hash, ...(stays.past ?? [])], kept.hash) : {}),
+      };
   const isLost =
-    isText &&
+    kindOf(key) === 'text' &&
+    !isOld &&
     !!stays.value &&
     !!goes.value &&
     !nothingWritten(goes.value as ItemData) &&
@@ -245,17 +327,17 @@ function mergeEntry(mine: Entry, theirs: Entry, isText: boolean): { entry: Entry
 const COPIES = 'copy';
 
 /** An id like any other, the same on every computer that keeps these words of this note. */
-function copyId(id: string, hash: string): string {
-  const digits = hashOf(`${id} ${hash}`);
+function copyId(id: string, text: ItemData): string {
+  const digits = hashOf(`${id} ${wordsOf(text)}`);
   return [digits.slice(0, 8), digits.slice(8, 12), digits.slice(12, 16), digits.slice(16, 20), digits.slice(20)].join(
     '-',
   );
 }
 
 /** Words another version took the place of, as a note of their own in the Archive. */
-function archivedCopy(id: string, lost: Entry, card: ArtBoardItem): [EntryKey, Entry][] {
+function archivedCopy(id: string, lost: Entry, card: Card, place: Place | undefined): [EntryKey, Entry][] {
   const text = lost.value as ItemData;
-  const copy = copyId(id, lost.hash!);
+  const copy = copyId(id, text);
   const {
     boardId: _board,
     starred: _starred,
@@ -276,6 +358,7 @@ function archivedCopy(id: string, lost: Entry, card: ArtBoardItem): [EntryKey, E
         restoredFrom: { id, version: text.modifiedDate },
       },
     ],
+    ['place', { ...place, modifiedDate: date }],
   ];
   return values.map(([kind, value]) => [
     entryKey(kind, copy),
@@ -287,22 +370,20 @@ function archivedCopy(id: string, lost: Entry, card: ArtBoardItem): [EntryKey, E
 export function merge(mine: Replica, theirs: Replica): Replica {
   const merged: Replica = new Map(mine);
   const lost: [string, Entry][] = [];
-  const add = (key: EntryKey, entry: Entry, isText: boolean) => {
+  for (const [key, entry] of theirs) {
     const here = merged.get(key);
-    const result: { entry: Entry; lost?: Entry } = here ? mergeEntry(here, entry, isText) : { entry };
+    const result: { entry: Entry; lost?: Entry } = here ? mergeEntry(key, here, entry) : { entry };
     merged.set(key, result.entry);
     if (result.lost) {
       lost.push([idOf(key), result.lost]);
     }
-  };
-  for (const [key, entry] of theirs) {
-    add(key, entry, kindOf(key) === 'text');
   }
   // Once the cards are merged: a copy has the note's.
   for (const [id, entry] of lost) {
-    const card = merged.get(entryKey('card', id))?.value as ArtBoardItem | undefined;
+    const card = merged.get(entryKey('card', id))?.value as Card | undefined;
     if (card) {
-      for (const [key, copy] of archivedCopy(id, entry, card)) {
+      const place = merged.get(entryKey('place', id))?.value as Place | undefined;
+      for (const [key, copy] of archivedCopy(id, entry, card, place)) {
         // Kept already, or deleted since.
         if (!merged.has(key)) {
           merged.set(key, copy);
@@ -316,7 +397,7 @@ export function merge(mine: Replica, theirs: Replica): Replica {
 interface FamilyNote {
   id: string;
   text: ItemData;
-  card: ArtBoardItem;
+  card: Card;
 }
 
 /** Whether `one` has nothing `other` does not have: the two are one note, and `other` is the one to keep. */
@@ -338,11 +419,11 @@ function isDouble(one: FamilyNote, other: FamilyNote, origin: string): boolean {
  * be there as well. Of two that are one note, the one nobody wrote in since goes. A copy in the Archive says where its
  * words are from too, but replaces nothing: it stays.
  */
-export function dropDoubles(replica: Replica, { now, who }: ObserveContext): Replica {
+export function dropDoubles(replica: Replica, context: ObserveContext): Replica {
   const note = (id: string): FamilyNote[] => {
     const text = replica.get(entryKey('text', id))?.value;
     const card = replica.get(entryKey('card', id))?.value;
-    return text && card ? [{ id, text: text as ItemData, card: card as ArtBoardItem }] : [];
+    return text && card ? [{ id, text: text as ItemData, card: card as Card }] : [];
   };
   const families = new Map<string, FamilyNote[]>();
   for (const key of replica.keys()) {
@@ -362,8 +443,7 @@ export function dropDoubles(replica: Replica, { now, who }: ObserveContext): Rep
       if (others.some((other) => isDouble(one, other, origin))) {
         kept = others;
         const key = entryKey('text', one.id);
-        const { clock, hash } = replica.get(key)!;
-        result.set(key, { hash: null, was: hash!, at: now, clock: changedBy(clock, who(key, undefined), now) });
+        result.set(key, deleted(replica.get(key)!, context));
       }
     }
   }
@@ -384,11 +464,9 @@ export function changesFor(here: Holdings, merged: Replica): Changes {
   const changes: Changes = { set: new Map(), remove: [] };
   for (const [key, { value, hash }] of merged) {
     const kind = kindOf(key);
-    if (kind === 'card') {
-      const text = merged.get(entryKey('text', idOf(key)));
-      if (!text || text.hash === null) {
-        continue;
-      }
+    const isCard = kind === 'card' || kind === 'place';
+    if (isCard && !merged.get(entryKey('text', idOf(key)))?.value) {
+      continue;
     }
     const current = here.get(key);
     if (hash === null) {
@@ -399,7 +477,13 @@ export function changesFor(here: Holdings, merged: Replica): Changes {
         }
       }
     } else if (value && (!current || valueHash(current) !== hash)) {
-      changes.set.set(key, value);
+      // A card and its place are one record.
+      for (const same of isCard ? (['card', 'place'] as const).map((one) => entryKey(one, idOf(key))) : [key]) {
+        const whole = merged.get(same)?.value;
+        if (whole) {
+          changes.set.set(same, whole);
+        }
+      }
     }
   }
   return changes;
@@ -417,16 +501,18 @@ export function ledgerOf(replica: Replica): Ledger {
 /** Without the cards of the notes that are deleted. */
 export function settled(replica: Replica): Replica {
   return new Map(
-    [...replica].filter(([key]) => kindOf(key) !== 'card' || !!replica.get(entryKey('text', idOf(key)))?.value),
+    [...replica].filter(
+      ([key]) => !['card', 'place'].includes(kindOf(key)) || !!replica.get(entryKey('text', idOf(key)))?.value,
+    ),
   );
 }
 
-/** The same whenever two replicas say the same, whatever the order of their entries. */
+/** The same whenever two replicas say the same, whatever the order of their entries, and whatever they were before. */
 export function fingerprint(replica: Replica): string {
   return hashOf(
     canonical(
       [...settled(replica)]
-        .map(([key, { clock, at, hash, was }]) => [key, clock, at, hash, was])
+        .map(([key, { clock, at, hash }]) => [key, clock, at, hash])
         .sort(([a], [b]) => ((a as string) < (b as string) ? -1 : 1)),
     ),
   );

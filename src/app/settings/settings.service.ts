@@ -1,4 +1,5 @@
 import { DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
+import { DRIVE_SYNC_KEY } from '../backup/drive/sync/sync-state';
 import { STORAGE_API } from '../services/storage.api';
 import { parseSettings, Settings, TEXT_SCALES } from './settings';
 
@@ -129,6 +130,7 @@ export class SettingsService {
     if (next.sync !== syncWas) {
       this.storage.setSyncEnabled(next.sync);
       if (next.sync) {
+        this.stopDriveSync();
         this.startSync();
       } else {
         // Nothing waits for chrome.storage.sync any more.
@@ -136,6 +138,18 @@ export class SettingsService {
       }
     } else if (hasChromeStorage() && next.sync) {
       this.push(serialized);
+    }
+  }
+
+  /**
+   * The sync with Google Drive never runs next to Chrome's (worker/drive-sync.ts), which it switches off in its turn
+   * (drive-sync.service.ts).
+   */
+  private stopDriveSync(): void {
+    if (hasChromeStorage()) {
+      chrome.storage.local
+        .set({ [DRIVE_SYNC_KEY]: JSON.stringify({ on: false }) })
+        .catch((error: unknown) => console.error(error));
     }
   }
 

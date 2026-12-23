@@ -21,6 +21,7 @@ import { ImageStore, referencedImages } from './image-store';
 import { INSTANCE_ID } from './instance-id';
 import { normalizeItemData } from './migration';
 import { StoreSyncService } from './store-sync.service';
+import { WritingHold } from './writing-lock';
 import { createEmptyItemData, getCurrentDate, isNotNullOrUndefined, nothingWritten, uuid } from './utils';
 
 /** A note just deleted, as it was stored (a 2.x one in its own form): what `undeleteNote` writes again. */
@@ -40,20 +41,34 @@ export class DataService {
    * note still reads as empty there. Once they are saved, the store has the note as written.
    */
   private readonly unsaved = new Map<string, Partial<ItemData>>();
+  /** Keeps the sync with Google Drive from writing in a note under them. */
+  private readonly writing = new WritingHold();
 
   constructor() {
-    inject(StoreSyncService).unsaved = (itemDataId) => this.unsaved.has(itemDataId);
+    inject(StoreSyncService).unsaved = (itemDataId) => this.isUnsaved(itemDataId);
     this.actions.pipe(ofType(ItemDataApiActions.updateItemDataSuccess)).subscribe(({ itemData }) => {
       // An edit made while the one before it was being written still waits for its own save.
       const edit = this.unsaved.get(itemData.id);
       if (edit && holdsUpdate(itemData, edit)) {
-        this.unsaved.delete(itemData.id);
+        this.forget(itemData.id);
       }
     });
-    // Its edits are dropped with it (item-data.effects.ts), and are not to be laid over the note if it comes back.
+    // Its edits are dropped with it (item-data.effects.ts), also those its editor sends as it goes, and are not to be laid
+    // over the note if it comes back.
     this.actions
-      .pipe(ofType(ItemDataApiActions.deleteItemDataSuccess))
-      .subscribe(({ itemDataId }) => this.unsaved.delete(itemDataId));
+      .pipe(ofType(ItemDataApiActions.deleteItemDataSuccess, ItemDataApiActions.updateItemDataDropped))
+      .subscribe(({ itemDataId }) => this.forget(itemDataId));
+  }
+
+  isUnsaved(itemDataId: string): boolean {
+    return this.unsaved.has(itemDataId);
+  }
+
+  private forget(itemDataId: string): void {
+    this.unsaved.delete(itemDataId);
+    if (this.unsaved.size === 0) {
+      this.writing.finish();
+    }
   }
 
   /** A write of this tab's edits to a note went through: a failed write never says so, nor an edit of another tab. */
@@ -71,6 +86,7 @@ export class DataService {
 
   updateDataItem(itemData: Partial<ItemData>): void {
     if (itemData.id) {
+      this.writing.begin();
       this.unsaved.set(itemData.id, mergeItemDataUpdates([this.unsaved.get(itemData.id) ?? {}, itemData]));
     }
     this.store.dispatch(ItemDataActions.updateItemData({ itemData }));

@@ -105,14 +105,14 @@ export class DriveClient {
     return found;
   }
 
-  /** Whether a file is still there, and not in the bin. */
-  async has(id: string): Promise<boolean> {
+  /** A file as it is now (a list may be late), when it is still there and not in the bin. */
+  async look(id: string): Promise<DriveFile | undefined> {
     try {
-      const file = await this.json(await this.request(`${FILES}/${encodeURIComponent(id)}?fields=id,trashed`));
-      return (file as { trashed?: unknown }).trashed !== true;
+      const file = await this.json(await this.request(`${FILES}/${encodeURIComponent(id)}?fields=${FIELDS},trashed`));
+      return (file as { trashed?: unknown }).trashed === true ? undefined : parseFile(file)[0];
     } catch (error) {
       if (error instanceof DriveError && error.reason === 'gone') {
-        return false;
+        return undefined;
       }
       throw error;
     }

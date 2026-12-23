@@ -139,14 +139,20 @@ export class ItemDataEffects {
       mergeMap((updates$) =>
         updates$.pipe(
           buffer(updates$.pipe(debounceTime(debounce, scheduler))),
-          // Typed just before Delete: writing it now would bring the deleted item's data back, or put it over the data
-          // the item came back with.
-          filter(() => !updates$.key || !this.deleted.has(updates$.key)),
-          map((edits) => edits.filter(({ returns }) => returns === this.returnsOf(updates$.key))),
-          filter((edits) => edits.length > 0),
-          map((edits) => mergeItemDataUpdates(edits.map(({ itemData }) => itemData))),
-          mergeMap((itemData) =>
-            this.store.select(selectItemDataById(itemData.id!)).pipe(
+          // Typed just before Delete, or sent by the editor as it goes: writing it now would bring the deleted item's data
+          // back, or put it over the data the item came back with.
+          map((edits) =>
+            edits.filter(
+              ({ returns }) =>
+                !(updates$.key && this.deleted.has(updates$.key)) && returns === this.returnsOf(updates$.key),
+            ),
+          ),
+          mergeMap((edits) => {
+            if (edits.length === 0) {
+              return of(ItemDataApiActions.updateItemDataDropped({ itemDataId: updates$.key ?? '' }));
+            }
+            const itemData = mergeItemDataUpdates(edits.map(({ itemData }) => itemData));
+            return this.store.select(selectItemDataById(itemData.id!)).pipe(
               take(1),
               mergeMap((oldItemData) => {
                 const updatedDataItem = {
@@ -162,8 +168,8 @@ export class ItemDataEffects {
                   catchError((error) => of(ItemDataApiActions.updateItemDataFailure({ error }))),
                 );
               }),
-            ),
-          ),
+            );
+          }),
         ),
       ),
     ),

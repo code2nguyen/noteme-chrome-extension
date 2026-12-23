@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { DataType } from '../../../store/models/data-type';
 import { ExtensionId } from '../../../extension-id';
+import type { PlanItem } from '../../../plan/plan';
 import type { ArtBoardItem, ItemData } from '../../../store/models';
 import {
+  Card,
   changesFor,
   dropDoubles,
+  entriesOfSame,
   EntryKey,
   entryKey,
   fingerprint,
@@ -18,9 +21,12 @@ import {
   ledgerOf,
   merge,
   observe,
+  Place,
   Replica,
   settled,
+  splitCard,
   valueHash,
+  wholeCard,
 } from './replica';
 
 const iso = (at: number) => new Date(at).toISOString();
@@ -33,13 +39,14 @@ class Computer {
   file: Replica = new Map();
   now = START;
 
-  constructor(readonly name: string) {}
+  constructor(private name: string) {}
 
   words(id: string): string | null | undefined {
     return (this.here.get(entryKey('text', id)) as ItemData | undefined)?.data;
   }
   card(id: string): ArtBoardItem | undefined {
-    return this.here.get(entryKey('card', id)) as ArtBoardItem | undefined;
+    const card = this.here.get(entryKey('card', id)) as Card | undefined;
+    return card && wholeCard(card, this.here.get(entryKey('place', id)) as Place);
   }
   notes(): string[] {
     return [...this.here.keys()].filter((key) => kindOf(key) === 'text').map(idOf);
@@ -54,15 +61,34 @@ class Computer {
       ...{ id, extensionId: ExtensionId.TextNote, boardId: 'board', colorIndex: 0, properties: {} },
       ...{ gridPosition: {} as ArtBoardItem['gridPosition'], modifiedDate: '' },
     };
-    this.here.set(entryKey('card', id), { ...before, ...card, modifiedDate: iso(++this.now) });
+    const [rest, place] = splitCard({ ...before, ...card, modifiedDate: card.modifiedDate ?? iso(++this.now) });
+    this.here.set(entryKey('card', id), rest);
+    this.here.set(entryKey('place', id), place);
   }
   remove(id: string): void {
-    this.here.delete(entryKey('text', id));
-    this.here.delete(entryKey('card', id));
+    (['text', 'card', 'place'] as const).forEach((kind) => this.here.delete(entryKey(kind, id)));
+  }
+  plan(change: Partial<PlanItem>): void {
+    this.here.set(entryKey('plan', 'p'), { id: 'p', title: 'Run', date: '2026-12-24', ...change });
+  }
+  planned = () => this.here.get(entryKey('plan', 'p')) as PlanItem | undefined;
+  /**
+   * It starts again with what another way than this sync brought here a while ago: nothing says who wrote it. It is
+   * another computer to the others, and the file it had stays in Drive.
+   */
+  join(copy: Holdings): Computer {
+    const before = new Computer(this.name);
+    before.file = this.file;
+    this.name += '-again';
+    this.file = new Map();
+    this.ledger = new Map();
+    this.here.clear();
+    copy.forEach((value, key) => this.here.set(key, value));
+    return before;
   }
   /** One sync: takes in the files of the others, and saves its own. */
   sync(...others: Computer[]): number {
-    const context = { now: ++this.now, who: () => this.name };
+    const context = { now: ++this.now, device: this.name };
     const mine = observe(this.ledger, this.here, context);
     const merged = dropDoubles(
       others.reduce((replica, { file }) => merge(replica, file), mine),
@@ -70,7 +96,8 @@ class Computer {
     );
     const { set, remove } = changesFor(this.here, merged);
     set.forEach((value, key) => this.here.set(key, value));
-    remove.forEach((key) => this.here.delete(key));
+    // A place goes with its card: they are one record.
+    remove.flatMap(entriesOfSame).forEach((key) => this.here.delete(key));
     this.ledger = ledgerOf(merged);
     this.file = settled(merged);
     return set.size + remove.length;
@@ -94,9 +121,9 @@ function pair(): [Computer, Computer] {
 }
 
 /** Until nobody has anything left to take in. */
-function settle(computers: Computer[]): void {
+function settle(computers: Computer[], files = computers): void {
   for (let round = 0; round < 10; round++) {
-    const changes = computers.map((computer) => computer.sync(...computers.filter((other) => other !== computer)));
+    const changes = computers.map((computer) => computer.sync(...files.filter((other) => other !== computer)));
     if (round > 0 && changes.every((count) => count === 0)) {
       return;
     }
@@ -218,6 +245,95 @@ describe('syncing two computers', () => {
     expect([said(a), said(b)]).toEqual([['second'], ['second']]);
   });
 
+  it('knows an old copy of a note another way brought, whatever happened since', () => {
+    const [a, b] = pair();
+    const old = new Map(a.here);
+    // More versions than are remembered: the first ones are.
+    for (let version = 0; version < 40; version++) {
+      a.write('n', `version ${version}`);
+      a.sync(b);
+    }
+    b.join(old);
+    settle([a, b]);
+    expect([said(a), said(b)]).toEqual([['version 39'], ['version 39']]);
+    a.remove('n');
+    settle([a, b]);
+    const c = new Computer('c');
+    c.join(old);
+    settle([a, b, c]);
+    expect([said(a), said(b), said(c)]).toEqual([[], [], []]);
+    // Words of its own bring it back.
+    c.write('n', 'not an old copy');
+    settle([a, b, c]);
+    expect(said(a)).toEqual(['not an old copy']);
+  });
+
+  it('has nothing to change when only the dates of a note differ', () => {
+    const [a, b] = pair();
+    const text = b.here.get(entryKey('text', 'n')) as ItemData;
+    b.here.set(entryKey('text', 'n'), { ...text, createdDate: iso(START - 5000), modifiedDate: iso(START + 5000) });
+    expect([b.sync(a), a.sync(b)]).toEqual([0, 0]);
+    expect(fingerprint(a.file)).toBe(fingerprint(b.file));
+  });
+
+  it('takes words written back as they were for a change', () => {
+    const [a, b] = pair();
+    b.write('n', 'second');
+    settle([a, b]);
+    a.write('n', 'first');
+    settle([a, b]);
+    expect([said(a), said(b)]).toEqual([['first'], ['first']]);
+  });
+
+  it('keeps a note archived while the others on the board are moved elsewhere', () => {
+    const [a, b] = pair();
+    a.change('n', { boardId: undefined });
+    b.now = a.now + 60_000;
+    b.change('n', { gridPosition: { order: 3 } as ArtBoardItem['gridPosition'] });
+    settle([a, b]);
+    expect(a.card('n')).toEqual(b.card('n'));
+    expect([a.card('n')?.boardId, a.card('n')?.gridPosition]).toEqual([undefined, { order: 3 }]);
+  });
+
+  it('dates a note that was archived from then, whatever its card says', () => {
+    const [a, b] = pair();
+    b.now += 1000;
+    b.change('n', { colorIndex: 5 });
+    const { modifiedDate } = a.card('n')!;
+    a.change('n', { boardId: undefined, archivedDate: iso(b.now + 60_000), modifiedDate });
+    settle([a, b]);
+    expect([said(a), said(b)]).toEqual([['first (archived)'], ['first (archived)']]);
+  });
+
+  it('keeps the days of a plan removed on each computer removed', () => {
+    const [a, b] = pair();
+    const without = (...skipped: string[]) => ({ repeat: { frequency: 'daily' as const, skipped } });
+    a.plan(without());
+    settle([a, b]);
+    a.plan(without('2026-12-25'));
+    b.plan({ title: 'Run far', ...without('2026-12-26') });
+    settle([a, b]);
+    expect(a.planned()).toEqual(b.planned());
+    expect(a.planned()?.repeat?.skipped).toEqual(['2026-12-25', '2026-12-26']);
+  });
+
+  it('makes one copy of the same lost words, whenever they are said to have been written', () => {
+    const [a, b] = pair();
+    a.write('n', 'by a', {}, START + 1000);
+    b.write('n', 'by b', {}, START + 2000);
+    a.sync();
+    b.sync();
+    // As another Noteme may read it.
+    const text = a.file.get(entryKey('text', 'n'))!;
+    const copy = { ...text.value, createdDate: iso(START - 5000), empty: undefined } as unknown as ItemData;
+    const other = new Map(a.file).set(entryKey('text', 'n'), { ...text, value: copy, hash: valueHash(copy) });
+    a.sync(b);
+    a.file = other;
+    b.sync(a);
+    settle([a, b]);
+    expect(said(b)).toEqual(['by a (archived)', 'by b']);
+  });
+
   it('takes the later of two colours', () => {
     const [a, b] = pair();
     a.change('n', { colorIndex: 1 });
@@ -238,27 +354,6 @@ it('takes a computer named like something every object has for a computer', () =
   a.write('n', 'third');
   settle([a, b]);
   expect([said(a), said(b)]).toEqual([['third'], ['third']]);
-});
-
-describe('Chrome’s sync next to it', () => {
-  it('makes no copy of a note one computer goes on writing while the other has it from Chrome', () => {
-    const [a, b] = pair();
-    const profile = { now: START, who: () => 'profile' };
-    const sync = (one: Computer, other: Computer) => {
-      const merged = merge(observe(one.ledger, one.here, { ...profile, now: ++one.now }), other.file);
-      changesFor(one.here, merged).set.forEach((value, key) => one.here.set(key, value));
-      one.ledger = ledgerOf(merged);
-      one.file = settled(merged);
-    };
-    b.write('n', 'half a', {}, START + 1000);
-    // It comes to the other computer through Chrome, which syncs with Drive first.
-    a.write('n', 'half a', {}, START + 1000);
-    sync(a, b);
-    b.write('n', 'half a sentence', {}, START + 2000);
-    sync(b, a);
-    sync(a, b);
-    expect([said(a), said(b)]).toEqual([['half a sentence'], ['half a sentence']]);
-  });
 });
 
 describe('notes a backup gave another id', () => {
@@ -319,13 +414,23 @@ describe('any history', () => {
       computers.forEach((computer) => (computer.now += random(600_000)));
       const written = new Set<string>();
       const seen = new Set<string>();
+      const copies: Holdings[] = [];
+      const files: Computer[] = [...computers];
       for (let step = 0; step < 60; step++) {
         const one = computers[random(computers.length)];
         const notes = one.notes();
         const id = notes[random(Math.max(notes.length, 1))];
-        const action = random(10);
-        if (action < 5) {
-          one.sync(...computers.filter((other) => other !== one && random(3) > 0));
+        const action = random(12);
+        if (action === 10) {
+          copies.push(new Map(one.here));
+        } else if (action === 11) {
+          const copy = copies[random(Math.max(copies.length, 1))];
+          if (copy && random(3) === 0) {
+            one.sync();
+            files.push(one.join(copy));
+          }
+        } else if (action < 5) {
+          one.sync(...files.filter((other) => other !== one && random(3) > 0));
         } else if (action === 5 || !id) {
           written.add(`words ${step}`);
           one.write(`note ${step}`, `words ${step}`);
@@ -341,7 +446,7 @@ describe('any history', () => {
         }
         one.now += random(5000);
       }
-      settle(computers);
+      settle(computers, files);
       const [first, ...others] = computers;
       for (const other of others) {
         expect(fingerprint(other.file), `seed ${seed}`).toBe(fingerprint(first.file));
@@ -355,7 +460,7 @@ describe('any history', () => {
       const keys = [...first.here.keys()] as EntryKey[];
       expect(keys.filter((key) => kindOf(key) === 'card').length).toBe(first.notes().length);
     }
-  });
+  }, 30_000);
 });
 
 it('hashes as MurmurHash3 does', () => {

@@ -50,7 +50,8 @@ describe('ItemDataEffects', () => {
     new TestScheduler((actual, expected) => expect(actual).toEqual(expected)).run(({ flush }) => {
       const { actions, writes, effects } = setUp();
       effects.trackDeletions$.subscribe();
-      effects.updateItemData$.subscribe();
+      const results: Action[] = [];
+      effects.updateItemData$.subscribe((action) => results.push(action));
       actions.next(
         ItemDataActions.updateItemData({ itemData: { id: 'a', data: 'Short-lived', dataType: DataType.PAGE } }),
       );
@@ -58,6 +59,7 @@ describe('ItemDataEffects', () => {
       actions.next(ArtBoardItemActions.deleteArtBoardItem({ boardId: 'board', artBoardItemId: 'a' }));
       flush();
       expect(writes).toEqual(['ITEM_DATA__b']);
+      expect(results).toContainEqual(ItemDataApiActions.updateItemDataDropped({ itemDataId: 'a' }));
     });
   });
 

@@ -2,18 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { ExtensionId } from '../../../extension-id';
 import type { PlanItem } from '../../../plan/plan';
-import {
-  artBoardArtBoardItemIdsKey,
-  artBoardItemIdsKey,
-  PLAN_KEY,
-  SYNC_RETRY_PREFIX,
-  workspaceKey,
-} from '../../../services/storage-keys';
+import { artBoardArtBoardItemIdsKey, artBoardItemIdsKey, PLAN_KEY, workspaceKey } from '../../../services/storage-keys';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../../../store/models';
 import { DataType } from '../../../store/models/data-type';
 import { DriveError, DriveFile, DriveFileKind } from '../drive-client';
 import { packLines, unpacked } from '../../backup-format';
-import { DRIVE_LEDGER_KEY, SyncContext, SyncDrive, syncOnce, SyncResult, sumOf, WRITING_TIME } from './sync-run';
+import { DRIVE_LEDGER_KEY, SyncDrive, syncOnce, SyncResult, sumOf, WRITING_TIME } from './sync-run';
 import type { DriveSyncCommand } from './sync-state';
 
 const PICTURE = '0b6f7f5e-2f8e-4a4f-9d55-6f1c1a4e2b10';
@@ -32,6 +26,9 @@ class FakeDrive implements SyncDrive {
   requests: string[] = [];
   /** Called before each request, and once it is done: throws to stop there. */
   onRequest: (request: string, isDone: boolean) => void = () => undefined;
+  /** Whether a list shows the files as they were at the one before, as Google's may. */
+  isLate: () => boolean = () => false;
+  private before: DriveFile[] = [];
 
   private async ask<T>(request: string, answer: () => T): Promise<T> {
     this.requests.push(request);
@@ -45,13 +42,19 @@ class FakeDrive implements SyncDrive {
     if (!file) throw new DriveError('gone');
     return file;
   }
+  private describe = (id: string): DriveFile => {
+    const { properties, sum } = this.get(id);
+    return { id, properties, ...(sum ? { sum } : {}) };
+  };
   files = (kind: DriveFileKind): Promise<DriveFile[]> =>
-    this.ask(`list ${kind}`, () =>
-      [...this.saved]
-        .filter(([, file]) => file.kind === kind)
-        .map(([id, { properties, sum }]) => ({ id, properties, ...(sum ? { sum } : {}) })),
-    );
-  has = (id: string) => this.ask('has', () => this.saved.has(id));
+    this.ask(`list ${kind}`, () => {
+      const files = [...this.saved.keys()].filter((id) => this.get(id).kind === kind).map(this.describe);
+      if (kind !== 'sync') return files;
+      const answer = this.isLate() ? this.before : files;
+      this.before = files;
+      return answer;
+    });
+  look = (id: string) => this.ask('look', () => (this.saved.has(id) ? this.describe(id) : undefined));
   read = (id: string) => this.ask('read', () => this.get(id).content);
   put = (kind: DriveFileKind, content: Blob, _name: string, properties: Record<string, string>, id?: string) =>
     this.ask(`put ${kind}`, () => {
@@ -72,11 +75,14 @@ class Computer {
   isOn = true;
   /** Called at each read and write of the storage. */
   onStorage: (what: 'get' | 'set' | 'remove') => void = () => undefined;
+  /** Words typed in a tab and not saved yet, by note. */
+  readonly typed = new Map<string, string>();
+  /** The worker has the lock for writing alone: a tab may begin to type, and saves what it typed after that. */
+  isAlone = false;
+  /** The tabs show what the worker wrote. */
+  isShown = true;
 
-  constructor(
-    readonly drive: FakeDrive,
-    readonly profileOf: SyncContext['profileOf'] = () => undefined,
-  ) {}
+  constructor(readonly drive: FakeDrive) {}
 
   sync(many?: DriveSyncCommand['many']): Promise<SyncResult> {
     this.now += WRITING_TIME;
@@ -95,7 +101,21 @@ class Computer {
           this.onStorage('remove');
           keys.forEach((key) => records.delete(key));
         },
-        alone: (change) => change(),
+        alone: async (change) => {
+          const isQuiet = this.typed.size === 0;
+          this.isAlone = isQuiet;
+          this.isShown = false;
+          const hasBegun = async () => {
+            this.isShown = true;
+            return this.typed.size > 0;
+          };
+          try {
+            return await change({ isQuiet, hasBegun });
+          } finally {
+            this.isAlone = false;
+            this.isShown = true;
+          }
+        },
       },
       pictures: {
         ids: async () => new Set(pictures.keys()),
@@ -106,7 +126,6 @@ class Computer {
       now: () => this.now,
       newId: () => `id-${++ids}`,
       system: 'macOS',
-      profileOf: this.profileOf,
       isOn: async () => this.isOn,
       many,
     });
@@ -115,12 +134,12 @@ class Computer {
   read<T>(key: string): T | null {
     return JSON.parse(this.records.get(key) ?? 'null');
   }
-  private save(key: string, value: object): void {
+  private store(key: string, value: object): void {
     this.records.set(key, JSON.stringify(Array.isArray(value) ? value : { ...value, sourceId: 'tab', trust: 'local' }));
   }
   private list(key: string, id: string, isOn: boolean): void {
     const others = (this.read<string[]>(key) ?? []).filter((other) => other !== id);
-    this.save(key, isOn ? [...others, id] : others);
+    this.store(key, isOn ? [...others, id] : others);
   }
 
   text = (id: string) => this.read<ItemData>(`ITEM_DATA__${id}`);
@@ -131,7 +150,7 @@ class Computer {
 
   write(id: string, words: string): void {
     const date = iso(++this.now);
-    this.save(`ITEM_DATA__${id}`, {
+    this.store(`ITEM_DATA__${id}`, {
       ...{ id, data: words, dataType: DataType.MARKDOWN, empty: false },
       ...{ createdDate: this.text(id)?.createdDate ?? date, modifiedDate: date },
     });
@@ -142,7 +161,7 @@ class Computer {
     }
   }
   change(id: string, card: Partial<ArtBoardItem>): void {
-    this.save(`ART_BOARD_ITEM__${id}`, {
+    this.store(`ART_BOARD_ITEM__${id}`, {
       ...{ id, extensionId: ExtensionId.TextNote, colorIndex: 0, properties: {}, gridPosition: { order: 1 } },
       ...this.card(id),
       ...card,
@@ -154,14 +173,22 @@ class Computer {
     this.change(id, { boardId: undefined, archivedDate: iso(this.now) });
     this.list(BOARD, id, false);
   }
+  /** What a tab does with the words typed. Those of a note deleted meanwhile are dropped. */
+  save(): string[] {
+    const saved = [...this.typed].filter(([id]) => this.card(id));
+    this.typed.clear();
+    saved.forEach(([id, words]) => this.write(id, words));
+    return saved.map(([, words]) => words);
+  }
   remove(id: string): void {
+    this.typed.delete(id);
     this.records.delete(`ART_BOARD_ITEM__${id}`);
     this.records.delete(`ITEM_DATA__${id}`);
     this.list(ALL, id, false);
     this.list(BOARD, id, false);
   }
   plan(plans: PlanItem[]): void {
-    this.save(PLAN_KEY, { items: plans });
+    this.store(PLAN_KEY, { items: plans });
   }
   plans = () => (this.read<{ items: PlanItem[] }>(PLAN_KEY)?.items ?? []).map(({ title }) => title).sort();
 }
@@ -180,7 +207,7 @@ async function settle(all: Computer[]): Promise<void> {
 }
 
 describe('a sync with Google Drive', () => {
-  it('brings the notes with their place, archive, plans and workspaces, and tells Chrome’s sync', async () => {
+  it('brings the notes with their place, archive, plans and workspaces', async () => {
     const { all } = computers();
     const [a, b] = all;
     a.write('1', 'on the board');
@@ -204,7 +231,7 @@ describe('a sync with Google Drive', () => {
       ['1', '3'],
     ]);
     expect(b.card('2')).toMatchObject({ sourceId: 'worker', trust: 'local', silent: false });
-    expect(b.records.get(`${SYNC_RETRY_PREFIX}ITEM_DATA__1`)).toBe('1');
+    expect(b.card('1')?.gridPosition).toEqual({ order: 1 });
     expect(b.plans()).toEqual(['Dentist']);
     expect(b.read(workspaceKey('w'))).toMatchObject({ name: 'Work', color: 'blue' });
     // Changed there, and archived.
@@ -401,21 +428,180 @@ describe('a sync with Google Drive', () => {
     expect([all[1].notes(), drive.saved.size]).toEqual([['2'], 1]);
   });
 
-  it('names Chrome’s profile for what Chrome syncs', async () => {
-    const drive = new FakeDrive();
-    const profileOf = (record: string) => (record.startsWith('ITEM_DATA__') ? 'profile' : undefined);
-    const [a, b] = [new Computer(drive, profileOf), new Computer(drive, profileOf)];
-    a.write('1', 'half');
-    await settle([a, b]);
-    b.now = a.now + 1000;
-    b.write('1', 'half a');
-    // It came to the other computer through Chrome, which syncs first.
-    a.records.set('ITEM_DATA__1', b.records.get('ITEM_DATA__1')!);
-    a.now = b.now;
+  it('writes in no note while a tab has words it has not saved, and keeps both afterwards', async () => {
+    const { all } = computers();
+    const [a, b] = all;
+    a.write('1', 'first');
+    a.write('2', 'other');
+    await settle(all);
+    b.write('1', 'by b');
+    b.remove('2');
+    b.plan([{ id: 'p', title: 'Dentist', date: '2026-12-24' }]);
+    await b.sync();
+    a.typed.set('1', 'first, typed by a');
+    expect((await a.sync()).again).toBe(true);
+    expect(a.words()).toEqual(['first', 'other']);
+    // What no tab types in comes all the same.
+    expect(a.plans()).toEqual(['Dentist']);
+    a.save();
+    await settle(all);
+    for (const { words } of all) {
+      expect(words().sort()).toEqual(['by b', 'first, typed by a']);
+    }
+  });
+
+  it('keeps both versions when someone begins to type as a note is written', async () => {
+    let begun = 0;
+    for (let at = 0; at < 8; at++) {
+      const { all } = computers();
+      const [a, b] = all;
+      a.write('1', 'first');
+      await settle(all);
+      b.write('1', 'by b');
+      await b.sync();
+      let call = 0;
+      a.onStorage = () => {
+        if (call++ === at && !a.isShown) a.typed.set('1', 'first, typed by a');
+      };
+      await a.sync();
+      a.onStorage = () => undefined;
+      if (a.typed.size === 0) continue;
+      begun++;
+      a.save();
+      await settle(all);
+      expect(a.words().sort(), `at ${at}`).toEqual(['by b', 'first, typed by a']);
+      expect(b.words().sort(), `at ${at}`).toEqual(a.words().sort());
+    }
+    expect(begun).toBeGreaterThan(1);
+  });
+
+  it('takes what it wrote itself before it was stopped for no version of its own', async () => {
+    const { all } = computers();
+    const [a, b] = all;
+    a.write('1', 'v1');
+    await settle(all);
+    b.write('1', 'v2');
+    await b.sync();
+    let sets = 0;
+    a.onStorage = (what) => {
+      if (what === 'set' && sets++ === 1) throw new Stopped();
+    };
+    await expect(a.sync()).rejects.toThrow(Stopped);
+    a.onStorage = () => undefined;
+    expect(a.words()).toEqual(['v2']);
+    b.write('1', 'v3');
+    await b.sync();
+    await settle(all);
+    expect(a.words()).toEqual(['v3']);
+  });
+
+  it('leaves a note made during the first sync on the board', async () => {
+    const { all, drive } = computers();
+    const [a, b] = all;
+    a.write('1', 'one');
     await a.sync();
-    b.write('1', 'half a sentence');
-    await settle([b, a]);
-    expect([a.words(), b.words()]).toEqual([['half a sentence'], ['half a sentence']]);
+    drive.onRequest = (request, isDone) => {
+      if (request === 'read' && isDone) {
+        drive.onRequest = () => undefined;
+        b.write('2', 'made meanwhile');
+      }
+    };
+    await b.sync();
+    expect([b.notes(), b.board()]).toEqual([
+      ['1', '2'],
+      ['1', '2'],
+    ]);
+  });
+
+  it.each([
+    ['cannot be read', '{"items":[{"id":"1","ti'],
+    ['is gone', undefined],
+    ['has one that cannot be read', '{"items":[{"id":"1","title":"1","date":"soon"}]}'],
+  ])('gives the plans back when their record %s', async (_, record) => {
+    const { all } = computers();
+    const [a, b] = all;
+    a.plan(['1', '2'].map((id) => ({ id, title: id, date: '2026-12-24' })));
+    await settle(all);
+    if (record) {
+      a.records.set(PLAN_KEY, record);
+    } else {
+      a.records.delete(PLAN_KEY);
+    }
+    await settle(all);
+    // The second one is not on the last of these lists: someone took it off.
+    const plans = record?.endsWith('}') ? ['1'] : ['1', '2'];
+    expect([a.plans(), b.plans()]).toEqual([plans, plans]);
+  });
+
+  it('keeps its file when answers are lost, one after the other, and when the list of files is late', async () => {
+    const { all, drive } = computers(1);
+    const [a] = all;
+    const device = () => a.read<{ device: string }>(DRIVE_LEDGER_KEY)!.device;
+    a.write('1', 'words');
+    await a.sync();
+    const name = device();
+    // As it was before the file was made.
+    drive.isLate = () => true;
+    a.write('1', 'more words');
+    await a.sync();
+    drive.isLate = () => false;
+    for (let turn = 0; turn < 6; turn++) {
+      a.write('1', `words ${turn}`);
+      let isSent = false;
+      drive.onRequest = (request, isDone) => {
+        // Saved and never heard of, or never sent.
+        if (request === 'put sync' && isDone === (turn % 2 === 0) && !isSent) {
+          isSent = true;
+          throw new DriveError('offline');
+        }
+      };
+      await expect(a.sync()).rejects.toThrow(DriveError);
+      drive.onRequest = () => undefined;
+    }
+    drive.isLate = () => true;
+    for (let turn = 0; turn < 6; turn++) {
+      a.write('1', `more words ${turn}`);
+      await a.sync();
+    }
+    expect([drive.saved.size, device()]).toEqual([1, name]);
+  });
+
+  it('reads a file saved again between the list and the reading', async () => {
+    const { all, drive } = computers();
+    const [a, b] = all;
+    a.write('1', 'one');
+    await settle(all);
+    a.write('1', 'two');
+    await a.sync();
+    a.write('1', 'three');
+    const { read } = drive;
+    drive.read = async (id) => {
+      drive.read = read;
+      await a.sync();
+      return read(id);
+    };
+    expect(await b.sync()).toEqual({ again: false });
+    expect(b.words()).toEqual(['three']);
+  });
+
+  it('takes no picture another program put in the place of one, and sends that again', async () => {
+    const { all, drive } = computers();
+    const [a, b] = all;
+    const picture = new Blob(['pixels'], { type: 'image/png' });
+    a.pictures.set(PICTURE, picture);
+    a.write('1', `![](noteme-image:${PICTURE})`);
+    await a.sync();
+    const [id, file] = [...drive.saved].find(([, { kind }]) => kind === 'picture')!;
+    drive.saved.set(id, { ...file, content: new Blob(['other'], { type: 'image/png' }), sum: 'of the other' });
+    await b.sync();
+    expect(b.pictures.size).toBe(0);
+    await a.sync();
+    // They are looked at once a day.
+    expect(await drive.saved.get(id)!.content.text()).toBe('other');
+    a.now += 25 * 60 * 60 * 1000;
+    await a.sync();
+    await b.sync();
+    expect(await b.pictures.get(PICTURE)?.text()).toBe('pixels');
   });
 });
 
@@ -429,17 +615,33 @@ function numbers(seed: number) {
 }
 
 it('loses nothing wherever Chrome stops the worker, whatever the tabs do meanwhile', async () => {
-  for (let seed = 1; seed <= 100; seed++) {
+  // The last one is a history that once lost words: saved while the sync spoke to Drive.
+  for (const seed of [...Array.from({ length: 100 }, (_, i) => i + 1), 6193]) {
     const random = numbers(seed);
     const { all, drive } = computers(2 + random(2));
     all.forEach((computer) => (computer.now += random(600_000)));
     const written = new Set<string>();
     const seen = new Set<string>();
     let step = 0;
+    // What the tabs show: a tab that begins to type while the worker writes does it in the note as it was.
+    let shown = new Map<string, string>();
+    const save = (one: Computer) => one.save().forEach((words) => written.add(words));
     const act = (one: Computer) => {
       const id = one.notes()[random(Math.max(one.notes().length, 1))];
-      const action = random(6);
+      const action = one.isAlone ? 6 : random(8);
       step++;
+      if (action === 7) {
+        save(one);
+        return;
+      }
+      if (action === 6) {
+        const before = one.isShown ? id && String(one.text(id)?.data) : shown.get(id);
+        if (before) {
+          seen.add(before);
+          one.typed.set(id, `words ${step}`);
+        }
+        return;
+      }
       if (action > 3 && id) {
         one.change(id, { colorIndex: step });
         return;
@@ -452,7 +654,9 @@ it('loses nothing wherever Chrome stops the worker, whatever the tabs do meanwhi
         return;
       }
       written.add(`words ${step}`);
-      one.write(id && action > 0 ? id : `note-${step}`, `words ${step}`);
+      const note = id && action > 0 ? id : `note-${step}`;
+      one.typed.delete(note);
+      one.write(note, `words ${step}`);
     };
     for (let turn = 0; turn < 40; turn++) {
       const one = all[random(all.length)];
@@ -470,13 +674,20 @@ it('loses nothing wherever Chrome stops the worker, whatever the tabs do meanwhi
         }
       };
       drive.onRequest = strike;
-      // Within the lock nothing changes the lists, but the worker can be stopped.
-      one.onStorage = () => stops && strike();
+      drive.isLate = () => random(5) === 0;
+      one.onStorage = () => {
+        if (one.isShown) shown = new Map(one.notes().map((id) => [id, String(one.text(id)?.data)]));
+        // Within the locks nothing changes the lists, but someone can begin to type, or the worker be stopped.
+        if (stops || one.isAlone) strike();
+      };
       await one.sync('delete').catch((error: unknown) => {
         if (!(error instanceof Stopped)) throw error;
       });
       drive.onRequest = one.onStorage = () => undefined;
+      if (random(2) === 0) save(one);
     }
+    drive.isLate = () => false;
+    all.forEach(save);
     await settle(all);
     const [first, ...others] = all;
     for (const other of others) {

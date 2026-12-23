@@ -19,7 +19,24 @@ import {
   unpacked,
 } from '../../backup-format';
 import { withoutDeviceFields } from '../../backup-format';
-import { Clock, Entry, entryKey, EntryKey, idOf, kindOf, Mark, Replica, settled, Value, valueHash } from './replica';
+import {
+  Card,
+  Clock,
+  Entry,
+  entryKey,
+  EntryKey,
+  idOf,
+  kindOf,
+  Mark,
+  MAX_PAST,
+  Place,
+  Replica,
+  settled,
+  splitCard,
+  Value,
+  valueHash,
+  wholeCard,
+} from './replica';
 
 export const SYNC_FORMAT = 'noteme-sync';
 
@@ -36,14 +53,14 @@ export class SyncFileError extends Error {
   }
 }
 
-const markOf = ({ clock, at }: Mark) => ({ clock, at });
+const markOf = ({ clock, at, past }: Mark) => ({ clock, at, ...(past ? { past } : {}) });
 
 async function* syncLines(replica: Replica): AsyncGenerator<string> {
   yield JSON.stringify({ format: SYNC_FORMAT, version: SYNC_VERSION });
   let records = 0;
   for (const [key, entry] of settled(replica)) {
     const [kind, id] = [kindOf(key), idOf(key)];
-    if (kind === 'card') {
+    if (kind === 'card' || kind === 'place') {
       // With its note's words.
       continue;
     }
@@ -52,16 +69,17 @@ async function* syncLines(replica: Replica): AsyncGenerator<string> {
     if (kind === 'text' && value && !card?.value) {
       continue;
     }
+    const place = card && replica.get(entryKey('place', id));
     records++;
     yield JSON.stringify(
       !value
-        ? { type: 'deleted', kind, id, was: entry.was, ...markOf(entry) }
+        ? { type: 'deleted', kind, id, ...markOf(entry) }
         : card
           ? {
               type: 'note',
-              card: withoutDeviceFields(card.value!),
+              card: withoutDeviceFields(wholeCard(card.value as Card, place?.value as Place | undefined)),
               text: withoutDeviceFields(value),
-              marks: { card: markOf(card), text: markOf(entry) },
+              marks: { card: markOf(card), place: markOf(place ?? card), text: markOf(entry) },
             }
           : { type: kind, [kind]: withoutDeviceFields(value), ...markOf(entry) },
     );
@@ -111,14 +129,18 @@ function entriesOf(record: Json): [EntryKey, Entry][] {
   const { type } = record;
   if (type === 'note') {
     const marks = isObject(record['marks']) ? record['marks'] : {};
-    const [card, text] = [parseMark(marks['card']), parseMark(marks['text'])];
-    const note = card && text && parseNote(record, new Date(Math.min(text.at, Date.now())).toISOString());
-    return note
-      ? [
-          [entryKey('text', note.card.id), { ...text, ...valued(note.text) }],
-          [entryKey('card', note.card.id), { ...card, ...valued(note.card) }],
-        ]
-      : [];
+    const [card, place, text] = ['card', 'place', 'text'].map((kind) => parseMark(marks[kind]));
+    const note = card && place && text && parseNote(record, pastDate(text));
+    if (!note) {
+      return [];
+    }
+    const { id } = note.card;
+    const [cardValue, placeValue] = splitCard(note.card);
+    return [
+      [entryKey('text', id), { ...text, ...valued(note.text) }],
+      [entryKey('card', id), { ...card, ...valued(cardValue) }],
+      [entryKey('place', id), { ...place, ...valued(placeValue) }],
+    ];
   }
   const mark = parseMark(record);
   if (!mark) {
@@ -131,15 +153,16 @@ function entriesOf(record: Json): [EntryKey, Entry][] {
     }
     case 'workspace': {
       const workspace = parseWorkspace(record['workspace']);
-      return workspace && isId(workspace.id) && isDate(workspace.modifiedDate)
-        ? [[entryKey('workspace', workspace.id), { ...mark, ...valued(workspace) }]]
-        : [];
+      if (!workspace || !isId(workspace.id)) {
+        return [];
+      }
+      // One made by a computer whose clock is ahead is a workspace all the same.
+      const modifiedDate = isDate(workspace.modifiedDate) ? workspace.modifiedDate : pastDate(mark);
+      return [[entryKey('workspace', workspace.id), { ...mark, ...valued({ ...workspace, modifiedDate }) }]];
     }
     case 'deleted': {
-      const { kind, id, was } = record;
-      return (kind === 'text' || kind === 'plan') && isId(id)
-        ? [[entryKey(kind, id), { ...mark, hash: null, ...(typeof was === 'string' ? { was } : {}) }]]
-        : [];
+      const { kind, id } = record;
+      return (kind === 'text' || kind === 'plan') && isId(id) ? [[entryKey(kind, id), { ...mark, hash: null }]] : [];
     }
     default:
       return [];
@@ -148,18 +171,24 @@ function entriesOf(record: Json): [EntryKey, Entry][] {
 
 const valued = (value: Value) => ({ value, hash: valueHash(value) });
 
+/** The date of a version, or now when that is still to come. */
+const pastDate = ({ at }: Pick<Mark, 'at'>) => new Date(Math.min(at, Date.now())).toISOString();
+
 const isTime = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15;
 
 /** A clock names computers by ids of Noteme's: nothing else is one. */
-function parseMark(value: unknown): Pick<Mark, 'clock' | 'at'> | undefined {
+function parseMark(value: unknown): Omit<Mark, 'hash'> | undefined {
   if (!isObject(value) || !isTime(value['at']) || !isObject(value['clock'])) {
     return undefined;
   }
   const clock = Object.entries(value['clock']);
+  const past = Array.isArray(value['past'])
+    ? value['past'].filter((hash) => typeof hash === 'string' && /^[0-9a-f]{12}$/.test(hash)).slice(-MAX_PAST)
+    : [];
   return clock.length > 0 &&
     clock.length <= 1000 &&
     clock.every(([who, at]) => /^[a-z0-9-]{1,64}$/i.test(who) && isTime(at))
-    ? { at: value['at'], clock: Object.fromEntries(clock) as Clock }
+    ? { at: value['at'], clock: Object.fromEntries(clock) as Clock, ...(past.length > 0 ? { past } : {}) }
     : undefined;
 }

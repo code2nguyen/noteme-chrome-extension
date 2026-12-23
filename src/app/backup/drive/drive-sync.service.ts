@@ -1,4 +1,5 @@
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { SettingsService } from '../../settings/settings.service';
 import { askDriveSync } from './ask-drive-sync';
 import { parseSwitchedOn, shownStatus } from './drive-sync-view';
 import { DRIVE_SYNC_KEY, DRIVE_SYNC_STATUS_KEY, DriveSyncCommand, parseDriveSync } from './sync/sync-state';
@@ -20,9 +21,11 @@ export class DriveSyncService {
   /** The user asked for a sync: the worker was told, then began it. */
   private readonly asked = signal<'told' | 'begun' | null>(null);
   private answerTimer?: ReturnType<typeof setTimeout>;
+  private readonly settings = inject(SettingsService);
+  private readonly switched = signal<boolean | null>(null);
 
-  /** Null until it is read. */
-  readonly on = signal<boolean | null>(null);
+  /** Null until it is read. It does not run next to Chrome's sync (worker/drive-sync.ts). */
+  readonly on = computed(() => this.switched() && !this.settings.settings().sync);
   private readonly status = computed(() => shownStatus(this.raw(), this.since(), this.now()));
   readonly syncing = computed(() => this.asked() === 'told' || !!this.status().running);
   readonly syncedAt = computed(() => this.status().at);
@@ -39,7 +42,7 @@ export class DriveSyncService {
         return;
       }
       if (changes[DRIVE_SYNC_KEY]) {
-        this.on.set(parseDriveSync(changes[DRIVE_SYNC_KEY].newValue).on);
+        this.switched.set(parseDriveSync(changes[DRIVE_SYNC_KEY].newValue).on);
         this.refresh();
       }
       if (changes[DRIVE_SYNC_STATUS_KEY]) {
@@ -55,7 +58,7 @@ export class DriveSyncService {
     chrome.storage.local.get([DRIVE_SYNC_KEY, DRIVE_SYNC_STATUS_KEY]).then(
       (stored) => {
         this.raw.set(stored[DRIVE_SYNC_STATUS_KEY]);
-        this.on.set(parseDriveSync(stored[DRIVE_SYNC_KEY]).on);
+        this.switched.set(parseDriveSync(stored[DRIVE_SYNC_KEY]).on);
       },
       (error: unknown) => console.error('Could not read the sync with Google Drive', error),
     );
@@ -67,7 +70,7 @@ export class DriveSyncService {
     this.since.set(parseSwitchedOn(localStorage.getItem(SINCE_KEY)));
   }
 
-  /** Rejects when it could not be saved: it is then as it was. */
+  /** Takes the place of Chrome's sync. Rejects when it could not be saved: it is then as it was. */
   async turn(on: boolean): Promise<void> {
     if (on) {
       const status = (await chrome.storage.local.get(DRIVE_SYNC_STATUS_KEY))[DRIVE_SYNC_STATUS_KEY];
@@ -75,8 +78,9 @@ export class DriveSyncService {
       this.refresh();
     }
     await chrome.storage.local.set({ [DRIVE_SYNC_KEY]: JSON.stringify({ on }) });
-    this.on.set(on);
+    this.switched.set(on);
     if (on) {
+      this.settings.update({ sync: false });
       this.ask();
     } else {
       this.asked.set(null);

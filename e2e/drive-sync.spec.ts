@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { createServer, Server } from 'node:http';
 import { AddressInfo } from 'node:net';
@@ -56,17 +57,21 @@ class FakeDrive {
         if (!file) return answer(404, {});
         return url.searchParams.get('alt') === 'media'
           ? answer(200, file.content, { 'Content-Type': file.type })
-          : answer(200, { id, trashed: false });
+          : answer(200, { ...this.describe(id), trashed: false });
       }
       const kind = /value='(\w+)'/.exec(url.searchParams.get('q')!)![1];
       return answer(200, {
         files: [...this.files]
           .filter(([, { appProperties }]) => appProperties['noteme'] === kind)
-          .map(([id, { appProperties }]) => ({ id, appProperties })),
+          .map(([id]) => this.describe(id)),
       });
     });
     await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve));
     return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+  }
+  private describe(id: string): object {
+    const { appProperties, content } = this.files.get(id)!;
+    return { id, appProperties, sha256Checksum: createHash('sha256').update(content).digest('hex') };
   }
   stop(): void {
     this.server.closeAllConnections();
@@ -92,6 +97,12 @@ class Computer {
       args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     });
     await mockPhotoSources(context);
+    // It takes the place of Chrome's sync, which is on in a new profile (Settings does that: extension.spec.ts).
+    await context.addInitScript(() => {
+      if (location.protocol === 'chrome-extension:' && !localStorage.getItem('noteme-settings')) {
+        localStorage.setItem('noteme-settings', JSON.stringify({ sync: false }));
+      }
+    });
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
     worker.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
     // There is no Google account to sign in with, and no way to give Google's address another place.
@@ -114,6 +125,7 @@ class Computer {
     await page.goto('chrome://newtab');
     await openBoard(page);
     const computer = new Computer(context, worker, page);
+    await expect.poll(async () => (await computer.read('DEVICE__SETTINGS'))?.['sync']).toBe(false);
     await computer.switchSync(true);
     return computer;
   }
@@ -129,12 +141,17 @@ class Computer {
     }, key);
   }
 
-  /** Now, rather than half a minute after the change: what an alarm does. Words written a moment ago would wait. */
+  /** What an alarm does. */
+  startSync(): Promise<void> {
+    return this.worker.evaluate(() => chrome.alarms.create('drive-sync:soon', { when: Date.now() }));
+  }
+
+  /** Now, rather than half a minute after the change. Words written a moment ago would wait. */
   async sync(): Promise<void> {
     await this.pause();
     const at = async () => (await this.read('DEVICE__DRIVE_SYNC_STATUS'))?.['at'];
     const before = await at();
-    await this.worker.evaluate(() => chrome.alarms.create('drive-sync:soon', { when: Date.now() }));
+    await this.startSync();
     await expect.poll(async () => ![undefined, before].includes((await at()) as undefined)).toBe(true);
     await expect.poll(async () => (await this.read('DEVICE__DRIVE_SYNC_STATUS'))?.['running']).toBeUndefined();
   }
@@ -148,6 +165,10 @@ class Computer {
       await this.page.keyboard.press('ControlOrMeta+End');
     }
     await this.page.keyboard.type(words);
+    await this.saved(words);
+  }
+
+  async saved(words: string): Promise<void> {
     await expect
       .poll(async () => JSON.stringify(await this.page.evaluate(() => chrome.storage.local.get(null))))
       .toContain(words);
@@ -231,6 +252,37 @@ test('two edits made apart are both kept, the older one in the Archive', async (
     await page.locator('.navbar__views c2-button[value="archive"]').click();
     await expect(archiveRows(page)).toHaveCount(1);
     await expect(archiveRows(page)).toContainText('the sea');
+  }
+});
+
+test('words being typed are not saved over what comes from the other computer', async ({
+  drive,
+  computers: [here, there],
+}) => {
+  await here.type('Plan:', true);
+  await here.sync();
+  await there.sync();
+  await expect(card(there.page)).toContainText('Plan:');
+  await here.pause();
+  await there.type(' the mountains');
+  await there.sync();
+  // Typed without a pause: nothing of it is saved before the sync has read what is there.
+  const { requests } = drive;
+  await notepadSurface(card(here.page)).click();
+  await here.page.keyboard.press('ControlOrMeta+End');
+  await here.startSync();
+  await here.page.keyboard.type(' the sea, and the islands far out', { delay: 180 });
+  expect(drive.requests).toBeGreaterThan(requests);
+  await here.saved('the islands far out');
+  await here.sync();
+  await there.sync();
+  await here.sync();
+  for (const { page } of [here, there]) {
+    await expect(page.locator('ntm-note-card')).toHaveCount(1);
+    await expect(card(page)).toContainText('Plan: the sea, and the islands far out');
+    await page.locator('.navbar__views c2-button[value="archive"]').click();
+    await expect(archiveRows(page)).toHaveCount(1);
+    await expect(archiveRows(page)).toContainText('the mountains');
   }
 });
 

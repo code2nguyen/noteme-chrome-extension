@@ -60,8 +60,9 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
   (`newNoteRecords`): in `chrome.storage.local` only, in one `set`, with the board's id lists changed under the Web
   Lock the tabs take for them (`id-lists-lock.ts`) and a `SYNC__RETRY__` marker per record for a tab to send. With the
   Google Drive sync on, it also writes notes, workspaces and plans (`backup/drive/sync`), under that lock and the plans'
-  (`plan/plans-lock.ts`). In chrome.storage.sync it only writes `DRIVE__PROFILE`, and removes the notes deleted on
-  another computer. It also owns the toolbar button (manifest `action`, no popup):
+  (`plan/plans-lock.ts`), and in no note while a tab has words it has not saved (`services/writing-lock.ts`): whatever
+  saves a note's words has to go through `DataService.updateDataItem`, which holds that lock. It never writes in
+  chrome.storage.sync, and does not sync with Drive while Chrome's sync is on. It also owns the toolbar button (manifest `action`, no popup):
   a check badge for a few seconds after a note is added, and a click opens the board. Chrome stops it when idle: it must keep nothing in
   memory that it cannot read again, and register its listeners at start. It opens only this extension's own pages;
   a note's text in an address-bar row is escaped (`escapeXml`), since Chrome reads the row as XML. Its record

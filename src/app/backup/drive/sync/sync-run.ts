@@ -7,20 +7,28 @@
  * changes nothing.
  */
 import { MAX_IMAGE_BYTES } from '../../../services/image-refs';
-import { ART_BOARD_ITEM_PREFIX, PLAN_KEY } from '../../../services/storage-keys';
+import {
+  artBoardArtBoardItemIdsKey,
+  artBoardItemIdsKey,
+  ART_BOARD_ITEM_PREFIX,
+  PLAN_KEY,
+} from '../../../services/storage-keys';
 import type { ArtBoardItem, ItemData } from '../../../store/models';
 import { noteImages } from '../../backup-format';
 import { DriveError, DriveFile, DriveFileKind } from '../drive-client';
 import {
+  Card,
   changesFor,
   Changes,
   dropDoubles,
+  entriesOfSame,
   EntryKey,
   entryKey,
   fingerprint,
   goneNotes,
   Holdings,
   idOf,
+  isOfNote,
   kindOf,
   Ledger,
   ledgerOf,
@@ -28,7 +36,6 @@ import {
   merge,
   observe,
   Replica,
-  Value,
 } from './replica';
 import { readSyncFile, SyncFileError, writeSyncFile } from './sync-format';
 import { holdingsOf, parseRecord, rawOf, recordsFor, recordsOf, Stored, unlisted } from './sync-records';
@@ -43,6 +50,12 @@ export const DRIVE_LEDGER_KEY = 'DEVICE__DRIVE_LEDGER';
  */
 export const WRITING_TIME = 5_000;
 
+/** How many savings of its file a computer knows for its own: Drive may be late to show the last ones. */
+const RUNS = 10;
+
+/** The pictures in Drive are looked at again after this long, in ms: one may have been deleted there. */
+const PICTURES_TIME = 24 * 60 * 60 * 1000;
+
 /** This many notes gone at once, and more than half of them, is asked about before it is told to the others. */
 const MANY = 5;
 
@@ -51,10 +64,17 @@ export interface SyncStorage {
   get(keys: string[] | null): Promise<Stored>;
   /** Writes in one go. */
   set(records: Record<string, string>): Promise<void>;
-  /** Removes the records here, and from Chrome's sync where it is on. */
   remove(keys: string[]): Promise<void>;
-  /** Runs a change of the notes' lists and of the plans while no tab changes them. */
-  alone<T>(change: () => Promise<T>): Promise<T>;
+  /** Runs a change of the notes' lists and of the plans while no tab changes them, and tells whether someone writes. */
+  alone<T>(change: (tabs: SyncTabs) => Promise<T>): Promise<T>;
+}
+
+/** What the open tabs are doing (services/writing-lock.ts). */
+export interface SyncTabs {
+  /** No tab has words it has not saved: a note can be written over. */
+  isQuiet: boolean;
+  /** Someone began to write since, in a note as it was before the change. */
+  hasBegun(): Promise<boolean>;
 }
 
 export interface SyncPictures {
@@ -66,7 +86,8 @@ export interface SyncPictures {
 /** Drive, as DriveClient gives it. */
 export interface SyncDrive {
   files(kind: DriveFileKind): Promise<DriveFile[]>;
-  has(id: string): Promise<boolean>;
+  /** One file, as it is now, when it is still there. */
+  look(id: string): Promise<DriveFile | undefined>;
   read(id: string): Promise<Blob>;
   put(
     kind: DriveFileKind,
@@ -85,11 +106,6 @@ export interface SyncContext {
   newId: () => string;
   /** The computer's system, for the file's name: "macOS". */
   system: string;
-  /**
-   * Whose changes those of a record are (replica.ts): the Chrome profile's when Chrome's sync carries it, or undefined
-   * for this computer's.
-   */
-  profileOf: (record: string, stored: Stored) => string | undefined;
   /** Whether it is still switched on: asked again before anything is written, here or there. */
   isOn: () => Promise<boolean>;
   /** The user's answer about many notes gone. */
@@ -99,14 +115,15 @@ export interface SyncContext {
 interface Memory {
   /** Who this computer is to the others. */
   device: string;
-  /** Its file in Drive, and which saving of it was the last (`next`: one that was under way). */
-  file?: { id: string; run: string; next?: string };
+  /** Its file in Drive, and the last savings of it, with one that may have been under way. */
+  file?: { id: string; runs: string[] };
   /** The files of the others, by id, and which saving of them was read. */
   seen: Record<string, string>;
   /** What its file says (replica.ts, fingerprint). */
   said?: string;
-  /** The pictures known to be in Drive. */
+  /** The pictures known to be in Drive, and when that was looked at, in ms. */
   pictures: string[];
+  looked: number;
   ledger: Ledger;
 }
 
@@ -136,34 +153,34 @@ class SyncRun {
     const stored = await storage.get(null);
     const { ledger } = this.memory;
     const { here, unread } = holdingsOf(stored, ledger);
-    const gone = goneNotes(ledger, here).filter((id) => !unread.includes(id));
+    const gone = goneNotes(ledger, here).filter((id) => !unread.includes(entryKey('text', id)));
     const known = [...ledger].filter(([key, { hash }]) => kindOf(key) === 'text' && hash !== null).length;
     if (gone.length >= MANY && gone.length > known / 2 && this.context.many !== 'delete') {
       if (this.context.many !== 'keep') {
         return { problem: 'many', many: gone.length, again: false };
       }
-      unread.push(...gone);
+      unread.push(...gone.map((id) => entryKey('text', id)));
     }
     // Lost here, not deleted: as if this computer never had them, the others give them back, or its own file does.
-    for (const id of unread) {
-      ledger.delete(entryKey('text', id));
-      ledger.delete(entryKey('card', id));
+    for (const key of unread) {
+      entriesOfSame(key).forEach((same) => ledger.delete(same));
     }
     const isOwnNeeded = unread.length > 0;
 
     const writing = this.beingWritten(here);
-    const observed = without(observe(ledger, here, this.observing(stored)), writing);
+    const context = { now: this.context.now(), device: this.memory.device };
+    const observed = without(observe(ledger, here, context), writing);
     const theirs = (await this.readOthers(files, isOwnNeeded)).map((replica) => without(replica, writing));
-    const merged = dropDoubles(theirs.reduce(merge, observed), this.observing(stored));
+    const merged = dropDoubles(theirs.reduce(merge, observed), context);
     if (!(await this.context.isOn())) {
       return { again: false };
     }
-    const { replica, left } = await this.write(stored, here, observed, merged, writing);
-    if (writing.size === 0) {
-      await this.publish(replica, files);
+    const isAllDone = await this.write(stored, here, observed, merged, writing);
+    if (isAllDone) {
+      await this.publish(merged, files);
     }
-    await this.exchangePictures(replica);
-    return { ...(this.problem ? { problem: this.problem } : {}), again: left };
+    await this.exchangePictures(merged);
+    return { ...(this.problem ? { problem: this.problem } : {}), again: !isAllDone };
   }
 
   private beingWritten(here: Holdings): ReadonlySet<string> {
@@ -176,34 +193,26 @@ class SyncRun {
     );
   }
 
-  private observing(stored: Stored) {
-    return {
-      now: this.context.now(),
-      who: (key: EntryKey, value: Value | undefined) => {
-        const record = recordsOf(key)[kindOf(key) === 'card' ? 1 : 0];
-        return (value && kindOf(key) !== 'plan' && this.context.profileOf(record, stored)) || this.memory.device;
-      },
-    };
-  }
-
   /**
    * Whether the file this computer remembers is still its own. Another one that goes by the same name (a profile that
    * was copied) would have saved it since: this computer then takes a new name, and the file is another's to it. A file
    * that is gone was deleted by the user, or is in the Drive of another account: nothing is remembered of it, so that
-   * nothing is taken for deleted there.
+   * nothing is taken for deleted there. The list of files may be late: the file itself decides.
    */
   private async recognise(files: DriveFile[]): Promise<void> {
     const { file } = this.memory;
     if (!file) {
       return;
     }
-    const found = files.find(({ id }) => id === file.id);
-    if (found) {
-      if (![file.run, file.next].includes(found.properties['run'])) {
-        this.memory = { ...this.memory, device: this.context.newId(), file: undefined, said: undefined };
-      }
-    } else if (!(await this.context.drive.has(file.id))) {
+    const isOwn = (found?: DriveFile) => !!found && file.runs.includes(found.properties['run']);
+    if (isOwn(files.find(({ id }) => id === file.id))) {
+      return;
+    }
+    const found = await this.context.drive.look(file.id);
+    if (!found) {
       this.memory = emptyMemory(this.context.newId());
+    } else if (!isOwn(found)) {
+      this.memory = { ...this.memory, device: this.context.newId(), file: undefined, said: undefined };
     }
   }
 
@@ -214,18 +223,16 @@ class SyncRun {
   private async readOthers(files: DriveFile[], all: boolean): Promise<Replica[]> {
     const { file: own, seen } = this.memory;
     const replicas: Replica[] = [];
-    for (const { id, properties } of files) {
-      const run = properties['run'] ?? '';
+    for (const listed of files) {
+      const { id } = listed;
+      const run = listed.properties['run'] ?? '';
       if (!all && (id === own?.id || (run && seen[id] === run))) {
         continue;
       }
       try {
-        const content = await this.context.drive.read(id);
-        if ((await sumOf(content)) !== properties['sum']) {
-          throw new SyncFileError('unreadable');
-        }
+        const { file, content } = await this.readWhole(listed);
         replicas.push(await readSyncFile(content));
-        this.read[id] = run;
+        this.read[id] = file.properties['run'] ?? '';
       } catch (error) {
         if (error instanceof SyncFileError) {
           // The others are still worth reading. This one is tried again each time.
@@ -238,9 +245,25 @@ class SyncRun {
     return replicas;
   }
 
+  /** A file with what is in it. Its computer may have saved it since it was listed: it is then read once more. */
+  private async readWhole(listed: DriveFile): Promise<{ file: DriveFile; content: Blob }> {
+    const { drive } = this.context;
+    let file = listed;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const content = await drive.read(file.id);
+      if ((await sumOf(content)) === file.properties['sum']) {
+        return { file, content };
+      }
+      file = (await drive.look(file.id)) ?? file;
+    }
+    throw new SyncFileError('unreadable');
+  }
+
   /**
-   * Write what was merged. A note being written in, or changed since it was read, is left as it is, and so is what is
-   * remembered of it: the next sync compares again.
+   * Write what was merged, and say whether all of it was. A note being written in, or changed since it was read, is
+   * left as it is, and so are all notes while a tab has words it has not saved: it would save them over what is written
+   * here. What is remembered of what is left stays as it was too, as if there had been no sync: the next one compares
+   * again.
    */
   private write(
     stored: Stored,
@@ -248,59 +271,65 @@ class SyncRun {
     observed: Replica,
     merged: Replica,
     writing: ReadonlySet<string>,
-  ): Promise<{ replica: Replica; left: boolean }> {
+  ): Promise<boolean> {
     const { storage } = this.context;
-    return storage.alone(async () => {
+    return storage.alone(async (tabs) => {
       const wanted = changesFor(here, merged);
-      const touched = [...wanted.set.keys(), ...wanted.remove];
-      const current = touched.length > 0 ? await storage.get([...new Set(touched.flatMap(recordsOf))]) : {};
-      const isChanged = (key: EntryKey) => rawOf(key, stored) !== rawOf(key, current);
-      const left = new Set(touched.filter(isChanged).flatMap(entriesOfSame));
-      const replica: Replica = new Map(merged);
-      for (const key of left) {
-        const before = observed.get(key);
-        if (before) {
-          replica.set(key, before);
-        } else {
-          replica.delete(key);
-        }
-      }
+      // To be written, or remembered as it was read.
+      const isNew = ([key, { hash }]: [EntryKey, Mark]) => this.memory.ledger.get(key)?.hash !== hash;
+      const touched = [...wanted.set.keys(), ...wanted.remove, ...[...observed].filter(isNew).map(([key]) => key)];
+      const cards = [...here, ...wanted.set].flatMap(([key, value]) => (kindOf(key) === 'card' ? [value as Card] : []));
+      const lists = new Set([
+        artBoardItemIdsKey(),
+        ...Object.keys(stored).filter((key) => key.startsWith(artBoardArtBoardItemIdsKey(''))),
+        ...cards.flatMap(({ boardId }) => (boardId ? [artBoardArtBoardItemIdsKey(boardId)] : [])),
+      ]);
+      // As they are now, with the lists of notes and the plans: a tab may have changed one, or added one.
+      const current = await storage.get([...new Set([...touched.flatMap(recordsOf), ...lists, PLAN_KEY])]);
+      const left = new Set(touched.filter((key) => rawOf(key, stored) !== rawOf(key, current)).flatMap(entriesOfSame));
+      const isLeft = (key: EntryKey) => left.has(key) || (isOfNote(key) && (!tabs.isQuiet || writing.has(idOf(key))));
       const changes: Changes = {
-        set: new Map([...wanted.set].filter(([key]) => !left.has(key))),
-        remove: wanted.remove.filter((key) => !left.has(key)),
+        set: new Map([...wanted.set].filter(([key]) => !isLeft(key))),
+        remove: wanted.remove.filter((key) => !isLeft(key)),
       };
-      const before = [...this.memory.ledger].filter(([key]) => isOfNote(key) && writing.has(idOf(key)));
-      this.memory.ledger = new Map([...ledgerOf(replica), ...before]);
-      const isLeft = left.size > 0 || writing.size > 0;
-      if (!isLeft) {
-        Object.assign(this.memory.seen, this.read);
-      }
-      // The lists of notes and the plans as they are now: a tab may have added one.
-      const lists = Object.keys(stored).filter((key) => key.startsWith('_ART_BOARD'));
-      const listed = await storage.get([...lists, PLAN_KEY]);
       // A sync that was stopped may have left a note on no list, where nothing shows it. One deleted since stays so.
-      const alive = [...replica.keys()].flatMap((key) =>
-        kindOf(key) === 'card' && here.has(key) && !left.has(key) ? [here.get(key) as ArtBoardItem] : [],
+      const lost = unlisted(
+        [...here].flatMap(([key, value]) =>
+          kindOf(key) === 'card' && merged.has(key) && !isLeft(key) ? [value as Card] : [],
+        ),
+        current,
       );
-      const lost = unlisted(alive, listed);
       const still = await storage.get(lost.map(({ id }) => ART_BOARD_ITEM_PREFIX + id));
       const relisted = lost.flatMap(({ id }) => (parseRecord(still[ART_BOARD_ITEM_PREFIX + id]) as ArtBoardItem) ?? []);
       const gone = new Set(changes.remove.map(idOf));
       const { set, remove } = recordsFor(
         changes,
-        listed,
+        current,
         relisted.filter(({ id }) => !gone.has(id) && !changes.set.has(entryKey('card', id))),
       );
-      if (remove.length > 0) {
-        // Stopped after the first of these, the notes are off the lists and removed the next time; after the second,
-        // they are gone, as they are to be.
+      // Remembered last. Stopped before, the next sync finds what it wrote as if it was written here: the same version
+      // is not another one (`past` in replica.ts), and a note off the lists is removed then.
+      if (Object.keys(set).length > 0) {
         await storage.set(set);
-        await storage.remove(remove);
-        await this.remember();
-      } else {
-        await storage.set({ ...set, [DRIVE_LEDGER_KEY]: this.remembered() });
       }
-      return { replica, left: isLeft };
+      if (remove.length > 0) {
+        await storage.remove(remove);
+      }
+      const written = [...changes.set.keys(), ...changes.remove].filter(isOfNote);
+      if (written.length > 0 && (await tabs.hasBegun())) {
+        // Those words were begun in a note as it was before: saved over what was just written, they are another version.
+        written.flatMap(entriesOfSame).forEach((key) => left.add(key));
+      }
+      this.memory.ledger = new Map([
+        ...[...ledgerOf(merged)].filter(([key]) => !isLeft(key)),
+        ...[...this.memory.ledger].filter(([key]) => isLeft(key)),
+      ]);
+      const isAllDone = left.size === 0 && writing.size === 0 && tabs.isQuiet;
+      if (isAllDone) {
+        Object.assign(this.memory.seen, this.read);
+      }
+      await this.remember();
+      return isAllDone;
     });
   }
 
@@ -315,9 +344,10 @@ class SyncRun {
       return;
     }
     const run = newId();
+    const runs = [...(file?.runs ?? []), run].slice(-RUNS);
     // Said before: the file may be saved, and this never hear of it.
     if (file) {
-      this.memory.file = { ...file, next: run };
+      this.memory.file = { ...file, runs };
       await this.remember();
     }
     const content = await writeSyncFile(replica);
@@ -334,7 +364,7 @@ class SyncRun {
       }
       id = await drive.put('sync', content, name, properties);
     }
-    this.memory.file = { id, run };
+    this.memory.file = { id, runs };
     this.memory.said = said;
     await this.remember();
   }
@@ -349,28 +379,33 @@ class SyncRun {
     );
     const here = await pictures.ids();
     const inDrive = new Set(this.memory.pictures);
-    const missing = [...shown].filter((id) => !here.has(id));
-    if (missing.length === 0 && [...shown].every((id) => inDrive.has(id))) {
+    const now = this.context.now();
+    const isFresh = now >= this.memory.looked && now - this.memory.looked < PICTURES_TIME;
+    if (isFresh && [...shown].every((id) => here.has(id) && inDrive.has(id))) {
       return;
     }
-    const files = new Map((await drive.files('picture')).map((file) => [file.properties['picture'], file]));
+    const found = await drive.files('picture');
+    const files = new Map(found.map((file) => [file.properties['picture'], file]));
     for (const id of shown) {
       const file = files.get(id);
-      if (!here.has(id) && file) {
+      // Another program put something else in it: a computer that has the picture sends it again.
+      const isWhole = !!file && (!file.sum || file.sum === file.properties['sum']);
+      if (!here.has(id) && file && isWhole) {
         const picture = await drive.read(file.id);
         const isSound = (await sumOf(picture)) === file.properties['sum'];
         if (isSound && /^image\/[\w.+-]+$/.test(picture.type) && picture.size <= MAX_IMAGE_BYTES) {
           await pictures.add(id, picture);
         }
-      } else if (here.has(id) && !file) {
+      } else if (here.has(id) && !isWhole) {
         const picture = await pictures.read(id);
         if (!picture || !(await this.context.isOn())) {
           continue;
         }
         const properties = { picture: id, sum: await sumOf(picture) };
-        files.set(id, { id: await drive.put('picture', picture, 'Noteme picture', properties), properties });
+        files.set(id, { id: await drive.put('picture', picture, 'Noteme picture', properties, file?.id), properties });
       }
     }
+    this.memory.looked = now;
     this.memory.pictures = [...shown].filter((id) => files.has(id));
     await this.remember();
   }
@@ -391,15 +426,10 @@ export async function sumOf(content: Blob): Promise<string> {
   return [...new Uint8Array(sum)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** A note's words and its card are left, or changed, together. */
-const isOfNote = (key: EntryKey) => ['text', 'card'].includes(kindOf(key));
-const entriesOfSame = (key: EntryKey): EntryKey[] =>
-  isOfNote(key) ? [entryKey('text', idOf(key)), entryKey('card', idOf(key))] : [key];
-
 const without = (replica: Replica, notes: ReadonlySet<string>): Replica =>
   notes.size === 0 ? replica : new Map([...replica].filter(([key]) => !(isOfNote(key) && notes.has(idOf(key)))));
 
-const emptyMemory = (device: string): Memory => ({ device, seen: {}, pictures: [], ledger: new Map() });
+const emptyMemory = (device: string): Memory => ({ device, seen: {}, pictures: [], looked: 0, ledger: new Map() });
 
 /** What cannot be read is as if nothing was remembered: nothing is then taken for deleted. */
 function parseMemory(raw: unknown, newId: () => string): Memory {

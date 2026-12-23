@@ -3,11 +3,13 @@
  * without a tab being closed in the middle of it. Settings switches it on, with DRIVE_SYNC_KEY. From then on it runs
  * soon after a change, every few minutes, and when a tab asks for it.
  *
+ * It never runs next to Chrome's sync, which keeps the newer of two notes by their dates alone: each would take what the
+ * other brought for something written here. Settings switches one off when it switches the other on.
+ *
  * Chrome stops the worker when it is idle: when to run next is in chrome.alarms, and the rest in chrome.storage.
  */
 import { ChromeDriveAuth } from '../app/backup/drive/drive-auth';
 import { DriveClient, DriveError } from '../app/backup/drive/drive-client';
-import { Stored } from '../app/backup/drive/sync/sync-records';
 import { syncOnce } from '../app/backup/drive/sync/sync-run';
 import {
   DRIVE_SYNC_KEY,
@@ -21,15 +23,8 @@ import { withPlansLock } from '../app/plan/plans-lock';
 import { DEVICE_SETTINGS_KEY, parseDeviceSettings } from '../app/services/device-settings';
 import { withIdListsLock } from '../app/services/id-lists-lock';
 import { ImageDb } from '../app/services/image-db';
-import {
-  ART_BOARD_ITEM_PREFIX,
-  ITEM_DATA_PREFIX,
-  PLAN_KEY,
-  SYNC_HELD_PREFIX,
-  SYNC_RETRY_PREFIX,
-  WORKSPACE_PREFIX,
-} from '../app/services/storage-keys';
-import { fitsChromeSyncItem, syncsWithChromeProfile } from '../app/services/sync-policy';
+import { ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX, PLAN_KEY, WORKSPACE_PREFIX } from '../app/services/storage-keys';
+import { whileNobodyWrites } from '../app/services/writing-lock';
 
 /** The alarms: soon after a change, and every few minutes for what the other computers changed. */
 const SOON = 'drive-sync:soon';
@@ -44,20 +39,21 @@ const FRESH_TIME = 15_000;
 /** Chrome stops a worker that calls nothing of its own for 30 s: a long upload would be cut, in ms. */
 const AWAKE_TIME = 20_000;
 
-/**
- * In chrome.storage.sync: an id for the Chrome profile, the same on all its computers. A note Chrome syncs is changed in
- * the profile's name (replica.ts, `who`).
- */
-const PROFILE_KEY = 'DRIVE__PROFILE';
+/** The longest a request to Drive may take, in ms: one Google never answers would hold every sync after it. */
+const REQUEST_TIME = 2 * 60_000;
+const UPLOAD_TIME = 10 * 60_000;
 
 const SYNCED = [ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX, WORKSPACE_PREFIX, PLAN_KEY];
 
 const local = chrome.storage.local;
-const client = new DriveClient(new ChromeDriveAuth());
+const client = new DriveClient(new ChromeDriveAuth(), (url, init) =>
+  fetch(url, { ...init, signal: AbortSignal.timeout(init?.method === 'PUT' ? UPLOAD_TIME : REQUEST_TIME) }),
+);
 const images = new ImageDb();
 
 async function isOn(): Promise<boolean> {
-  return parseDriveSync((await local.get(DRIVE_SYNC_KEY))[DRIVE_SYNC_KEY]).on;
+  const stored = await local.get([DRIVE_SYNC_KEY, DEVICE_SETTINGS_KEY]);
+  return parseDriveSync(stored[DRIVE_SYNC_KEY]).on && !parseDeviceSettings(stored[DEVICE_SETTINGS_KEY]).sync;
 }
 
 async function status(): Promise<DriveSyncStatus> {
@@ -82,35 +78,6 @@ async function arm(): Promise<void> {
   }
 }
 
-/** The Chrome profile's id, when this computer syncs with it. */
-async function chromeProfile(): Promise<string | undefined> {
-  const settings = parseDeviceSettings((await local.get(DEVICE_SETTINGS_KEY))[DEVICE_SETTINGS_KEY]);
-  if (!settings.sync) {
-    return undefined;
-  }
-  try {
-    const stored: unknown = (await chrome.storage.sync.get(PROFILE_KEY))[PROFILE_KEY];
-    if (typeof stored === 'string' && /^[0-9a-f-]{36}$/.test(stored)) {
-      return stored;
-    }
-    const id = crypto.randomUUID();
-    await chrome.storage.sync.set({ [PROFILE_KEY]: id });
-    return id;
-  } catch (error) {
-    console.error('Noteme could not read Chrome’s sync', error);
-    return undefined;
-  }
-}
-
-/** Whether Chrome's sync has this version of a record, or gets it. */
-function isInChromeSync(record: string, stored: Stored): boolean {
-  const raw = stored[record];
-  if (typeof raw !== 'string' || SYNC_RETRY_PREFIX + record in stored || SYNC_HELD_PREFIX + record in stored) {
-    return false;
-  }
-  return syncsWithChromeProfile(record, JSON.parse(raw)) && fitsChromeSyncItem(record, raw);
-}
-
 async function sync(many: DriveSyncCommand['many']): Promise<void> {
   const before = await status();
   const last = before.at ? { at: before.at } : {};
@@ -119,29 +86,18 @@ async function sync(many: DriveSyncCommand['many']): Promise<void> {
   let after: DriveSyncStatus = { ...last, problem: 'other' };
   let again = false;
   try {
-    const profile = await chromeProfile();
     const { again: isLeft, ...result } = await syncOnce({
       storage: {
         get: (keys) => local.get(keys),
         set: (records) => local.set(records),
-        remove: async (keys) => {
-          await local.remove(keys);
-          if (profile) {
-            // Or the next tab would take the notes in again from there. When that fails, they are removed again.
-            const notes = keys.filter((key) =>
-              [ART_BOARD_ITEM_PREFIX, ITEM_DATA_PREFIX].some((p) => key.startsWith(p)),
-            );
-            await chrome.storage.sync.remove(notes).catch((error: unknown) => console.error(error));
-          }
-        },
-        alone: (change) => withIdListsLock(() => withPlansLock(change)),
+        remove: (keys) => local.remove(keys),
+        alone: (change) => whileNobodyWrites((tabs) => withIdListsLock(() => withPlansLock(() => change(tabs)))),
       },
       pictures: images,
       drive: client,
       now: () => Date.now(),
       newId: () => crypto.randomUUID(),
       system: (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ?? '',
-      profileOf: (record, stored) => (isInChromeSync(record, stored) ? profile : undefined),
       isOn,
       many,
     });
@@ -161,13 +117,16 @@ async function sync(many: DriveSyncCommand['many']): Promise<void> {
       await report(after);
     }
   }
-  if (again) {
+  if (again || isMissed) {
+    isMissed = false;
     await soon();
   }
 }
 
 /** The sync under way, and the ones after it: one at a time. */
 let syncing: Promise<void> | undefined;
+/** Something changed while it was under way, which it may not have seen. */
+let isMissed = false;
 
 /** Syncs now, or once the sync under way is over when that one may have missed something. */
 function run(many?: DriveSyncCommand['many']): Promise<void> {
@@ -206,6 +165,7 @@ export function listenForDriveSync(): void {
 
   chrome.alarms.onAlarm.addListener(({ name }) => {
     if (name === SOON || name === EVERY) {
+      isMissed ||= name === SOON && !!syncing;
       void run();
     }
   });
@@ -215,8 +175,13 @@ export function listenForDriveSync(): void {
       return;
     }
     const keys = Object.keys(changes);
-    if (keys.includes(DRIVE_SYNC_KEY)) {
-      void arm().catch(failed);
+    const isInChrome = (raw: unknown) => parseDeviceSettings(raw).sync;
+    const device = changes[DEVICE_SETTINGS_KEY];
+    if (keys.includes(DRIVE_SYNC_KEY) || (device && isInChrome(device.oldValue) !== isInChrome(device.newValue))) {
+      // Switched on, it is asked to sync by the tab, or here when Chrome's sync is off only after that.
+      void arm()
+        .then(() => (device ? run() : undefined))
+        .catch(failed);
     }
     if (keys.some((key) => SYNCED.some((prefix) => key.startsWith(prefix)))) {
       void soon().catch(failed);

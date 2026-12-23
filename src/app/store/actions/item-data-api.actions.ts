@@ -24,6 +24,11 @@ export const updateItemDataSuccess = createAction(
   '[Item Data Api] Update item data Success',
   props<{ itemData: ItemData }>(),
 );
+/** Edits that are not saved: their item is deleted. */
+export const updateItemDataDropped = createAction(
+  '[Item Data Api] Update item data Dropped',
+  props<{ itemDataId: string }>(),
+);
 export const updateItemDataFailure = createAction('Item Data] Update item data Failure', props<{ error: unknown }>());
 
 export const createItemDataSuccess = createAction(

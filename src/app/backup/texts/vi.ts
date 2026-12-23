@@ -83,7 +83,7 @@ export const backupVi: Translation<typeof backupEn> = {
   'sync.switch': 'Đồng bộ các máy tính của bạn',
   'sync.description': 'Cùng ghi chú, hình ảnh, kế hoạch và không gian làm việc trên mỗi máy, ngay sau khi có thay đổi',
   'sync.about':
-    'Hãy bật trên từng máy tính của bạn. Những gì bạn xóa trên một máy cũng bị xóa trên các máy khác, trừ khi đã được sửa ở đó trong lúc ấy. Khi một ghi chú được sửa trên hai máy, phiên bản mới hơn được giữ lại, phiên bản kia vào Lưu trữ. Không bao gồm cài đặt. Những gì nằm trong Google Drive của bạn không được mã hóa.',
+    'Hãy bật trên từng máy tính của bạn. Cách này thay cho đồng bộ với hồ sơ Chrome và sẽ tắt đồng bộ đó trên máy ấy. Những gì bạn xóa trên một máy cũng bị xóa trên các máy khác, trừ khi đã được sửa ở đó trong lúc ấy. Khi một ghi chú được sửa trên hai máy, phiên bản mới hơn được giữ lại, phiên bản kia vào Lưu trữ. Không bao gồm cài đặt. Những gì nằm trong Google Drive của bạn không được mã hóa.',
   'sync.running': 'Đang đồng bộ…',
   'sync.last': (date) => `Lần đồng bộ gần nhất: ${date}`,
   'sync.never': 'Chưa đồng bộ',

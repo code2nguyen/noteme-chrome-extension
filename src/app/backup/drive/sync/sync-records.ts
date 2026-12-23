@@ -18,7 +18,21 @@ import {
 import type { ArtBoardItem, ItemData } from '../../../store/models';
 import { parseWorkspace } from '../../../workspace/workspace';
 import { isId } from '../../backup-format';
-import { Changes, EntryKey, entryKey, Holdings, idOf, kindOf, Ledger, Value } from './replica';
+import {
+  Card,
+  Changes,
+  EntryKey,
+  entryKey,
+  Holdings,
+  idOf,
+  isOfNote,
+  kindOf,
+  Ledger,
+  Place,
+  splitCard,
+  Value,
+  wholeCard,
+} from './replica';
 
 export type Stored = Record<string, unknown>;
 
@@ -36,6 +50,7 @@ const recordKeyOf = (key: EntryKey): string => {
     case 'text':
       return ITEM_DATA_PREFIX + id;
     case 'card':
+    case 'place':
       return ART_BOARD_ITEM_PREFIX + id;
     case 'workspace':
       return workspaceKey(id);
@@ -44,19 +59,18 @@ const recordKeyOf = (key: EntryKey): string => {
   }
 };
 
-/** The records two entries of the same note are in: they are changed together, or not at all. */
+/** The records the entries of a note are in: they are changed together, or not at all. */
 export const recordsOf = (key: EntryKey): string[] =>
-  ['text', 'card'].includes(kindOf(key))
-    ? [ITEM_DATA_PREFIX + idOf(key), ART_BOARD_ITEM_PREFIX + idOf(key)]
-    : [recordKeyOf(key)];
+  isOfNote(key) ? [ITEM_DATA_PREFIX + idOf(key), ART_BOARD_ITEM_PREFIX + idOf(key)] : [recordKeyOf(key)];
 
 /**
- * What the records hold. `unread` are the notes whose card is there without words this computer had: they were lost,
- * not deleted, and another computer may have them.
+ * What the records hold. `unread` are what this computer had and cannot read any more: the notes whose card is there
+ * without its words, the plans when their record is damaged. They were lost, not deleted, and another computer may have
+ * them.
  */
-export function holdingsOf(stored: Stored, ledger: Ledger): { here: Holdings; unread: string[] } {
+export function holdingsOf(stored: Stored, ledger: Ledger): { here: Holdings; unread: EntryKey[] } {
   const here: Holdings = new Map();
-  const unread: string[] = [];
+  const unread: EntryKey[] = [];
   for (const [key, raw] of Object.entries(stored)) {
     if (key.startsWith(ART_BOARD_ITEM_PREFIX)) {
       const id = key.slice(ART_BOARD_ITEM_PREFIX.length);
@@ -65,13 +79,15 @@ export function holdingsOf(stored: Stored, ledger: Ledger): { here: Holdings; un
       const known = ledger.get(entryKey('text', id));
       if (!isId(id) || card?.id !== id) {
         if (known?.hash) {
-          unread.push(id);
+          unread.push(entryKey('text', id));
         }
       } else if (text?.id === id && (!text.empty || known)) {
-        here.set(entryKey('card', id), card);
+        const [rest, place] = splitCard(card);
+        here.set(entryKey('card', id), rest);
+        here.set(entryKey('place', id), place);
         here.set(entryKey('text', id), text);
       } else if (known?.hash) {
-        unread.push(id);
+        unread.push(entryKey('text', id));
       }
     } else if (key.startsWith(WORKSPACE_PREFIX)) {
       const workspace = parseWorkspace(parseRecord(raw));
@@ -80,14 +96,24 @@ export function holdingsOf(stored: Stored, ledger: Ledger): { here: Holdings; un
       }
     }
   }
-  for (const plan of parsePlans(parseRecord(stored[PLAN_KEY]))) {
+  const plans = parseRecord(stored[PLAN_KEY]) as { items?: unknown } | null;
+  for (const plan of parsePlans(plans)) {
     here.set(entryKey('plan', plan.id), plan);
+  }
+  // Those there are, read or not. Without a list, none was taken off it.
+  const listed = Array.isArray(plans?.items)
+    ? new Set(plans.items.map((plan: PlanItem | null) => entryKey('plan', String(plan?.id))))
+    : null;
+  for (const [key, { hash }] of ledger) {
+    if (kindOf(key) === 'plan' && hash !== null && !here.has(key) && (!listed || listed.has(key))) {
+      unread.push(key);
+    }
   }
   return { here, unread };
 }
 
 /** The notes that are on the board, or in the Archive, by their card, and on no list the app reads them from. */
-export function unlisted(cards: Iterable<ArtBoardItem>, stored: Stored): ArtBoardItem[] {
+export function unlisted(cards: Iterable<Card>, stored: Stored): Card[] {
   const idsOf = (key: string) => new Set((parseRecord(stored[key]) as string[] | null) ?? []);
   const all = idsOf(artBoardItemIdsKey());
   const boards = new Map<string, Set<string>>();
@@ -106,7 +132,7 @@ export function unlisted(cards: Iterable<ArtBoardItem>, stored: Stored): ArtBoar
 export function recordsFor(
   changes: Changes,
   stored: Stored,
-  relisted: ArtBoardItem[] = [],
+  relisted: Card[] = [],
 ): { set: Record<string, string>; remove: string[] } {
   const source = { sourceId: WORKER_SOURCE_ID, trust: 'local' };
   const set: Record<string, string> = {};
@@ -131,12 +157,17 @@ export function recordsFor(
       plans.set(id, value as PlanItem);
       continue;
     }
-    const record = recordKeyOf(key);
-    set[record] = JSON.stringify({ ...value, ...(kind === 'card' ? { silent: false } : {}), ...source });
-    // For a tab to send to Chrome's sync, which takes what it can: the worker never writes there.
-    set[SYNC_RETRY_PREFIX + record] = '1';
+    if (kind === 'place') {
+      // With its card.
+      continue;
+    }
+    const whole =
+      kind === 'card'
+        ? { ...wholeCard(value as Card, changes.set.get(entryKey('place', id)) as Place | undefined), silent: false }
+        : value;
+    set[recordKeyOf(key)] = JSON.stringify({ ...whole, ...source });
   }
-  const cards = [...changes.set].flatMap(([key, value]) => (kindOf(key) === 'card' ? [value as ArtBoardItem] : []));
+  const cards = [...changes.set].flatMap(([key, value]) => (kindOf(key) === 'card' ? [value as Card] : []));
   for (const { id, boardId } of [...cards, ...relisted]) {
     const board = boardId ? artBoardArtBoardItemIdsKey(boardId) : undefined;
     list(artBoardItemIdsKey(), id, true);
@@ -149,6 +180,7 @@ export function recordsFor(
       continue;
     }
     const record = recordKeyOf(key);
+    // With the marks Chrome's sync may have left on it (storage-keys.ts).
     remove.push(record, SYNC_RETRY_PREFIX + record, SYNC_HELD_PREFIX + record);
     [artBoardItemIdsKey(), ...boards].forEach((other) => list(other, id, false));
   }

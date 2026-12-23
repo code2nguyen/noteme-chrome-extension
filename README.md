@@ -218,7 +218,7 @@ every 5 minutes, and when a Noteme tab is opened or looked at again.
 - **One file for each computer.** Drive cannot refuse a write made without knowing of another, so no file has two
   writers: each computer says all it has in its own file, and reads those of the others. A file is only read again once it
   was saved again, and only saved when what it says has changed.
-- **Who had seen what.** Beside each note, card, plan and workspace, the file says which change of each computer it
+- **Who had seen what.** Beside a note's words, its card, its place on the board, each plan and each workspace, the file says which change of each computer it
   includes (a version vector, `replica.ts`). A version written by someone who had seen the other takes its place. Two
   written apart are told from that: the newer one stays, and a note's other words go to the Archive as a note of their
   own, the same one on every computer. Dates only choose between those two, so a computer whose clock is wrong loses
@@ -226,26 +226,31 @@ every 5 minutes, and when a Noteme tab is opened or looked at again.
 - **Deleting.** What is missing from a file is not taken for deleted: a deletion is a record. A note written in elsewhere
   before its deletion was known there comes back, one that only moved does not. When more than half of the notes, and at
   least 5, are gone from a computer at once, nothing syncs until Settings has asked whether they were deleted.
-- **While someone writes.** A note changed in the last 5 seconds waits for the next sync, and so does one a tab changes
-  while the sync runs.
-- **With Chrome's sync.** Both can be on. What Chrome carries counts as changed by the Chrome profile
-  (`DRIVE__PROFILE`, in `chrome.storage.sync`), so that a version that came both ways is not two. What comes from Drive is
-  marked for a tab to send to Chrome.
-- **Another account, a copied profile.** A computer whose file is no longer there starts as a new one, and takes nothing
+- **Old copies.** A computer that joins may have the notes as they were long ago, from Chrome's sync. Each note and plan
+  remembers the versions it had before (`past`: the first 4 and the last 16, by the start of their hash): one of those is
+  an old copy, not another version. It goes to no Archive, and brings no deleted note back.
+- **While someone writes.** A note changed in the last 5 seconds waits for the next sync. A tab holds a Web Lock for as
+  long as it has words it has not saved (`services/writing-lock.ts`), and the worker writes in no note meanwhile: the tab
+  would save them over what came from Drive. Whatever is left for the next sync is remembered as it was, as if there had
+  been none, and nothing is sent until nothing is left.
+- **Not next to Chrome's sync.** That one keeps the newer of two notes by their dates, whoever had seen what, so each would
+  undo what the other does. Switching one on in Settings switches the other off on that computer, and the worker does not
+  run while Chrome's is on.
+- **Another account, a copied profile.** A computer knows its file by the last 10 savings of it. One whose file is no longer there starts as a new one, and takes nothing
   for deleted. One that finds that another saved its file takes a name of its own.
 - **Changed by someone else.** Another program that may write to the Drive could put anything in a file. Its private
   properties, which only Noteme can write, have the SHA-256 of its content: one that does not match is not read, and its
   computer saves it again.
-- **Pictures** are files of their own, sent once. Those no note shows any more are not deleted from Drive.
+- **Pictures** are files of their own, sent once, and looked for again once a day. Those no note shows any more are not deleted from Drive.
 
 The file is gzip-compressed text with one JSON record a line, not encrypted, and is read as carefully as a backup:
 
 ```json
 { "format": "noteme-sync", "version": 1 }
-{ "type": "note", "card": { "id": "…" }, "text": { "id": "…" }, "marks": { "card": { "clock": { "<computer>": 1798027200000 }, "at": 1798027200000 }, "text": { "clock": {}, "at": 0 } } }
+{ "type": "note", "card": { "id": "…" }, "text": { "id": "…" }, "marks": { "card": { "clock": { "<computer>": 1798027200000 }, "at": 1798027200000 }, "place": { "clock": {}, "at": 0 }, "text": { "clock": {}, "at": 0, "past": ["<hash>"] } } }
 { "type": "plan", "plan": { "id": "…" }, "clock": {}, "at": 0 }
 { "type": "workspace", "workspace": { "id": "…" }, "clock": {}, "at": 0 }
-{ "type": "deleted", "kind": "text", "id": "…", "was": "<hash>", "clock": {}, "at": 0 }
+{ "type": "deleted", "kind": "text", "id": "…", "past": ["<hash>"], "clock": {}, "at": 0 }
 { "type": "end", "records": 4 }
 ```
 
