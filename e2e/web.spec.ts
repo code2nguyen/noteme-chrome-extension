@@ -73,6 +73,35 @@ const saved = (page: Page, title: string) =>
     )
     .toContain(title);
 
+/** `count` notes last written in three months ago, "Note 0" first: the board keeps ten, the others are Older notes. */
+const seedOldNotes = (page: Page, count: number) =>
+  page.evaluate((count) => {
+    const set = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
+    const date = new Date(Date.now() - 90 * 86_400_000).toISOString();
+    const ids = Array.from({ length: count }, (_, index) => `old-${index}`);
+    set('_ART_BOARD_ITEM__IDS', ids);
+    set('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard', ids);
+    ids.forEach((id, order) => {
+      set(`ART_BOARD_ITEM__${id}`, {
+        id,
+        boardId: 'defaultArtBoard',
+        extensionId: 'ntm-text-note-element',
+        colorIndex: 0,
+        gridPosition: { order, rows: 10, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
+        properties: {},
+        modifiedDate: date,
+      });
+      set(`ITEM_DATA__${id}`, {
+        id,
+        dataType: 'markdown',
+        empty: false,
+        data: `Note ${order}`,
+        createdDate: date,
+        modifiedDate: date,
+      });
+    });
+  }, count);
+
 test.beforeEach(async ({ page }) => {
   await mockPhotoSources(page);
   await page.goto('/');
@@ -788,6 +817,42 @@ test('delete a note', async ({ page }) => {
   await expect(page.locator('ntm-note-card')).toHaveCount(0);
   const keys = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('ITEM_DATA__')));
   expect(keys).toEqual([]);
+});
+
+test('the header takes a second row rather than run off the window, and the Archive keeps to what is left', async ({
+  page,
+}) => {
+  // All it can hold, in the language with the longest words.
+  await seedOldNotes(page, 13);
+  await page.evaluate(() => {
+    const key = 'noteme-dev:ITEM_DATA__old-0';
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), data: 'Courses #maison' }));
+    localStorage.setItem('noteme-settings', JSON.stringify({ language: 'fr', features: ['plan'] }));
+  });
+  await page.reload();
+  await openBoard(page);
+  for (const item of ['.navbar__tags', 'ntm-today-agenda', '.navbar__older']) {
+    await expect(page.locator(item)).toBeVisible();
+  }
+  const overflow = () =>
+    page.evaluate(() => {
+      const { scrollWidth, scrollHeight, clientWidth, clientHeight } = document.documentElement;
+      return { sideways: scrollWidth - clientWidth, down: scrollHeight - clientHeight };
+    });
+  for (const width of [390, 700, 1000, 1300, 1500]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(async () => (await overflow()).sideways, `in a window of ${width}px`).toBe(0);
+    await expect(page.locator('.navbar__settings')).toBeInViewport({ ratio: 1 });
+  }
+
+  await card(page).getByRole('button', { name: 'Actions de la note' }).click();
+  await card(page).locator('c2-menu-item[value="archive"]').click();
+  await page.locator('.navbar__archive').click();
+  await expect(archiveRows(page)).toHaveCount(1);
+  for (const width of [1000, 1500]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(overflow, `the Archive in a window of ${width}px`).toEqual({ sideways: 0, down: 0 });
+  }
 });
 
 test('search finds a note and highlights it, and opens a page', async ({ page }) => {
@@ -3091,31 +3156,8 @@ test('Older notes fits a narrow window in French: its kinds scroll in their row,
   page,
 }) => {
   await page.setViewportSize({ width: 520, height: 930 });
+  await seedOldNotes(page, 40);
   await page.evaluate(() => {
-    const set = (key: string, value: unknown) => localStorage.setItem(`noteme-dev:${key}`, JSON.stringify(value));
-    const date = new Date(Date.now() - 90 * 86_400_000).toISOString();
-    const ids = Array.from({ length: 40 }, (_, index) => `old-${index}`);
-    set('_ART_BOARD_ITEM__IDS', ids);
-    set('_ART_BOARD__ART_BOARD_ITEM_IDS__defaultArtBoard', ids);
-    ids.forEach((id, order) => {
-      set(`ART_BOARD_ITEM__${id}`, {
-        id,
-        boardId: 'defaultArtBoard',
-        extensionId: 'ntm-text-note-element',
-        colorIndex: 0,
-        gridPosition: { order, rows: 10, screenColumns: { Large: 3, Medium: 3, Small: 3, XSmall: 1 } },
-        properties: {},
-        modifiedDate: date,
-      });
-      set(`ITEM_DATA__${id}`, {
-        id,
-        dataType: 'markdown',
-        empty: false,
-        data: `Note ${order}`,
-        createdDate: date,
-        modifiedDate: date,
-      });
-    });
     localStorage.setItem(
       'noteme-settings',
       JSON.stringify({ ...JSON.parse(localStorage.getItem('noteme-settings') ?? '{}'), language: 'fr' }),

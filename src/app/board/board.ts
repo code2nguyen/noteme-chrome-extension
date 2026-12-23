@@ -138,6 +138,7 @@ const NO_TAGS: string[] = [];
   templateUrl: './board.html',
   styleUrl: './board.scss',
   host: {
+    '[style.--navbar-height.px]': 'barHeight()',
     '(window:scroll)': 'onScroll()',
     '(document:keydown)': 'onKey($event)',
     '(document:visibilitychange)': 'onVisibilityChange()',
@@ -392,6 +393,10 @@ export class Board {
     this.router.navigate([], { queryParams: { tag: tags.length > 0 ? tags : null }, queryParamsHandling: 'merge' });
   }
 
+  private readonly bar = viewChild.required<ElementRef<HTMLElement>>('bar');
+  /** The bar's height, more than one row's in a narrow window: the Archive and the empty board take what it leaves. */
+  readonly barHeight = signal(72);
+
   readonly olderOpen = signal(false);
   /** The Older notes sheet's filters: a kind (or all of them) and words. */
   readonly olderKind = signal<'all' | NoteKind>('all');
@@ -530,15 +535,18 @@ export class Board {
     this.deviceSync.sync();
     this.handleHomeActions();
     this.workspaces.selectedElsewhere.pipe(takeUntilDestroyed()).subscribe((id) => this.followWorkspace(id));
+    const barWatch = new ResizeObserver(() => this.barHeight.set(this.bar().nativeElement.offsetHeight));
     inject(DestroyRef).onDestroy(() => {
       this.boardLoadedSubscription.unsubscribe();
       clearTimeout(this.newMenuTimer);
       this.newHoverWatch.abort();
+      barWatch.disconnect();
     });
-    // A click on New writes a note; resting on it opens the menu of every kind.
-    afterNextRender(() =>
-      this.newMenu()?.nativeElement.addEventListener('click', (event) => this.onNewClick(event), true),
-    );
+    afterNextRender(() => {
+      barWatch.observe(this.bar().nativeElement);
+      // A click on New writes a note; resting on it opens the menu of every kind.
+      this.newMenu()?.nativeElement.addEventListener('click', (event) => this.onNewClick(event), true);
+    });
   }
 
   /**
