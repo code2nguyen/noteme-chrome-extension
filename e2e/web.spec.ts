@@ -2697,7 +2697,8 @@ test('a Table note edits named columns and cells, manages rows and columns, and 
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(card).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // The header folds with the next frame.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await expect(card.getByRole('button', { name: 'Add a row' })).toHaveCount(0);
   await card.screenshot({ path: 'test-results/screenshots/table-note-mobile.png' });
   await page.setViewportSize({ width: 1440, height: 900 });
