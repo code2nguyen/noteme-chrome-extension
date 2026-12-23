@@ -1337,6 +1337,79 @@ test.describe('undo after Delete', () => {
     await expect(back).toHaveClass(/note--blink/);
   });
 
+  test('a note brought back is shown whatever the tags picked, or the message says where it is', async ({ page }) => {
+    await page.evaluate(() =>
+      localStorage.setItem(
+        'noteme-dev:WORKSPACE__work',
+        JSON.stringify({
+          id: 'work',
+          name: 'Work',
+          icon: 'work',
+          color: 'blue',
+          order: 1,
+          createdDate: '2026-01-01T00:00:00.000Z',
+          modifiedDate: '2026-01-01T00:00:00.000Z',
+        }),
+      ),
+    );
+    await page.reload();
+    await openBoard(page);
+    const pick = (name: string, exact = true) =>
+      page.locator('.navbar__workspace').getByRole('button', { name, exact }).click();
+    const switchTo = async (id: string) => {
+      await pick('Switch or manage workspaces');
+      await page.locator(`.navbar__workspace c2-menu-item[value="workspace:${id}"]`).click();
+    };
+    for (const text of ['Meeting #work', 'Groceries']) {
+      await newNote(page);
+      await page.keyboard.type(text);
+    }
+    await expect(page.locator('.navbar__tags')).toBeVisible();
+
+    // Deleted, then the board is filtered by a tag it does not have.
+    await deleteFromCard(page.locator('ntm-note-card', { hasText: 'Groceries' }));
+    await page.locator('.navbar__tags').click();
+    await page.locator('.tags-picker__sticker').click();
+    await page.keyboard.press('Escape');
+    await expect(texts(page)).toHaveText([/Meeting/]);
+    await undo(page);
+    await expect(page.locator('ntm-note-card.note--blink', { hasText: 'Groceries' })).toHaveCount(1);
+    await expect(toast(page)).toHaveText(/“Groceries” is back\s*$/);
+
+    // Brought back from another workspace, and from the Archive.
+    await deleteFromCard(page.locator('ntm-note-card', { hasText: 'Groceries' }));
+    await switchTo('work');
+    await undo(page);
+    await expect(toast(page)).toContainText('“Groceries” is back in My notes');
+    await expect(page.locator('ntm-note-card')).toHaveCount(0);
+    await switchTo('default');
+    await deleteFromCard(page.locator('ntm-note-card', { hasText: 'Groceries' }));
+    await page.locator('.navbar__archive').click();
+    await undo(page);
+    await expect(toast(page)).toContainText('“Groceries” is back in My notes');
+    await pick('My notes');
+    await expect(page.locator('ntm-note-card', { hasText: 'Groceries' })).toHaveCount(1);
+  });
+
+  test('an archived page brought back is said to be in the Archive', async ({ page }) => {
+    await openBoard(page);
+    await newPage(page);
+    await page.keyboard.type('Old plan');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Kept for later');
+    await expect(page.locator('.page-bar__status')).toHaveText(/^Saved/);
+    await page.locator('ntm-page-view .page-bar c2-menu c2-icon-button').last().click();
+    await page.locator('ntm-page-view c2-menu-item[value="archive"]').click();
+    await page.locator('.navbar__archive').click();
+    await archivePreview(page).locator('c2-button', { hasText: 'Open' }).click();
+    await page.locator('ntm-page-view .page-bar c2-menu c2-icon-button').last().click();
+    await page.locator('ntm-page-view c2-menu-item[value="delete"]').click();
+    await undo(page);
+    await expect(toast(page)).toContainText('“Old plan” is back in Archive');
+    await page.locator('.navbar__archive').click();
+    await expect(archiveRows(page)).toHaveText([/Old plan/]);
+  });
+
   test('a note pinned from the Older notes goes back to them, unless it was put away meanwhile', async ({ page }) => {
     await seedOldNotes(page, 13);
     await page.reload();

@@ -23,6 +23,8 @@ export class NoteDeletion {
 
   /** A note just brought back, for the board to show. */
   readonly undone = new Subject<ArtBoardItem>();
+  /** What says a note is back, when the board on screen does not show it: the board tells where it is. */
+  backElsewhere?: (item: ArtBoardItem, title: string) => string | null;
 
   async delete(item: ArtBoardItem): Promise<void> {
     const deleted = await this.dataService.deleteNote(item);
@@ -38,7 +40,7 @@ export class NoteDeletion {
         return { kind: 'failed', message: this.t('common.undeleteFailed', title) };
       }
       this.undone.next(back);
-      return { kind: 'done', message: this.t('common.undeleted', title) };
+      return { kind: 'done', message: this.backElsewhere?.(back, title) ?? this.t('common.undeleted', title) };
     });
   }
 }

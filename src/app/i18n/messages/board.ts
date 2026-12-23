@@ -142,6 +142,8 @@ export const boardEn = {
   'board.older.none': 'No older note matches.',
   'board.toast.back': (count: number, title: string) =>
     count === 1 ? `“${title}” is back on the board` : `${count} notes are back on the board`,
+  /** A deletion undone, when the note is in another workspace than the one shown, or in the Archive. */
+  'board.toast.backIn': (title: string, place: string) => `“${title}” is back in ${place}`,
   'board.toast.pinned': (title: string) => `“${title}” is pinned to the board`,
   'board.toast.unpinned': (title: string) => `“${title}” is no longer pinned`,
 };

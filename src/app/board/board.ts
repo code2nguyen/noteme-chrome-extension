@@ -33,7 +33,7 @@ import { DeviceSyncService } from '../services/device-sync.service';
 import { NoteDeletion } from '../services/note-deletion';
 import { FULL_SCREEN, SearchSuggestion, searchShortcut, searchSuggestions } from '../services/search-results';
 import { itemTags } from '../services/search-index';
-import { getCurrentDate, isNotNullOrUndefined, uuid } from '../services/utils';
+import { cutShort, getCurrentDate, isNotNullOrUndefined, uuid } from '../services/utils';
 import { parseSheet, sheetLines } from '../sheet/sheet-doc';
 import { ArtBoardItemApiActions, ItemDataActions } from '../store/actions';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
@@ -113,6 +113,9 @@ const NEW_KINDS: Record<string, ExtensionId> = {
 /** A tag among the search results: its row's id is this, then the tag. */
 const TAG_RESULT = 'tag:';
 const NO_TAGS: string[] = [];
+
+/** The most characters of a workspace's name a message quotes beside a note's title: it keeps to two lines. */
+const PLACE_LENGTH = 20;
 
 /**
  * Every note in one place, newest first. Quick notes and to-do lists are worked on right on their card; pages and
@@ -546,6 +549,7 @@ export class Board {
     // The sheet lies over the bell: what is deleted in it can be undone for a minute once it is closed.
     toObservable(this.olderOpen).subscribe((open) => this.toasts.bellCovered(open));
     this.toasts.said.pipe(takeUntilDestroyed()).subscribe((text) => this.sayInOlder(text));
+    this.deletion.backElsewhere = (item, title) => this.backElsewhere(item, title);
     const barWatch = new ResizeObserver(() => this.barHeight.set(this.bar().nativeElement.offsetHeight));
     inject(DestroyRef).onDestroy(() => {
       this.boardLoadedSubscription.unsubscribe();
@@ -554,6 +558,7 @@ export class Board {
       barWatch.disconnect();
       this.toasts.bellCovered(false);
       this.olderAnnouncer?.destroy();
+      this.deletion.backElsewhere = undefined;
     });
     afterNextRender(() => {
       barWatch.observe(this.bar().nativeElement);
@@ -977,12 +982,33 @@ export class Board {
     void this.deletion.delete(item);
   }
 
-  /** A deleted note is back where it was: lit up, and on the board whatever its age, as it may be an older one. */
+  /**
+   * A deleted note is back where it was: lit up, and on the board whatever its age or its tags, as it may be an older
+   * one, or not have those picked.
+   */
   private showUndone(item: ArtBoardItem): void {
-    if (item.boardId) {
-      this.reveal(item.id);
-      this.highlight(item.id);
+    if (!item.boardId) {
+      return;
     }
+    this.reveal(item.id);
+    if (this.workspaces.resolve(item.workspaceId) !== this.workspaceId() || !this.inNotesView()) {
+      return;
+    }
+    if (this.pickedTags().length > 0) {
+      this.keptUnderTags.ids.add(item.id);
+    }
+    this.highlight(item.id);
+  }
+
+  /** The message for a note brought back where this board does not show it: in another workspace, or the Archive. */
+  private backElsewhere(item: ArtBoardItem, title: string): string | null {
+    if (!item.boardId) {
+      return this.inNotesView() ? this.t('board.toast.backIn', title, this.t('common.archive')) : null;
+    }
+    const workspace = this.workspaces.resolve(item.workspaceId);
+    return this.inNotesView() && workspace === this.workspaceId()
+      ? null
+      : this.t('board.toast.backIn', title, cutShort(this.workspaces.name(workspace), PLACE_LENGTH));
   }
 
   /** Says a message in the Older notes sheet while it is open: the page's own region (app.ts) is inert behind it. */
