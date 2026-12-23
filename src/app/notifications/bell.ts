@@ -32,6 +32,8 @@ export class Bell {
   readonly t = inject(I18n).t;
   readonly messages = this.toasts.recent;
   readonly unseen = this.toasts.unseen;
+  /** The message of the moment, drawn under the bell. */
+  readonly message = this.toasts.current;
   readonly open = this.toasts.listOpen;
   private readonly panel = viewChild.required<ElementRef<Overlay>>('panel');
 
@@ -48,8 +50,12 @@ export class Bell {
     this.toasts.listToggled((event as ToggleEvent).newState === 'open');
   }
 
-  /** The panel stays open for as long as there is something else to undo. */
-  undo(message: RecentMessage): void {
+  /**
+   * The panel stays open for as long as there is something else to undo. The button goes once it is used: the focus it
+   * had goes to its row, not to the page behind the panel.
+   */
+  undo(message: RecentMessage, event: Event): void {
+    (event.currentTarget as HTMLElement).closest('li')?.focus({ preventScroll: true });
     this.toasts.undo(message);
     if (!this.messages().some(({ undo }) => undo)) {
       this.panel().nativeElement.open = false;

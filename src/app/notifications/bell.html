@@ -8,9 +8,13 @@
     [attr.aria-label]="t('common.notifications') + (messages().length > 0 ? ': ' + messages().length : '')"
   >
     <c2-feather-bell slot="prefix-icon"></c2-feather-bell>
-    <c2-tooltip delay="800">{{ t('common.notifications') }}</c2-tooltip>
+    <!-- Not while a message is on screen: it is where the tooltip opens, which would cover its words. -->
+    @if (!message()) {
+      <c2-tooltip delay="800">{{ t('common.notifications') }}</c2-tooltip>
+    }
   </c2-button>
 </c2-indicator>
+<!-- Not a c2-notification-center: its items have no action, which Undo is (code2nguyen/web-components#699). -->
 <c2-overlay #panel id="notifications" placement="bottom-end" free-width (toggle)="onToggle($event)">
   <section class="notifications" role="dialog" [attr.aria-label]="t('common.notifications')">
     <div class="notifications__header">
@@ -20,7 +24,7 @@
     @if (messages().length > 0) {
       <ul class="notifications__list">
         @for (message of messages(); track message.id) {
-          <li class="notifications__row">
+          <li class="notifications__row" tabindex="-1">
             <ntm-message-icon
               class="notifications__icon"
               [style.background]="'var(--ntm-toast-' + message.kind + ')'"
@@ -28,7 +32,7 @@
             />
             <span class="notifications__text">{{ message.message }}</span>
             @if (message.undo) {
-              <c2-button class="notifications__undo" (click)="undo(message)">{{ t('common.undo') }}</c2-button>
+              <c2-button class="notifications__undo" (click)="undo(message, $event)">{{ t('common.undo') }}</c2-button>
             }
           </li>
         }

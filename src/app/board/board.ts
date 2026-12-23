@@ -16,6 +16,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { ActivatedRoute, Router } from '@angular/router';
 import { Actions, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
+import { LiveAnnouncer } from '@c2n/core/live-region.js';
 import type { Autocomplete, AutocompleteSelectEventDetail } from '@c2n/components/autocomplete';
 import type { MasonryLayoutChangeDetail, MasonryLayoutSnapshot } from '@c2n/components/masonry';
 import type { Menu, MenuSelectEventDetail } from '@c2n/components/menu';
@@ -402,6 +403,8 @@ export class Board {
   readonly barHeight = signal(72);
 
   readonly olderOpen = signal(false);
+  private readonly olderAnnouncerRoot = viewChild.required<ElementRef<HTMLElement>>('olderAnnouncer');
+  private olderAnnouncer?: LiveAnnouncer;
   /** The Older notes sheet's filters: a kind (or all of them) and words. */
   readonly olderKind = signal<'all' | NoteKind>('all');
   readonly olderQuery = signal('');
@@ -540,12 +543,17 @@ export class Board {
     this.handleHomeActions();
     this.workspaces.selectedElsewhere.pipe(takeUntilDestroyed()).subscribe((id) => this.followWorkspace(id));
     this.deletion.undone.pipe(takeUntilDestroyed()).subscribe((item) => this.showUndone(item));
+    // The sheet lies over the bell: what is deleted in it can be undone for a minute once it is closed.
+    toObservable(this.olderOpen).subscribe((open) => this.toasts.bellCovered(open));
+    this.toasts.said.pipe(takeUntilDestroyed()).subscribe((text) => this.sayInOlder(text));
     const barWatch = new ResizeObserver(() => this.barHeight.set(this.bar().nativeElement.offsetHeight));
     inject(DestroyRef).onDestroy(() => {
       this.boardLoadedSubscription.unsubscribe();
       clearTimeout(this.newMenuTimer);
       this.newHoverWatch.abort();
       barWatch.disconnect();
+      this.toasts.bellCovered(false);
+      this.olderAnnouncer?.destroy();
     });
     afterNextRender(() => {
       barWatch.observe(this.bar().nativeElement);
@@ -974,6 +982,14 @@ export class Board {
     if (item.boardId) {
       this.reveal(item.id);
       this.highlight(item.id);
+    }
+  }
+
+  /** Says a message in the Older notes sheet while it is open: the page's own region (app.ts) is inert behind it. */
+  private sayInOlder(text: string): void {
+    if (this.olderOpen()) {
+      this.olderAnnouncer ??= new LiveAnnouncer({ root: this.olderAnnouncerRoot().nativeElement });
+      this.olderAnnouncer.announce(text);
     }
   }
 

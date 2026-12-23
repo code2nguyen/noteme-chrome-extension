@@ -373,6 +373,8 @@
   <span slot="title"
     >{{ t('board.older') }} <span class="older__count">· {{ older().length }}</span></span
   >
+  <!-- Where what is done in the sheet is said to a screen reader: outside of a modal dialog it would be inert. -->
+  <div #olderAnnouncer></div>
   <p class="older__intro">{{ t('board.older.intro') }}</p>
   <!-- The filter field takes the row; the kind is picked at its end, so the row fits a narrow panel in any language. -->
   <div class="older__filters">

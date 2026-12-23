@@ -363,13 +363,24 @@ c2-notepad[pad='memo'] {
   --c2-spreadsheet__reference-1--color: var(--c2-theme--color-primary);
 }
 
-// Every view's messages (Toasts), for a screen reader only: a toast is not announced if it comes with its words in it.
-.app__said {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+// A message whose toast could not be read (app.ts): its words alone, about where the toast would be.
+.app__plain {
+  position: fixed;
+  top: 72px;
+  right: 16px;
+  z-index: 100;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 9px 18px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: var(--ntm-toast-deleted);
+  box-shadow: var(--ntm-shadow);
+  color: var(--ntm-toast-ink);
+  font-size: calc(14px * var(--ntm-text-scale));
+  pointer-events: none;
+
+  &:empty {
+    display: none;
+  }
 }

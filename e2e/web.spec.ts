@@ -1084,7 +1084,7 @@ test.describe('undo after Delete', () => {
     await expect(toast(page)).toBeHidden();
     await shot(page, '06c-notifications');
 
-    // Undone, a message says so where it was: no other row moves.
+    // Undone, a message says so where it was: no other row moves, and it is not on screen again once the list closes.
     const last = await rows(page).nth(2).boundingBox();
     await rows(page).nth(1).getByRole('button', { name: 'Undo' }).click();
     await expect(rows(page)).toHaveText([/“Note 2” deleted/, /“Note 1” is back/, /“Note 0” deleted/]);
@@ -1094,6 +1094,7 @@ test.describe('undo after Delete', () => {
     // From the keyboard, the others: with nothing left to undo it closes, and the focus is back on the bell.
     await page.keyboard.press('Escape');
     await expect(notifications(page)).toBeHidden();
+    await expect(toast(page)).toBeHidden();
     await bell(page).focus();
     await page.keyboard.press('Enter');
     await expect(notifications(page)).toBeVisible();
@@ -1101,7 +1102,11 @@ test.describe('undo after Delete', () => {
       await page.keyboard.press('Tab');
       await expect.poll(focused).toBe('Undo');
       await page.keyboard.press('Enter');
-      await expect(texts(page).filter({ hasText: text })).toHaveCount(1);
+      // The button is gone, and the board went to the note: the keyboard is still in the list, on the row.
+      await expect(page.locator('ntm-note-card.note--blink', { hasText: text })).toHaveCount(1);
+      if (text === 'Note 2') {
+        await expect(rows(page).first()).toBeFocused();
+      }
     }
     await expect(notifications(page)).toBeHidden();
     await expect(bell(page)).toBeFocused();
@@ -1117,6 +1122,95 @@ test.describe('undo after Delete', () => {
     await bell(page).click();
     await expect(notifications(page)).toContainText('Nothing right now.');
     await expect(rows(page)).toHaveCount(0);
+  });
+
+  test('a message is said to a screen reader each time, and the bell’s tooltip never covers it', async ({ page }) => {
+    await openBoard(page);
+    for (const count of [1, 2]) {
+      await newNote(page);
+      await page.keyboard.type('Milk');
+      await expect(texts(page)).toHaveCount(1);
+      await deleteFromCard(card(page));
+      await expect(texts(page)).toHaveCount(0);
+      // The same words as before, said again.
+      await expect(page.locator('body > [data-c2-live-region] [aria-live="polite"] > *')).toHaveText(
+        Array.from({ length: count }, () => '“Milk” deleted'),
+      );
+    }
+    const tooltip = page.locator('ntm-bell c2-tooltip');
+    await bell(page).hover();
+    await expect(toast(page)).toBeVisible();
+    await expect(tooltip).toHaveCount(0);
+    await expect(toast(page)).toBeHidden();
+    await page.mouse.move(5, 400);
+    await bell(page).hover();
+    await expect(tooltip).toHaveJSProperty('open', true);
+  });
+
+  /** What the browser draws over the page, the last on top: the class of each element, or its tag's name. */
+  const topLayer = async (page: Page): Promise<string[]> => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('DOM.getDocument', { depth: 0 });
+    const { nodeIds } = await cdp.send('DOM.getTopLayerElements');
+    const names = [];
+    for (const nodeId of nodeIds) {
+      const { node } = await cdp.send('DOM.describeNode', { nodeId });
+      const at = node.attributes?.indexOf('class') ?? -1;
+      names.push(at < 0 ? node.localName : node.attributes![at + 1]);
+    }
+    await cdp.detach();
+    return names.filter((name) => name !== '::backdrop' && name !== '');
+  };
+
+  test('a message is over a sheet opened after it, and said in it, and its minute starts once the bell is back', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await seedOldNotes(page, 13);
+    await page.reload();
+    await openBoard(page);
+    const older = page.locator('c2-sheet.older');
+    const labels = older.locator('.older__label');
+    await deleteFromCard(card(page));
+    await expect(toast(page)).toBeVisible();
+    await page.locator('.navbar__older').click();
+    // One left the board, so the most recent of the older ones took its place.
+    await expect(labels).toHaveCount(2);
+    const name = await labels.first().innerText();
+    const note = older.locator('.older__note').first();
+    await note.locator('.older__summary').click();
+    await note.getByRole('button', { name: 'More actions' }).click();
+    await note.locator('c2-menu-item[value="delete"]').click();
+    await expect(toast(page)).toContainText(`“${name}” deleted`);
+    expect((await topLayer(page)).at(-1), 'the message is over the sheet').toBe('toast');
+    await expect(older.getByRole('log').filter({ hasText: `“${name}” deleted` })).toHaveCount(1);
+
+    // The bell is out of reach under the sheet: the minute waits.
+    await page.clock.fastForward(90_000);
+    await page.keyboard.press('Escape');
+    await expect(older).not.toHaveAttribute('open');
+    await page.clock.fastForward(50_000);
+    await undo(page);
+    await expect(page.locator('ntm-note-card', { hasText: name })).toHaveClass(/note--blink/);
+  });
+
+  test('a message whose toast could not be read is its words alone', async ({ page, errors }) => {
+    await page.route(/chunk-.*\.js$/, async (route) => {
+      const response = await route.fetch();
+      const code = await response.text();
+      await (code.includes('ntm-toast`') || code.includes('"ntm-toast"') ? route.abort() : route.fulfill({ response }));
+    });
+    await page.reload();
+    await openBoard(page);
+    await newNote(page);
+    await page.keyboard.type('Milk');
+    await deleteFromCard(card(page));
+    await expect(page.locator('.app__plain')).toHaveText('“Milk” deleted');
+    await expect(toast(page)).toHaveCount(0);
+    await expect(page.locator('.app__plain')).toBeHidden();
+    // The read that failed is all the page complains of.
+    expect(errors.filter((error) => !/ERR_FAILED|dynamically imported|NG0?750|defer/i.test(error))).toEqual([]);
+    errors.length = 0;
   });
 
   test('a note with nothing written goes without a message: there is nothing to bring back', async ({ page }) => {
