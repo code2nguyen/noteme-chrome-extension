@@ -114,6 +114,14 @@ export class PlanService {
     return findPlan(this.state(), id);
   }
 
+  /** Take in what this tab wrote to the storage itself (a backup restored): its own changes are not told to it. */
+  reload(): void {
+    this.storage.get(PLAN_KEY).subscribe({
+      next: (raw) => this.loaded() && this.state.set(parsePlans(raw)),
+      error: (error: unknown) => console.error('Could not read the plans', error),
+    });
+  }
+
   private change(apply: (items: PlanItem[]) => PlanItem[]): void {
     if (this.loaded()) {
       this.write(apply(this.state()));

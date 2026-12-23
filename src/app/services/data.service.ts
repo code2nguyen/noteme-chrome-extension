@@ -164,11 +164,7 @@ export class DataService {
    * nothing to bring back: nothing is written in the note, or it could not be deleted.
    */
   async deleteNote(artBoardItem: ArtBoardItem): Promise<DeletedNote | null> {
-    let inStore: ItemData | undefined;
-    this.store
-      .select(selectItemDataById(artBoardItem.id))
-      .pipe(take(1))
-      .subscribe((itemData) => (inStore = itemData));
+    const inStore = this.inStore(artBoardItem.id);
     const edit = this.unsaved.get(artBoardItem.id);
     // Asked first: the board a page's deletion leads to may clean the images up at once (image-cleanup.ts).
     this.keepImages([inStore, edit]);
@@ -263,6 +259,25 @@ export class DataService {
       empty: false,
       modifiedDate: getCurrentDate(),
     };
+  }
+
+  /** A note's data, as stored, with the words typed in this tab and not saved yet: what a backup takes. */
+  asTyped(itemDataId: string, stored: ItemData | undefined): ItemData | undefined {
+    const edit = this.unsaved.get(itemDataId);
+    if (!edit) {
+      return stored;
+    }
+    const written = stored && !stored.empty ? stored : this.inStore(itemDataId);
+    return this.withEdit(normalizeItemData(written ?? createEmptyItemData(itemDataId)), edit);
+  }
+
+  private inStore(itemDataId: string): ItemData | undefined {
+    let itemData: ItemData | undefined;
+    this.store
+      .select(selectItemDataById(itemDataId))
+      .pipe(take(1))
+      .subscribe((found) => (itemData = found));
+    return itemData;
   }
 
   /** The images of a note being deleted stay for as long as it can come back. Without IndexedDB there are none. */

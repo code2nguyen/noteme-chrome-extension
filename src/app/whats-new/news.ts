@@ -14,6 +14,7 @@ export interface NewsEntry {
 }
 
 export const NEWS = [
+  { id: 'backup-file', version: 'next' },
   { id: 'undo-bell', version: 'next' },
   { id: 'more-menu', version: 'next' },
 ] as const satisfies readonly NewsEntry[];

@@ -1,0 +1,113 @@
+// A group of the settings sheet (settings-panel.scss): the same heading and rows.
+.backup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 20px;
+}
+
+.backup__head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.backup__title {
+  margin: 0;
+  font:
+    600 12px 'RedHatDisplay',
+    system-ui,
+    sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c2-theme--color-on-surface-variant);
+}
+
+.backup__help {
+  --c2-toggletip--font-size: calc(14px * var(--ntm-text-scale));
+  --c2-toggletip--max-width: 320px;
+}
+
+.backup__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 52px;
+  font-size: calc(15px * var(--ntm-text-scale));
+}
+
+.backup__what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 160px;
+}
+
+.backup__description {
+  font-size: calc(13px * var(--ntm-text-scale));
+  line-height: 1.4;
+  color: var(--c2-theme--color-on-surface-variant);
+}
+
+.backup__button {
+  --c2-button__container--font-size: calc(14px * var(--ntm-text-scale));
+}
+
+// Next to Restore, which is what the user came for.
+.backup__cancel {
+  --c2-button__container--background-color: transparent;
+  --c2-button__container--color: var(--c2-theme--color-on-surface);
+  --c2-button__container--border: 1px solid var(--ntm-line);
+  --c2-button__container__hover--background-color: var(--c2-theme--color-surface-container);
+  --c2-button__container__hover--color: var(--c2-theme--color-on-surface);
+}
+
+.backup__answer {
+  outline: none;
+}
+
+.backup__banner {
+  margin: 8px 0;
+  --c2-banner__container--font-size: calc(14px * var(--ntm-text-scale));
+}
+
+.backup__preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 16px;
+  border: 1px solid var(--ntm-line);
+  border-radius: 12px;
+}
+
+.backup__file {
+  margin: 0;
+  font-size: calc(15px * var(--ntm-text-scale));
+  font-weight: 600;
+}
+
+.backup__text {
+  margin: 0;
+  font-size: calc(14px * var(--ntm-text-scale));
+  line-height: 1.5;
+  color: var(--c2-theme--color-on-surface-variant);
+}
+
+.backup__plan {
+  margin: 0;
+  padding-inline-start: 20px;
+  font-size: calc(14px * var(--ntm-text-scale));
+  line-height: 1.5;
+}
+
+.backup__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}

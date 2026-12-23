@@ -168,3 +168,40 @@ export function nextDay(page: Page): Promise<void> {
     localStorage.setItem('noteme-background', JSON.stringify({ ...state, shownAt: Date.now() - 2 * 86_400_000 }));
   });
 }
+
+/** Settings › Backup, opened over the page shown. */
+export async function openBackup(page: Page): Promise<Locator> {
+  const panel = page.locator('ntm-backup-panel');
+  // By the URL: a sheet that is closing is still there for a moment.
+  if (!/settings=1/.test(page.url())) {
+    await page.goto(page.url().split('#')[0] + '#/?settings=1');
+  }
+  await expect(panel.getByRole('heading', { name: 'Backup', exact: true })).toBeVisible();
+  return panel;
+}
+
+/** Save a backup from Settings, and return the file. */
+export async function saveBackup(page: Page): Promise<Buffer> {
+  const panel = await openBackup(page);
+  const downloaded = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Save a backup' }).click();
+  const download = await downloaded;
+  expect(download.suggestedFilename()).toMatch(/^noteme-backup-\d{4}-\d{2}-\d{2}\.jsonl\.gz$/);
+  return readFileSync(await download.path());
+}
+
+/** Choose a file to restore, in Settings › Backup. */
+export async function pickBackup(page: Page, buffer: Buffer): Promise<Locator> {
+  const panel = await openBackup(page);
+  const asked = page.waitForEvent('filechooser');
+  await panel.getByRole('button', { name: /^Restore from a backup/ }).click();
+  await (await asked).setFiles({ name: 'noteme-backup.jsonl.gz', mimeType: 'application/gzip', buffer });
+  return panel;
+}
+
+/** Choose a file and restore it: the answer is in the panel. */
+export async function restoreBackup(page: Page, buffer: Buffer): Promise<Locator> {
+  const panel = await pickBackup(page, buffer);
+  await panel.getByRole('button', { name: 'Restore', exact: true }).click();
+  return panel;
+}

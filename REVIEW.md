@@ -24,7 +24,9 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
   `PLAN__ITEMS`, `DEVICE__SETTINGS`, `noteme-settings`,
   `noteme-news-seen`) and the shape of each `DataType` are read by older and newer versions on other
   devices. A change to them needs a reader for the old shape, and a parser that falls back instead of throwing
-  (`parseSheet` is the pattern): one malformed record must not break the board.
+  (`parseSheet` is the pattern): one malformed record must not break the board. The backup file is one too
+  (`backup/backup-format.ts`, described in the README): a new kind of record, or a new place where something the user
+  made is kept, has to be in it, and `BACKUP_VERSION` goes up when an older Noteme would lose it.
 - **Empty versus archived.** An empty note is removed instead of archived. Check that a note with unsaved text is never
   treated as empty.
 
@@ -62,7 +64,7 @@ nits that Prettier or ESLint already settle, and findings in generated or build 
   returns). A new host is a privacy question as much as a code one. Commons answers are untrusted: credits are stripped
   to plain text and rendered by interpolation. Flag `innerHTML`, `bypassSecurityTrust*` or `[innerHTML]` fed with
   anything but a constant (`flow/box-menu.ts` uses a constant glyph table).
-- **Note content is untrusted too.** It can come from another device or from 2.x data. Markdown, page HTML, flow
+- **Note content is untrusted too.** It can come from another device, from 2.x data or from a backup file. Markdown, page HTML, flow
   labels and sheet cells must not run script or load remote content when rendered. A sheet formula must not reach
   outside its sheet.
 - Never log note text, and never send it anywhere.

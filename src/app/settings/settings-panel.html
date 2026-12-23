@@ -303,6 +303,10 @@
     </section>
   }
 
+  @defer (when open()) {
+    <ntm-backup-panel [open]="open()" />
+  }
+
   <section class="settings__group">
     <c2-button class="settings__news" aria-haspopup="dialog" (click)="whatsNew.openPanel()">
       <c2-phosphor-sparkle slot="prefix-icon"></c2-phosphor-sparkle>

@@ -164,7 +164,8 @@ export class WorkspaceService {
     });
   }
 
-  private async refresh(): Promise<void> {
+  /** Read the workspaces again: some were written without going through here (a backup restored). */
+  async refresh(): Promise<void> {
     const values = await firstValueFrom(this.storage.getByPrefix<unknown>(WORKSPACE_PREFIX));
     this.adopt(values.map(parseWorkspace).filter((workspace): workspace is Workspace => !!workspace));
     this.loaded.set(true);

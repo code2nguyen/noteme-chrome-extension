@@ -90,6 +90,9 @@ notifications permission. A click on a reminder opens the plan's week.
   Notes refused by a full sync storage are sent again once room is freed.
 - **Storage**: how much room the notes take on the computer, the images and photos kept with them, and, with sync on,
   how full Chrome sync is and how many notes wait for room in it.
+- **Backup**: save everything you made in one file, and restore from it, here or on another computer. Before anything is
+  written, Settings says what the file holds and what restoring will do. It adds and never deletes (see
+  [The backup file](#the-backup-file)).
 - **See what's new** opens the list of the latest features again (below).
 
 After an update with something worth telling, Home shows a **What's new** button with a dot. Nothing opens by itself.
@@ -133,6 +136,50 @@ record: an open Noteme tab (or the next one opened) sends it to `chrome.storage.
 
 `AGENTS.md` and `CLAUDE.md` hold the rules for coding agents (use a `c2-*` element for every control, check its API
 with the c2n MCP server, validate the markup); `npx c2n-skill install` refreshes the c2n skill and MCP configuration.
+
+## The backup file
+
+`noteme-backup-<date>.jsonl.gz` is gzip-compressed text (UTF-8) with one JSON record a line, so it can be read without
+Noteme. It is not encrypted. The code is in `src/app/backup`: `backup-format.ts` writes and reads the file,
+`backup-merge.ts` works out what a restore changes, `backup-restore.ts` reads the device and carries it out. None of
+them knows Angular or where the file is kept.
+
+The first line is the header, then come the records, and the last line counts them:
+
+```json
+{ "format": "noteme-backup", "version": 1, "created": "2026-12-23T12:00:00.000Z", "app": "3.0.10" }
+{ "type": "settings", "settings": { "theme": "dark" } }
+{ "type": "workspace", "workspace": { "id": "…", "name": "Work", "icon": "work", "color": "blue", "createdDate": "…", "modifiedDate": "…" } }
+{ "type": "plan", "plan": { "id": "…", "title": "Dentist", "date": "2027-01-05" } }
+{ "type": "note", "card": { "id": "…", "boardId": "defaultArtBoard" }, "text": { "id": "…", "dataType": "markdown", "data": "…" } }
+{ "type": "image", "id": "…", "mime": "image/png", "data": "<base64>" }
+{ "type": "end", "records": 5 }
+```
+
+- **What is in it.** Notes of every kind, archived ones included, as they are stored (`ART_BOARD_ITEM__<id>` and
+  `ITEM_DATA__<id>`): one from Noteme 2.x is in its own form, also of a kind Noteme no longer shows. Words typed and not
+  saved yet are there. So are the workspaces, the plans, the settings and the images the notes show.
+- **What is not.** What belongs to the device or the tab: `sourceId`, `trust` and `silent`, the `SYNC__` and `DEVICE__`
+  records, the photos of Home, whether the device syncs. Nor notes nothing was written in, deleted workspaces, and
+  images this device does not have.
+- **Version.** `version` goes up with any change an older Noteme would lose something by not knowing. A newer file is
+  refused; every older one is still read.
+- **Reading.** The file is not trusted: a record that is damaged, or is not what it says, is left out and counted, and a
+  field the app could not use is dropped. A file cut short gives what comes before the cut.
+
+Restoring compares notes by id, and by the ids a note had before (`replaces`):
+
+- A note that is not here comes back under a new id, as with Undo: it may have been deleted, and a deleted id is never
+  used again. Its card notes where it came from (`restoredFrom`: the id and date of the version restored), so the same
+  file restored twice adds nothing.
+- A note that is here keeps the newer version. The older one is only let go when nothing in it can be lost: it is in the
+  file, or `restoredFrom` shows it was not written in since both sides had it. Otherwise it goes to the Archive as a note
+  of its own. A note's place, colour, pin and workspace stay as they are here.
+- Plans have no date to compare: missing ones are added, the others are left alone. The settings come back only where
+  none were changed yet.
+- Each note is written whole or not at all, its words before its card. What could not be saved is said, and restoring the
+  file again completes it. The writes go through the same storage as any other, so sync, its quota and its 8 KB limit
+  work as usual.
 
 ## Develop
 

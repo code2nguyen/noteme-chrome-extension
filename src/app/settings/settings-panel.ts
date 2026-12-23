@@ -18,6 +18,7 @@ import type { Select } from '@c2n/components/select';
 import { formatRelativeTime } from '@c2n/components/relative-time';
 import type { Switch } from '@c2n/components/switch';
 import { LiveAnnouncer } from '@c2n/core/live-region.js';
+import { BackupPanel } from '../backup/backup-panel';
 import { PHOTO_THEMES, PhotoTheme } from '../home/background';
 import { I18n } from '../i18n/i18n.service';
 import { LANGUAGE_NAMES, LANGUAGES } from '../i18n/language';
@@ -40,6 +41,7 @@ import { formatBytes, readStorageUsage, StorageUsage } from './storage-usage';
 @Component({
   selector: 'ntm-settings-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [BackupPanel],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './settings-panel.html',
   styleUrl: './settings-panel.scss',

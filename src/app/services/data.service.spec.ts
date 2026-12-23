@@ -41,6 +41,35 @@ const saved: ItemData = {
   modifiedDate: '2026-01-02T00:00:00.000Z',
 };
 
+describe('asTyped', () => {
+  it('has the words still to be saved, over what is stored', () => {
+    const { service } = setUp(undefined);
+    expect(service.asTyped('gone', saved)).toBe(saved);
+    expect(service.asTyped('gone', undefined)).toBeUndefined();
+    service.updateDataItem({ id: 'gone', data: 'Bus at 23:00', properties: { tags: ['trip'] } });
+    expect(service.asTyped('gone', saved)).toMatchObject({
+      data: 'Bus at 23:00',
+      dataType: DataType.PAGE,
+      properties: { title: 'Trip', tags: ['trip'] },
+      createdDate: saved.createdDate,
+    });
+  });
+
+  it('has the first words of a note that was never saved', () => {
+    const { service } = setUp(undefined);
+    service.updateDataItem({ id: 'new', data: 'First', dataType: DataType.MARKDOWN });
+    expect(service.asTyped('new', undefined)).toMatchObject({ id: 'new', data: 'First', empty: false });
+    expect(service.asTyped('new', createEmptyItemData('new'))).toMatchObject({ data: 'First', empty: false });
+  });
+
+  it('reads a 2.x note as markdown once it is written in', () => {
+    const { service } = setUp(undefined);
+    const old = { ...saved, dataType: DataType.DELTA, data: { ops: [{ insert: 'eggs\n' }] } as unknown as string };
+    service.updateDataItem({ id: 'gone', properties: { title: 'Shopping' } });
+    expect(service.asTyped('gone', old)).toMatchObject({ dataType: DataType.MARKDOWN, data: 'eggs' });
+  });
+});
+
 /** The service over a store that holds `stored` for every note, and records what it is asked. */
 function setUp(stored: ItemData | undefined) {
   const actions = new Subject<Action>();
