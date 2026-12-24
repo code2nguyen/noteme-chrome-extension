@@ -370,6 +370,21 @@ export class SheetCard {
     if (this.fresh) {
       this.fresh = false;
       // Once the title field has closed and handed the focus back to its text.
+      setTimeout(() => {
+        // Saved with Ctrl+S, the title is still being written.
+        if (this.titleEdit()?.nativeElement.editing) {
+          this.fresh = true;
+          return;
+        }
+        this.sheet()?.nativeElement.renameColumn(0);
+      });
+    }
+  }
+
+  /** Enter closes a new sheet's title already saved with Ctrl+S, without a `change`: on to its first column too. */
+  onTitleEnter(): void {
+    if (this.fresh && this.title() && !this.titleEdit()?.nativeElement.editing) {
+      this.fresh = false;
       setTimeout(() => this.sheet()?.nativeElement.renameColumn(0));
     }
   }

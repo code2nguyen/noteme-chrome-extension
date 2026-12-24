@@ -8,6 +8,7 @@
       [attr.placeholder]="t('common.untitled.sheet')"
       [attr.label]="t('board.sheet.title')"
       (change)="onTitleChange($event)"
+      (keydown.enter)="onTitleEnter()"
       (edit-cancel)="endFresh()"
       (focusout)="endFresh()"
     ></c2-inline-edit>

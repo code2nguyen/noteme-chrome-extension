@@ -24,6 +24,9 @@ export const commonEn = {
   'common.deleted': (title: string) => `“${title}” deleted`,
   'common.undeleted': (title: string) => `“${title}” is back`,
   'common.undeleteFailed': (title: string) => `Couldn’t bring back “${title}”`,
+  /** The answers to Ctrl+S (⌘S). */
+  'common.saved': 'Saved',
+  'common.notSaved': 'Couldn’t save what you just wrote. Keep this tab open and try again.',
   /** The bell in the board's header: the messages of the last minute. */
   'common.notifications': 'Notifications',
   'common.notifications.period': 'In the last minute',

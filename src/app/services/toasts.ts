@@ -79,6 +79,22 @@ export class Toasts {
     this.say(entry, !this.open());
   }
 
+  /** Shows a message that answers a key, such as "Saved": on screen, but in the bell's list only while it is open. */
+  confirm(message: Message): void {
+    if (this.open()) {
+      this.show(message);
+    } else {
+      this.say(message, true);
+    }
+  }
+
+  /** Takes a message that is no longer true off the bell's list. */
+  withdraw(id: string): void {
+    if (this.listed().some((message) => message.id === id)) {
+      this.listed.update((listed) => listed.filter((message) => message.id !== id));
+    }
+  }
+
   /** Undoes a listed message, once. The message that says so takes its row, so the others stay where they are. */
   undo(message: RecentMessage): void {
     const undo = message.undo;

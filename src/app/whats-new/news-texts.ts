@@ -13,6 +13,23 @@ export interface NewsText {
  * without its three languages does not compile.
  */
 export const NEWS_TEXTS: Record<NewsId, Record<Language, NewsText>> = {
+  'save-shortcut': {
+    en: {
+      title: 'Ctrl+S saves your notes',
+      text: 'Noteme saves as you write. To be sure, press Ctrl+S (⌘S on a Mac): everything is saved at once, and a message says so.',
+      steps: [],
+    },
+    fr: {
+      title: 'Ctrl+S enregistre vos notes',
+      text: 'Noteme enregistre pendant que vous écrivez. Pour en être sûr, appuyez sur Ctrl+S (⌘S sur Mac) : tout est enregistré aussitôt, et un message le confirme.',
+      steps: [],
+    },
+    vi: {
+      title: 'Ctrl+S để lưu ghi chú',
+      text: 'Noteme tự lưu khi bạn viết. Để chắc chắn, nhấn Ctrl+S (⌘S trên Mac): mọi thứ được lưu ngay và có thông báo xác nhận.',
+      steps: [],
+    },
+  },
   'save-from-page': {
     en: {
       title: 'Save from any web page',

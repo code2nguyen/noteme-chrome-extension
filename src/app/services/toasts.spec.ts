@@ -229,6 +229,21 @@ describe('Toasts', () => {
     expect(unpin).not.toHaveBeenCalled();
   });
 
+  it('confirms a key on screen only, and in the list when that is what is open', () => {
+    const toasts = new Toasts();
+    const said: string[] = [];
+    toasts.said.subscribe((text) => said.push(text));
+    toasts.confirm({ kind: 'done', id: 'saved', message: 'Saved' });
+    expect(toasts.current()?.message).toBe('Saved');
+    expect(listed(toasts)).toEqual([]);
+    expect(toasts.unseen()).toBe(false);
+    toasts.listToggled(true);
+    toasts.confirm({ kind: 'done', id: 'saved', message: 'Saved' });
+    toasts.confirm({ kind: 'done', id: 'saved', message: 'Saved' });
+    expect(listed(toasts)).toEqual(['Saved']);
+    expect(said).toEqual(['Saved', 'Saved', 'Saved']);
+  });
+
   it('knows of a message not seen yet: one that came since the list was last open', () => {
     const toasts = new Toasts();
     expect(toasts.unseen()).toBe(false);

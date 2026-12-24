@@ -21,6 +21,8 @@ export const commonFr: Translation<typeof commonEn> = {
   'common.deleted': (title) => `Supprimé : « ${title} »`,
   'common.undeleted': (title) => `De retour : « ${title} »`,
   'common.undeleteFailed': (title) => `Impossible de rétablir : « ${title} »`,
+  'common.saved': 'Enregistré',
+  'common.notSaved': 'Impossible d’enregistrer vos derniers mots. Gardez cet onglet ouvert et réessayez.',
   'common.notifications': 'Notifications',
   'common.notifications.period': 'Depuis une minute',
   'common.notifications.empty':

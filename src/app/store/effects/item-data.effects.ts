@@ -9,6 +9,7 @@ import {
   filter,
   groupBy,
   map,
+  mergeWith,
   mergeMap,
   switchMap,
   take,
@@ -138,7 +139,14 @@ export class ItemDataEffects {
       groupBy(({ itemData }) => itemData.id),
       mergeMap((updates$) =>
         updates$.pipe(
-          buffer(updates$.pipe(debounceTime(debounce, scheduler))),
+          buffer(
+            updates$.pipe(
+              debounceTime(debounce, scheduler),
+              mergeWith(this.actions$.pipe(ofType(ItemDataActions.saveWaitingItemData))),
+            ),
+          ),
+          // Nothing waited: saved at once just before the pause, or another note's save was asked for.
+          filter((edits) => edits.length > 0),
           // Typed just before Delete, or sent by the editor as it goes: writing it now would bring the deleted item's data
           // back, or put it over the data the item came back with.
           map((edits) =>
@@ -165,7 +173,9 @@ export class ItemDataEffects {
                 } as ItemData;
                 return this.storageApi.set(itemDataKey(updatedDataItem.id), updatedDataItem).pipe(
                   map(() => ItemDataApiActions.updateItemDataSuccess({ itemData: updatedDataItem })),
-                  catchError((error) => of(ItemDataApiActions.updateItemDataFailure({ error }))),
+                  catchError((error) =>
+                    of(ItemDataApiActions.updateItemDataFailure({ itemDataId: updatedDataItem.id, error })),
+                  ),
                 );
               }),
             );

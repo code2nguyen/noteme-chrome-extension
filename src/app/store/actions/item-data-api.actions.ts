@@ -29,7 +29,10 @@ export const updateItemDataDropped = createAction(
   '[Item Data Api] Update item data Dropped',
   props<{ itemDataId: string }>(),
 );
-export const updateItemDataFailure = createAction('Item Data] Update item data Failure', props<{ error: unknown }>());
+export const updateItemDataFailure = createAction(
+  'Item Data] Update item data Failure',
+  props<{ itemDataId: string; error: unknown }>(),
+);
 
 export const createItemDataSuccess = createAction(
   'Item Data] Create item data Success',
