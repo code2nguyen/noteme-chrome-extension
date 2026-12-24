@@ -46,6 +46,26 @@ describe('ItemDataEffects', () => {
     });
   });
 
+  it('writes the waiting edits of every item at once when asked, once, and answers nothing for the others', () => {
+    new TestScheduler((actual, expected) => expect(actual).toEqual(expected)).run(({ flush }) => {
+      const { actions, writes, values, effects } = setUp();
+      const results: Action[] = [];
+      effects.updateItemData$.subscribe((action) => results.push(action));
+      actions.next(ItemDataActions.updateItemData({ itemData: { id: 'a', data: 'Hi', dataType: DataType.PAGE } }));
+      actions.next(ItemDataActions.updateItemData({ itemData: { id: 'b', data: 'Yo', dataType: DataType.PAGE } }));
+      actions.next(ItemDataActions.saveWaitingItemData());
+      expect(writes).toEqual(['ITEM_DATA__a', 'ITEM_DATA__b']);
+      actions.next(ItemDataActions.updateItemData({ itemData: { id: 'a', data: 'Hi there' } }));
+      actions.next(ItemDataActions.saveWaitingItemData());
+      expect(writes).toEqual(['ITEM_DATA__a', 'ITEM_DATA__b', 'ITEM_DATA__a']);
+      expect(values[2]).toMatchObject({ data: 'Hi there' });
+      // The pauses that end after it write nothing, and drop nothing.
+      flush();
+      expect(writes).toHaveLength(3);
+      expect(results.map(({ type }) => type)).toEqual(Array(3).fill(ItemDataApiActions.updateItemDataSuccess.type));
+    });
+  });
+
   it('drops an edit still waiting to be saved when its item is deleted', () => {
     new TestScheduler((actual, expected) => expect(actual).toEqual(expected)).run(({ flush }) => {
       const { actions, writes, effects } = setUp();

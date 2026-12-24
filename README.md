@@ -55,6 +55,8 @@ Each workspace on the board (`main-board`) holds notes as cards, laid out by `c2
   cannot be undone.
 - **Search** (<kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>K</kbd>) finds words anywhere: in notes, pages and their tables,
   flows, lists, sheets, tables and the archive, across workspaces. Choosing an active note opens its workspace.
+- **Save** (<kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>S</kbd>): notes of every kind save themselves as you write. The shortcut saves
+  at once, with the title, task or cell still open, and a message confirms it.
 - **Tags**: write a hashtag anywhere in a note, a list (its title or a task), a sheet or table (its title or a cell):
   `#work`, `#vinh`. The note has that tag; erase it and the tag goes. A page or a flow has its tags in its bar instead:
   click there and write them (`#work #travel`, or `work, travel`). Tags go wherever the note goes (a quick note's

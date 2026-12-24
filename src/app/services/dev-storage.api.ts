@@ -1,4 +1,4 @@
-import { Observable, of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { StorageApi } from './storage.api';
 import { DEV_STORAGE_PREFIX } from './storage-keys';
 
@@ -10,8 +10,13 @@ const PREFIX = DEV_STORAGE_PREFIX;
  */
 export class DevStorageApi implements StorageApi {
   set(key: string, value: unknown): Observable<void> {
-    localStorage.setItem(PREFIX + key, JSON.stringify(value));
-    return of(undefined);
+    try {
+      localStorage.setItem(PREFIX + key, JSON.stringify(value));
+      return of(undefined);
+    } catch (error) {
+      // Full: answered as chrome.storage does, not thrown at the caller.
+      return throwError(() => error);
+    }
   }
 
   get<T = unknown>(key: string): Observable<T | undefined>;

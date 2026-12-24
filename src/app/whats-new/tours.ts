@@ -13,6 +13,8 @@ export interface NewsTour {
 
 /** `null` for a feature there is nothing to point at for: it has no "Show me". */
 export const TOURS: Record<NewsId, NewsTour | null> = {
+  // A key: no control to point at.
+  'save-shortcut': null,
   // In Chrome's own menu, on other pages: no control of Noteme's to point at.
   'save-from-page': null,
   'google-drive': { view: '/main-board', steps: [['.navbar__settings', '.navbar__more-button']] },

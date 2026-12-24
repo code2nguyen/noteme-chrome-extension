@@ -18,6 +18,7 @@ import {
   saveBackup,
   pageSurface,
   shot,
+  toast,
   undo,
 } from './helpers';
 import { NEWS } from '../src/app/whats-new/news';
@@ -2347,4 +2348,39 @@ test('a plan added while another tab or the worker changes the plans is not lost
     .poll(async () => (await stored(page, 'local', 'PLAN__ITEMS')).items.map(({ title }: { title: string }) => title))
     .toEqual(['Dentist', 'Train', 'Gym']);
   await expect(sheet.locator('.plan__day-item')).toHaveCount(3);
+});
+
+test('Ctrl+S writes the last words at once in the extension’s storage, and says when it could not', async ({
+  newTab,
+}) => {
+  const page = await newTab();
+  await openBoard(page);
+  await newNote(page);
+  const words = () =>
+    page.evaluate(async () => {
+      const all: Record<string, unknown> = await chrome.storage.local.get(null);
+      return Object.keys(all)
+        .filter((key) => key.startsWith('ITEM_DATA__'))
+        .map((key) => JSON.stringify(all[key]))
+        .join('\n');
+    });
+  await page.keyboard.type('Bus at 22:00');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(toast(page)).toHaveAttribute('message', 'Saved');
+  expect(await words()).toContain('Bus at 22:00');
+
+  await page.evaluate((message) => {
+    const storage = chrome.storage.local;
+    const set = storage.set.bind(storage);
+    Object.assign(window, { free: () => (storage.set = set) });
+    storage.set = () => Promise.reject(new Error(message));
+  }, MEANT_TO_FAIL);
+  await page.keyboard.type(' from Hue');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(toast(page)).toHaveAttribute('message', /^Couldn’t save/);
+  await page.evaluate(() => (window as unknown as { free: () => void }).free());
+  // Nothing more is typed.
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(toast(page)).toHaveAttribute('message', 'Saved');
+  expect(await words()).toContain('Bus at 22:00 from Hue');
 });

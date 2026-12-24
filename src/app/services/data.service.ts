@@ -1,8 +1,8 @@
 import { inject, Injectable } from '@angular/core';
 import { Actions, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
-import { firstValueFrom, Observable } from 'rxjs';
-import { filter, map, take } from 'rxjs/operators';
+import { firstValueFrom, merge, Observable, timer } from 'rxjs';
+import { filter, map, take, tap } from 'rxjs/operators';
 import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataActions, ItemDataApiActions } from '../store/actions';
 import { holdsUpdate, mergeItemDataUpdates } from '../store/item-data-updates';
 import { ArtBoardItem, DEFAULT_BOARD_ID, ItemData } from '../store/models';
@@ -23,6 +23,9 @@ import { normalizeItemData } from './migration';
 import { StoreSyncService } from './store-sync.service';
 import { WritingHold } from './writing-lock';
 import { createEmptyItemData, getCurrentDate, isNotNullOrUndefined, nothingWritten, uuid } from './utils';
+
+/** The longest a save asked for is waited for, in ms: after that it counts as failed. */
+const SAVE_LIMIT = 10_000;
 
 /** A note just deleted, as it was stored (a 2.x one in its own form): what `undeleteNote` writes again. */
 export interface DeletedNote {
@@ -70,6 +73,52 @@ export class DataService {
 
   isUnsaved(itemDataId: string): boolean {
     return this.unsaved.has(itemDataId);
+  }
+
+  hasUnsaved(): boolean {
+    return this.unsaved.size > 0;
+  }
+
+  /**
+   * Saves every edit not saved yet, without waiting for a pause in the typing, and those a failed write left behind.
+   * True once all are written, false when one could not be.
+   */
+  saveNow(): Promise<boolean> {
+    const waiting = new Map(this.unsaved);
+    if (waiting.size === 0) {
+      return Promise.resolve(true);
+    }
+    const saved = this.actions.pipe(
+      ofType(
+        ItemDataApiActions.updateItemDataSuccess,
+        // Its note is being deleted, or is gone: nothing to save any more.
+        ItemDataApiActions.updateItemDataDropped,
+        ItemDataApiActions.deleteItemDataSuccess,
+      ),
+      tap((action) => {
+        if (!('itemData' in action)) {
+          waiting.delete(action.itemDataId);
+          return;
+        }
+        // What is typed from here on has its own save.
+        const edit = waiting.get(action.itemData.id);
+        if (edit && holdsUpdate(action.itemData, edit)) {
+          waiting.delete(action.itemData.id);
+        }
+      }),
+      filter(() => waiting.size === 0),
+      map(() => true),
+    );
+    const failed = merge(this.actions.pipe(ofType(ItemDataApiActions.updateItemDataFailure)), timer(SAVE_LIMIT)).pipe(
+      map(() => false),
+    );
+    const answer = firstValueFrom(merge(saved, failed));
+    // Those still waiting are merged with the same edit; one whose write failed waits nowhere else.
+    for (const [id, edit] of waiting) {
+      this.store.dispatch(ItemDataActions.updateItemData({ itemData: { ...edit, id } }));
+    }
+    this.store.dispatch(ItemDataActions.saveWaitingItemData());
+    return answer;
   }
 
   private forget(itemDataId: string): void {

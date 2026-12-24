@@ -370,7 +370,14 @@ export class SheetCard {
     if (this.fresh) {
       this.fresh = false;
       // Once the title field has closed and handed the focus back to its text.
-      setTimeout(() => this.sheet()?.nativeElement.renameColumn(0));
+      setTimeout(() => {
+        // Saved with Ctrl+S, the title is still being written.
+        if (this.titleEdit()?.nativeElement.editing) {
+          this.fresh = true;
+          return;
+        }
+        this.sheet()?.nativeElement.renameColumn(0);
+      });
     }
   }
 
