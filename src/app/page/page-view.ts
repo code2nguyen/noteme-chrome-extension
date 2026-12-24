@@ -187,6 +187,14 @@ export class PageView {
         this.written = true;
         this.sayIfSaved();
       });
+    // Asked for with Ctrl+S, whose message says it: at once, and not a second time.
+    this.dataService.savedNow.pipe(takeUntilDestroyed()).subscribe(() => {
+      if (!this.dataService.isUnsaved(this.id())) {
+        clearTimeout(this.savingTimer);
+        this.saving.set(false);
+        this.unsaid = false;
+      }
+    });
 
     effect((onCleanup) => {
       const field = this.titleField()?.nativeElement;

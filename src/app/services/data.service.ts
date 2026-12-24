@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { Actions, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
-import { firstValueFrom, merge, Observable, timer } from 'rxjs';
+import { firstValueFrom, merge, Observable, Subject, timer } from 'rxjs';
 import { filter, map, take, tap } from 'rxjs/operators';
 import { ArtBoardItemActions, ArtBoardItemApiActions, ItemDataActions, ItemDataApiActions } from '../store/actions';
 import { holdsUpdate, mergeItemDataUpdates } from '../store/item-data-updates';
@@ -44,6 +44,10 @@ export class DataService {
    * note still reads as empty there. Once they are saved, the store has the note as written.
    */
   private readonly unsaved = new Map<string, Partial<ItemData>>();
+  /** The notes a write of this tab failed for: their edits wait for nothing but `saveNow`. */
+  private readonly failed = new Set<string>();
+  /** Everything typed was saved at once, on request. */
+  readonly savedNow = new Subject<void>();
   /** Keeps the sync with Google Drive from writing in a note under them. */
   private readonly writing = new WritingHold();
 
@@ -54,8 +58,16 @@ export class DataService {
       const edit = this.unsaved.get(itemData.id);
       if (edit && holdsUpdate(itemData, edit)) {
         this.forget(itemData.id);
+      } else if (this.failed.has(itemData.id) && itemData.sourceId !== this.instanceId) {
+        // Written since by another tab or computer, and shown so here: the words that could not be saved are not to be
+        // put over it later. Others may be on their way, so the sync is still held for its time.
+        this.failed.delete(itemData.id);
+        this.unsaved.delete(itemData.id);
       }
     });
+    this.actions
+      .pipe(ofType(ItemDataApiActions.updateItemDataFailure))
+      .subscribe(({ itemDataId }) => this.failed.add(itemDataId));
     // Its edits are dropped with it (item-data.effects.ts), and are not to be laid over the note if it comes back.
     this.actions
       .pipe(ofType(ItemDataApiActions.deleteItemDataSuccess))
@@ -108,6 +120,7 @@ export class DataService {
       }),
       filter(() => waiting.size === 0),
       map(() => true),
+      tap(() => this.savedNow.next()),
     );
     const failed = merge(this.actions.pipe(ofType(ItemDataApiActions.updateItemDataFailure)), timer(SAVE_LIMIT)).pipe(
       map(() => false),
@@ -115,7 +128,7 @@ export class DataService {
     const answer = firstValueFrom(merge(saved, failed));
     // Those still waiting are merged with the same edit; one whose write failed waits nowhere else.
     for (const [id, edit] of waiting) {
-      this.store.dispatch(ItemDataActions.updateItemData({ itemData: { ...edit, id } }));
+      this.updateDataItem({ ...edit, id });
     }
     this.store.dispatch(ItemDataActions.saveWaitingItemData());
     return answer;
@@ -123,6 +136,7 @@ export class DataService {
 
   private forget(itemDataId: string): void {
     this.unsaved.delete(itemDataId);
+    this.failed.delete(itemDataId);
     if (this.unsaved.size === 0) {
       this.writing.finish();
     }

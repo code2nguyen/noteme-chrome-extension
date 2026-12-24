@@ -88,6 +88,13 @@ export class Toasts {
     }
   }
 
+  /** Takes a message that is no longer true off the bell's list. */
+  withdraw(id: string): void {
+    if (this.listed().some((message) => message.id === id)) {
+      this.listed.update((listed) => listed.filter((message) => message.id !== id));
+    }
+  }
+
   /** Undoes a listed message, once. The message that says so takes its row, so the others stay where they are. */
   undo(message: RecentMessage): void {
     const undo = message.undo;

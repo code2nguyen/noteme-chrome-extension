@@ -381,6 +381,14 @@ export class SheetCard {
     }
   }
 
+  /** Enter closes a new sheet's title already saved with Ctrl+S, without a `change`: on to its first column too. */
+  onTitleEnter(): void {
+    if (this.fresh && this.title() && !this.titleEdit()?.nativeElement.editing) {
+      this.fresh = false;
+      setTimeout(() => this.sheet()?.nativeElement.renameColumn(0));
+    }
+  }
+
   /**
    * The new sheet's title closed without a name (Escape, or left as it was): its first column is not named after all.
    * Later, so a commit on the way out still opens it.

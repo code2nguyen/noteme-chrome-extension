@@ -173,7 +173,9 @@ export class ItemDataEffects {
                 } as ItemData;
                 return this.storageApi.set(itemDataKey(updatedDataItem.id), updatedDataItem).pipe(
                   map(() => ItemDataApiActions.updateItemDataSuccess({ itemData: updatedDataItem })),
-                  catchError((error) => of(ItemDataApiActions.updateItemDataFailure({ error }))),
+                  catchError((error) =>
+                    of(ItemDataApiActions.updateItemDataFailure({ itemDataId: updatedDataItem.id, error })),
+                  ),
                 );
               }),
             );

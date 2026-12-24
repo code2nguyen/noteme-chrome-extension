@@ -108,7 +108,7 @@ describe('asTyped', () => {
 
 describe('DataService.saveNow', () => {
   const written = (id: string, data: string) =>
-    ItemDataApiActions.updateItemDataSuccess({ itemData: { ...saved, id, data } });
+    ItemDataApiActions.updateItemDataSuccess({ itemData: { ...saved, id, data, sourceId: 'tab' } });
 
   it('has nothing to do when all is saved', async () => {
     const { service, dispatched } = setUp(saved);
@@ -137,7 +137,7 @@ describe('DataService.saveNow', () => {
     const { service, actions, dispatched } = setUp(saved);
     service.updateDataItem({ id: 'a', data: 'Bus' });
     const first = service.saveNow();
-    actions.next(ItemDataApiActions.updateItemDataFailure({ error: 'full' }));
+    actions.next(ItemDataApiActions.updateItemDataFailure({ itemDataId: 'a', error: 'full' }));
     expect(await first).toBe(false);
     dispatched.length = 0;
     const second = service.saveNow();
@@ -147,6 +147,41 @@ describe('DataService.saveNow', () => {
     ]);
     actions.next(written('a', 'Bus'));
     expect(await second).toBe(true);
+  });
+
+  it('never writes words that could not be saved over what another tab wrote since', async () => {
+    const { service, actions, dispatched } = setUp(saved);
+    service.updateDataItem({ id: 'a', data: 'Bus' });
+    actions.next(ItemDataApiActions.updateItemDataFailure({ itemDataId: 'a', error: 'full' }));
+    actions.next(
+      ItemDataApiActions.updateItemDataSuccess({
+        itemData: { ...saved, id: 'a', data: 'Bus at 23:00', sourceId: 'other' },
+      }),
+    );
+    dispatched.length = 0;
+    expect(await service.saveNow()).toBe(true);
+    expect(dispatched).toEqual([]);
+  });
+
+  it('keeps the words still on their way when another tab writes in the note', () => {
+    const { service, actions } = setUp(saved);
+    service.updateDataItem({ id: 'a', data: 'Bus' });
+    actions.next(
+      ItemDataApiActions.updateItemDataSuccess({ itemData: { ...saved, id: 'a', data: 'Tram', sourceId: 'other' } }),
+    );
+    expect(service.isUnsaved('a')).toBe(true);
+  });
+
+  it('holds the sync again while it writes what was left behind', async () => {
+    const { service, actions } = setUp(saved);
+    const begin = vi.spyOn((service as unknown as { writing: { begin(): void } }).writing, 'begin');
+    service.updateDataItem({ id: 'a', data: 'Bus' });
+    actions.next(ItemDataApiActions.updateItemDataFailure({ itemDataId: 'a', error: 'full' }));
+    begin.mockClear();
+    const done = service.saveNow();
+    expect(begin).toHaveBeenCalled();
+    actions.next(written('a', 'Bus'));
+    await done;
   });
 
   it('does not wait for a note that is gone, nor for ever', async () => {

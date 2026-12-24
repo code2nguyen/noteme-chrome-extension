@@ -85,7 +85,10 @@ export class App {
       this.saving = this.saving
         .then(() => import('./save-shortcut/save-shortcut'))
         .then(({ saveNow }) => saveNow(this.injector))
-        .catch((error: unknown) => console.error('Could not save', error));
+        .catch((error: unknown) => {
+          console.error('Could not save', error);
+          this.toasts.show({ kind: 'failed', id: 'not-saved', message: this.t('common.notSaved') });
+        });
     }
   }
 }

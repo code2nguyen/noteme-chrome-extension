@@ -4,6 +4,8 @@ import { DataService } from '../services/data.service';
 import { Toasts } from '../services/toasts';
 import { commitOpenEditor } from './open-editor';
 
+const NOT_SAVED = 'not-saved';
+
 /** Saves every word typed in this tab and not saved yet, without waiting for a pause, and says so. */
 export async function saveNow(injector: Injector): Promise<void> {
   const data = injector.get(DataService);
@@ -14,8 +16,12 @@ export async function saveNow(injector: Injector): Promise<void> {
   const isQuiet = elsewhere && !data.hasUnsaved();
   const [isSaved] = await Promise.all([data.saveNow(), reopened]);
   if (!isSaved) {
-    toasts.show({ kind: 'failed', id: 'not-saved', message: t('common.notSaved') });
-  } else if (!isQuiet) {
+    toasts.show({ kind: 'failed', id: NOT_SAVED, message: t('common.notSaved') });
+    return;
+  }
+  // Written now, what the bell still lists as not saved.
+  toasts.withdraw(NOT_SAVED);
+  if (!isQuiet) {
     toasts.confirm({ kind: 'done', id: 'saved', message: t('common.saved') });
   }
 }
